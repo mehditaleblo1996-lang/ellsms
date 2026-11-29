@@ -235,6 +235,10 @@ function dispatch_gateway_result(array $user, string $originator, array $destina
         }
     }
 
+    // Telegram alert as soon as the gateway turns down even one recipient; a later send it accepts in
+    // full resolves the alert (app/Sms/GatewayRejectionAlert.php). Never throws.
+    gateway_rejection_alert_observe($user, $originator, $destinations, $result, $meta);
+
     if ($sentCount === $total) {
         return [true, 'به ' . to_persian_digits((string)$total) . " شماره ارسال شد — {$parts} بخش برای هرکدام، مجموعاً " . to_persian_digits((string)($parts * $sentCount)) . ' بخش.', $sentCount, $total, $parts, false, $result['sent'], $meta];
     }

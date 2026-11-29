@@ -24,6 +24,10 @@ accepted a batch but its charge could not be written (the rows are recorded as s
 Those rows are failed with their error code and never re-sent automatically
 (`docs/job-queue-architecture.md` «No automatic resend for bulk items»).
 
+Every gateway send raises `gateway_rejected:<gateway_id>:<code>` (critical) as soon as the gateway
+rejects even one recipient, and resolves it on that gateway's next fully accepted send
+(`app/Sms/GatewayRejectionAlert.php`, `docs/gateway-rejection-alerts.md`).
+
 - **Fire** (`AlertManager::fire($alertKey, $severity, $title, $message, $context)`): if no
   open/acknowledged incident exists for this key, creates one and dispatches immediately. If one
   already exists, updates it (message, fire_count, last_fired_at) and re-dispatches only if the
