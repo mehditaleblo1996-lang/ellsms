@@ -226,9 +226,10 @@ $nextBatchText = '—';
 if (!empty($job['throttle_count']) && !empty($job['throttle_minutes'])) {
     if (!empty($job['last_throttle_at'])) {
         try {
-            $next = new DateTimeImmutable((string)$job['last_throttle_at']);
+            // last_throttle_at is written with NOW() by the UTC database session.
+            $next = new DateTimeImmutable((string)$job['last_throttle_at'], new DateTimeZone('UTC'));
             $next = $next->modify('+' . (int)$job['throttle_minutes'] . ' minutes');
-            $nextBatchText = jdate($next->format('Y-m-d H:i:s'));
+            $nextBatchText = jdate_from_utc($next->format('Y-m-d H:i:s'));
         } catch (Throwable) {
             $nextBatchText = '—';
         }
@@ -286,7 +287,7 @@ require __DIR__ . '/../app/views/header.php';
   <?php endif; ?>
   <?php if ($resendHistory): ?>
     <p class="hint">ارسال‌های مجدد ناموفق‌ها:
-      <?php foreach ($resendHistory as $i => $h): ?><?= $i ? ' · ' : '' ?><a href="/messages/bulk-jobs?id=<?= (int)$h['new_job_id'] ?>">Job #<?= to_persian_digits((string)(int)$h['new_job_id']) ?></a> (<?= to_persian_digits(number_format((int)$h['item_count'])) ?> پیامک، <?= jdate((string)$h['created_at']) ?>)<?php endforeach; ?>
+      <?php foreach ($resendHistory as $i => $h): ?><?= $i ? ' · ' : '' ?><a href="/messages/bulk-jobs?id=<?= (int)$h['new_job_id'] ?>">Job #<?= to_persian_digits((string)(int)$h['new_job_id']) ?></a> (<?= to_persian_digits(number_format((int)$h['item_count'])) ?> پیامک، <?= jdate_from_utc((string)$h['created_at']) ?>)<?php endforeach; ?>
     </p>
   <?php endif; ?>
   <?php
@@ -361,8 +362,8 @@ require __DIR__ . '/../app/views/header.php';
         <?php if (is_admin()): ?><td><?= !empty($r['provider_status']) ? e(gateway_provider_status_label($r['gateway_id'] !== null ? (int)$r['gateway_id'] : null, (string)$r['provider_status'])) : '—' ?></td><?php endif; ?>
         <td class="ltr num"><?= !empty($r['provider_message_id']) ? e((string)$r['provider_message_id']) : '—' ?></td>
         <?php if ($showDelivery): ?><td class="num"><?= to_persian_digits((string)(int)$r['delivery_attempts']) ?></td><?php endif; ?>
-        <td class="num"><?= jdate((string)$r['created_at']) ?></td>
-        <?php if ($showDelivery): ?><td class="num"><?= !empty($r['delivery_checked_at']) ? jdate((string)$r['delivery_checked_at']) : '—' ?></td><?php endif; ?>
+        <td class="num"><?= jdate_from_utc((string)$r['created_at']) ?></td>
+        <?php if ($showDelivery): ?><td class="num"><?= !empty($r['delivery_checked_at']) ? jdate_from_utc((string)$r['delivery_checked_at']) : '—' ?></td><?php endif; ?>
         <td><button type="button" class="icon-button report-eye" data-detail="<?= e($ref) ?>" aria-label="جزئیات پیام <?= e($ref) ?>" title="جزئیات"><?= panel_icon('eye') ?></button></td>
       </tr>
     <?php endforeach; ?>

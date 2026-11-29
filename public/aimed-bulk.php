@@ -121,7 +121,7 @@ require __DIR__ . '/../app/views/header.php';
       بانک شماره: <b><?= to_persian_digits(number_format((int)$bank['total'])) ?></b> شماره
       (<?= to_persian_digits(number_format((int)$bank['sendable'])) ?> قابل ارسال)،
       <?= to_persian_digits(number_format((int)$bank['provinces'])) ?> استان، <?= to_persian_digits(number_format((int)$bank['cities'])) ?> شهر
-      — شمارش: <?= jdate((string)$bank['counted_at']) ?>
+      — شمارش: <?= jdate_from_utc((string)$bank['counted_at']) ?>
     </p>
     <?php else: ?>
     <p class="hint">آمار بانک هنوز شمرده نشده است: <span class="ltr">php cron/aimed-mobiles-import.php --stats</span></p>
@@ -261,7 +261,7 @@ require __DIR__ . '/../app/views/header.php';
     ?>
       <tr>
         <td class="num"><?= to_persian_digits((string)$r['id']) ?></td>
-        <td class="num"><?= jdate((string)$r['created_at']) ?></td>
+        <td class="num"><?= jdate_from_utc((string)$r['created_at']) ?></td>
         <td><?= e(aimed_bulk_criteria_label($criteria)) ?><?php if ((string)$r['title'] !== ''): ?><br><span class="muted"><?= e((string)$r['title']) ?></span><?php endif; ?></td>
         <td class="msg-preview" title="<?= e((string)$r['content']) ?>"><?= e(mb_strimwidth((string)$r['content'], 0, 50, '…')) ?></td>
         <td class="num"><?= $r['status'] === 'staging'

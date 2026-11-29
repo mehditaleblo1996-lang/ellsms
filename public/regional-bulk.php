@@ -203,7 +203,7 @@ require __DIR__ . '/../app/views/header.php';
     <?php foreach ($rows as $r): $criteria = json_decode((string)$r['criteria_json'], true) ?: []; ?>
       <tr>
         <td class="num"><?= to_persian_digits((string)$r['id']) ?></td>
-        <td class="num"><?= jdate((string)$r['created_at']) ?></td>
+        <td class="num"><?= jdate_from_utc((string)$r['created_at']) ?></td>
         <td><?= e($kindLabels[$criteria['kind'] ?? ''] ?? '—') ?>
           <span class="muted ltr"><?= e((string)($criteria['province_code'] ?? $criteria['city_code'] ?? $criteria['postal_code'] ?? $criteria['prefix'] ?? '')) ?></span></td>
         <td class="msg-preview" title="<?= e((string)$r['content']) ?>"><?= e(mb_strimwidth((string)$r['content'], 0, 50, '…')) ?></td>

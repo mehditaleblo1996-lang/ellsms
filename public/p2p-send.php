@@ -191,7 +191,7 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
         <td class="num"><?= to_persian_digits((string)$j['sent_rows']) ?></td>
         <td class="num"><?= to_persian_digits((string)$j['failed_rows']) ?></td>
         <td><span class="badge badge-<?= e($j['status']) ?>"><?= e($statusFa[$j['status']] ?? $j['status']) ?></span></td>
-        <td class="num"><?= jdate($j['created_at']) ?></td>
+        <td class="num"><?= jdate_from_utc($j['created_at']) ?></td>
         <td style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           <a class="btn btn-sm" href="/messages/bulk-jobs?id=<?= (int)$j['id'] ?>">جزئیات</a>
           <?php if (in_array($j['status'], ['pending', 'processing'], true)): ?>
@@ -234,7 +234,7 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
           <td class="num"><?= to_persian_digits(number_format($total)) ?></td>
           <td class="num"><?= to_persian_digits(number_format((int)$r['valid_rows'])) ?></td>
           <td class="num"><?= to_persian_digits(number_format((int)$r['queued_rows'])) ?></td>
-          <td class="num"><?= jdate((string)$r['created_at']) ?></td>
+          <td class="num"><?= jdate_from_utc((string)$r['created_at']) ?></td>
           <td style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <a class="btn btn-sm" href="/import.php?id=<?= (int)$r['id'] ?>">مشاهده</a>
             <?php if ((string)$r['status'] === 'ready_for_confirmation'): ?>
