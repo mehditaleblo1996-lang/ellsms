@@ -21,6 +21,7 @@ require_once __DIR__ . '/../../app/Api/Auth.php';
 require_once __DIR__ . '/../../app/Api/Router.php';
 require_once __DIR__ . '/../../app/MobileApi.php';
 require_once __DIR__ . '/../../app/MobileBulk.php';
+require_once __DIR__ . '/../../app/MobileRegional.php';
 
 Logger::setCliMirror(false);
 $_SESSION = [];
@@ -84,6 +85,25 @@ $router->map('POST',   "$p/imports/{id}/cancel",      'mobile_handle_import_canc
 $router->map('GET',    "$p/bulk-jobs",                'mobile_handle_bulk_jobs');
 $router->map('GET',    "$p/bulk-jobs/{id}",           'mobile_handle_bulk_job');
 $router->map('POST',   "$p/bulk-jobs/{id}/cancel",    'mobile_handle_bulk_job_cancel');
+// Targeted sending (app/MobileRegional.php): by postal code, regional (Vesal), LBA on the map.
+$router->map('GET',    "$p/aimed",                          'mobile_handle_aimed_meta');
+$router->map('GET',    "$p/aimed/provinces/{code}/cities",  'mobile_handle_aimed_cities');
+$router->map('POST',   "$p/aimed/count",                    'mobile_handle_aimed_count');
+$router->map('POST',   "$p/aimed/requests",                 'mobile_handle_aimed_create');
+$router->map('GET',    "$p/aimed/requests/{id}",            'mobile_handle_aimed_get');
+$router->map('POST',   "$p/aimed/requests/{id}/confirm",    'mobile_handle_aimed_confirm');
+$router->map('POST',   "$p/aimed/requests/{id}/cancel",     'mobile_handle_aimed_cancel');
+$router->map('GET',    "$p/regional",                       'mobile_handle_regional_meta');
+$router->map('GET',    "$p/regional/provinces/{code}/cities", 'mobile_handle_regional_cities');
+$router->map('POST',   "$p/regional/count",                 'mobile_handle_regional_count');
+$router->map('POST',   "$p/regional/requests",              'mobile_handle_regional_create');
+$router->map('POST',   "$p/regional/requests/{id}/confirm", 'mobile_handle_regional_confirm');
+$router->map('POST',   "$p/regional/requests/{id}/cancel",  'mobile_handle_regional_cancel');
+$router->map('GET',    "$p/lba",                            'mobile_handle_lba_meta');
+$router->map('POST',   "$p/lba/requests",                   'mobile_handle_lba_create');
+$router->map('GET',    "$p/lba/requests/{id}",              'mobile_handle_lba_get');
+$router->map('POST',   "$p/lba/requests/{id}/send",         'mobile_handle_lba_send');
+$router->map('DELETE', "$p/lba/requests/{id}",              'mobile_handle_lba_delete');
 
 $route = $router->dispatch($method, $path);
 if (!$route['matched']) {

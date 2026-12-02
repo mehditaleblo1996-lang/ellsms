@@ -26,6 +26,10 @@ user can do in the panel is reachable from the app:
   (search, groups, add / edit / delete), balance and transactions, notifications, support tickets,
   signed-in devices, settings; for platform admins also the platform overview (pending registrations,
   KYC, open tickets, alerts, manual payments), the user search and the alert list.
+- **Native sending screens** for every kind of send (details below): bulk from an Excel/CSV/TXT
+  file, a contact group or a typed list — «ارسال انبوه», «نظیر به نظیر», «پیامک هوشمند», now or gradually
+  — and the bulk-send report; «ارسال با کد پستی»; «ارسال منطقه‌ای»; «ارسال مکان‌محور» with the area
+  drawn on a map.
 - **Every other panel page** opens inside the app («همه‌ی بخش‌های پنل» in the «بیشتر» tab lists the
   user's own menu, exactly as the sidebar shows it), already signed in, without the panel's sidebar
   and top bar. Files upload from the phone and exports download to the phone's Downloads.
@@ -54,20 +58,24 @@ user can do in the panel is reachable from the app:
 | Piece | Where |
 |---|---|
 | Mobile API front controller, `/api/mobile/v1/*` | `public/api/mobile.php` (rewrite in `docker/apache-clean-urls.conf`) |
-| Handlers | `app/MobileApi.php` |
+| Handlers | `app/MobileApi.php`; bulk sending `app/MobileBulk.php`; targeted sending `app/MobileRegional.php` |
 | Device tokens, second sign-in step, web hand-off, menu | `app/MobileApp.php` |
 | Web hand-off page, `/mobile/sso?code=…` | `public/mobile-sso.php` |
 | The panel menu (shared with the sidebar) | `app/PanelNav.php` — `panel_nav()`, used by `app/views/header.php` and the app's `GET /menu` |
 | In-app look of panel pages | `app/views/header.php` — a request whose User-Agent contains `EllsmsApp/` gets `body.in-app` (sidebar, top bar and page title hidden) |
-| Schema | `db/migrations/2026_12_01_mobile_app.sql` |
-| Tests | `tests/Integration/MobileApiHttpTest.php` (real HTTP against `php -S` with `tests/fixtures/mobile_router.php`) |
+| Schema | `db/migrations/2026_12_01_mobile_app.sql`, `db/migrations/2026_12_02_mobile_uploads.sql` |
+| Tests | `tests/Integration/MobileApiHttpTest.php`, `tests/Integration/MobileTargetedSendTest.php` (real HTTP against `php -S` with `tests/fixtures/mobile_router.php`) |
 
-**Migration:** `db/migrations/2026_12_01_mobile_app.sql` adds `ellsms_mobile_tokens`,
-`ellsms_mobile_challenges` and `ellsms_mobile_web_codes`. `./deploy.sh` applies it. Rerun-safe.
+**Migrations:** `db/migrations/2026_12_01_mobile_app.sql` adds `ellsms_mobile_tokens`,
+`ellsms_mobile_challenges` and `ellsms_mobile_web_codes`; `db/migrations/2026_12_02_mobile_uploads.sql`
+adds `ellsms_mobile_uploads` (files picked on the phone for a bulk send). `./deploy.sh` applies them.
+Rerun-safe.
 
 **No periodic job.** Expired second-step challenges and web codes are deleted a few hundred at a
 time whenever a new one is created; expired and revoked device tokens stay as a sign-in history
-(«دستگاه‌های متصل» shows only live ones).
+(«دستگاه‌های متصل» shows only live ones). Uploads not used within 24 hours (`MOBILE_UPLOAD_TTL_HOURS`
+in `app/MobileBulk.php`) are deleted, file and row, whenever a new file is uploaded; a used upload's
+file is deleted as soon as its send is created.
 
 ## Settings
 
@@ -140,6 +148,13 @@ as on the page.
 | `GET /notifications?before_id=`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | `/notifications.php` | |
 | `GET/POST /tickets`, `GET /tickets/{id}`, `POST /tickets/{id}/reply`, `POST /tickets/{id}/status` | `/tickets.php` | Status changes: platform admins only. |
 | `GET /admin/overview`, `GET /admin/alerts`, `GET /admin/users?q=&page=` | admin pages | Platform admins only (403 otherwise). |
+| `POST /uploads` (multipart `file`) | file pickers of the send pages | Excel / CSV / TXT; answers its id, row count, column headers and first rows. Owner-only, used once. |
+| `POST /bulk` | `/new-send.php`, `/p2p-send.php`, `/smart-send.php` | `{kind: simple\|p2p\|smart, originator, content \| template, destinations[], group, upload_id, mode: now\|gradual, throttle_count, throttle_minutes, title, preview}`. Up to `import_sync_max_recipients()` rows: `preview` → `estimate_bulk_cost()`, otherwise `bulk_queue_job()`. More rows → a normalized CSV handed to `import_create_job()`; answers the import id. Same gates as those pages (menu, `messages.send`, the bulk plan entitlement for p2p / smart, KYC, opt-out suffix). |
+| `GET /imports/{id}`, `POST /imports/{id}/confirm`, `POST /imports/{id}/cancel` | import confirm step | The import workers' analysis (valid / invalid / duplicate / blacklisted, cost); confirm → `import_confirm_job()`. |
+| `GET /bulk-jobs?page=`, `GET /bulk-jobs/{id}`, `POST /bulk-jobs/{id}/cancel` | «گزارش ارسال‌های انبوه» | The user's bulk sends (all for admins), progress and delivery breakdown. |
+| `GET /aimed`, `GET /aimed/provinces/{code}/cities`, `POST /aimed/count`, `POST /aimed/requests`, `GET /aimed/requests/{id}`, `POST /aimed/requests/{id}/confirm`, `POST /aimed/requests/{id}/cancel` | «ارسال با کد پستی» | Number-bank send by postal code / province / city / prefix / SIM type, picked in bank order, at random or as a row range. Count polls while the bank counts; a request is staged and priced by the existing workers, then confirmed. Same menu and KYC gates as the page. |
+| `GET /regional`, `GET /regional/provinces/{code}/cities`, `POST /regional/count`, `POST /regional/requests`, `POST /regional/requests/{id}/confirm`, `POST /regional/requests/{id}/cancel` | «ارسال منطقه‌ای» | Operator-side regional send (province / city / postal code / prefix, MCI or MTN, SIM type). Only when the regional platform is configured. |
+| `GET /lba`, `POST /lba/requests`, `GET /lba/requests/{id}`, `POST /lba/requests/{id}/send`, `DELETE /lba/requests/{id}` | «ارسال مکان‌محور» (simple) | `{originator, title, operators[], start, end (Jalali "1405/09/11 10:00", ≤ 11 h apart), polygons [[[lon, lat], …]], from_age, to_age, gender[], residence_state}` → `lba_request_create()`. `GET` refreshes a pending audience count from the provider (at most every 20 s); `send` sends to one operator's audience (`lba_send_simple()`). Periodic and other LBA kinds stay on the web page. |
 
 Sends from the app are recorded with the panel's send channel («پنل کاربری») and audited like panel
 actions (`sms.send … (mobile)`, `mobile.login`, `mobile.sso`, …).

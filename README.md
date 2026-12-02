@@ -617,12 +617,15 @@ A native Android app (separate repository **`ellsms-mobile`**) for customers, re
 admins, fixed to `https://datisrayan.com` (HTTPS only, optional fingerprint / PIN app lock): it signs in with the panel username and password (plus SMS / Google Authenticator when the
 account has a second step) and keeps a per-device token. Dashboard, sending (with cost preview and
 scheduling), sent / received messages, contacts, balance, notifications, tickets and the admin
-overview are native screens; every other panel page opens inside the app already signed in, through a
+overview are native screens, and so is every kind of send — bulk from an Excel/CSV/TXT file, a
+contact group or a list (simple, p2p, smart; now or gradual) with the bulk report, «ارسال با کد پستی»,
+«ارسال منطقه‌ای» and «ارسال مکان‌محور» with the area drawn on a map (`app/MobileBulk.php`,
+`app/MobileRegional.php`); every other panel page opens inside the app already signed in, through a
 one-time `/mobile/sso?code=…` hand-off, with the panel's sidebar and top bar hidden. Background checks
 notify the phone of new panel notifications and received SMS. Its API is `/api/mobile/v1/*`
 (`public/api/mobile.php`, `app/MobileApi.php`, `app/MobileApp.php`) — separate from the API-key
 `/api/v1`. Settings `MOBILE_API_ENABLED` (default on), `MOBILE_TOKEN_TTL_DAYS`,
-`MOBILE_API_RATE_LIMIT_PER_MINUTE`; migration `db/migrations/2026_12_01_mobile_app.sql`. The sidebar
+`MOBILE_API_RATE_LIMIT_PER_MINUTE`; migrations `db/migrations/2026_12_01_mobile_app.sql` and `2026_12_02_mobile_uploads.sql`. The sidebar
 menu is now built by `panel_nav()` (`app/PanelNav.php`) so the app shows exactly the same menu. See
 [`docs/mobile-app.md`](docs/mobile-app.md).
 
