@@ -489,7 +489,7 @@ final class MobileApiHttpTest extends TestCase
             $size = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
             return ['code' => (int)curl_getinfo($ch, CURLINFO_HTTP_CODE), 'headers' => substr($raw, 0, $size)];
         };
-        $pay = $web('/mobile-pay.php?payment_id=' . $pid);
+        $pay = $web('/mobile/pay?payment_id=' . $pid);
         self::assertSame(302, $pay['code']);
         self::assertMatchesRegularExpression('#Location: (\S*)/zarinpal-callback\.php\?payment_id=\d+&Authority=#', $pay['headers']);
         preg_match('#Location: \S*?(/zarinpal-callback\.php\?\S+)#', $pay['headers'], $loc);
@@ -500,7 +500,7 @@ final class MobileApiHttpTest extends TestCase
         self::assertSame('paid', $done['json']['data']['status']);
         self::assertSame($before + $min, wallet_balance(self::$userId)['available']);
         // A paid payment cannot be sent to the gateway again, nor someone else's.
-        self::assertMatchesRegularExpression('#Location: \S*/buy-credit\.php#', $web('/mobile-pay.php?payment_id=' . $pid)['headers']);
+        self::assertMatchesRegularExpression('#Location: \S*/buy-credit\.php#', $web('/mobile/pay?payment_id=' . $pid)['headers']);
         self::assertSame(404, $this->api('GET', '/purchase/' . $pid, null, $this->login(self::$adminName))['code']);
     }
 
@@ -512,6 +512,7 @@ final class MobileApiHttpTest extends TestCase
         self::assertArrayHasKey('operators', $r['json']['data']);
         self::assertArrayHasKey('sent', $r['json']['data']['total']);
         self::assertSame([], $r['json']['data']['statuses'], 'status breakdown is for platform admins');
+        foreach ($r['json']['data']['operators'] as $op) self::assertStringNotContainsString('<', $op['name'], 'plain operator names');
         $admin = $this->api('GET', '/reports/operators', null, $this->login(self::$adminName));
         self::assertSame(200, $admin['code']);
     }

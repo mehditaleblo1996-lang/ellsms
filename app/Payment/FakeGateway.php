@@ -79,9 +79,13 @@ function payment_fake_gateway_redirect_url(string $authority): string {
     $mode = payment_fake_gateway_mode_from_authority($authority);
     $status = $mode === 'CANCELLED' ? 'NOK' : 'OK';
     // The callback finds the payment by its id, as with the real gateway's callback URL.
-    $st = db()->prepare('SELECT id FROM ellsms_payments WHERE authority = ? ORDER BY id DESC LIMIT 1');
-    $st->execute([$authority]);
-    $id = (int)$st->fetchColumn();
+    try {
+        $st = db()->prepare('SELECT id FROM ellsms_payments WHERE authority = ? ORDER BY id DESC LIMIT 1');
+        $st->execute([$authority]);
+        $id = (int)$st->fetchColumn();
+    } catch (Throwable) {
+        $id = 0;  // No database (unit tests): the callback URL without the id, as before.
+    }
     return '/zarinpal-callback.php?' . ($id > 0 ? 'payment_id=' . $id . '&' : '') . 'Authority=' . urlencode($authority) . '&Status=' . $status . '&fake=1';
 }
 

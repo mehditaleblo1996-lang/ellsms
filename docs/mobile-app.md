@@ -65,7 +65,7 @@ user can do in the panel is reachable from the app:
 | Handlers | `app/MobileApi.php`; bulk sending `app/MobileBulk.php`; targeted sending `app/MobileRegional.php` |
 | Device tokens, second sign-in step, web hand-off, menu | `app/MobileApp.php` |
 | Web hand-off page, `/mobile/sso?code=…` | `public/mobile-sso.php` |
-| Credit purchase and operator report | `app/MobilePurchase.php`; payment hand-off page `public/mobile-pay.php`; the online purchase itself is `payment_start_online_credit_purchase()` in `app/Payment/PaymentGateway.php`, shared with `public/buy-credit.php` |
+| Credit purchase and operator report | `app/MobilePurchase.php`; payment hand-off page `/mobile/pay` (`public/mobile-pay.php`, rewrite in `docker/apache-clean-urls.conf`); the online purchase itself is `payment_start_online_credit_purchase()` in `app/Payment/PaymentGateway.php`, shared with `public/buy-credit.php` |
 | The panel menu (shared with the sidebar) | `app/PanelNav.php` — `panel_nav()`, used by `app/views/header.php` and the app's `GET /menu` |
 | In-app look of panel pages | `app/views/header.php` — a request whose User-Agent contains `EllsmsApp/` gets `body.in-app` (sidebar, top bar and page title hidden) |
 | Schema | `db/migrations/2026_12_01_mobile_app.sql`, `db/migrations/2026_12_02_mobile_uploads.sql` |
@@ -172,7 +172,7 @@ actions (`sms.send … (mobile)`, `mobile.login`, `mobile.sso`, …).
 
 The amount, packages and invoice total are native. «پرداخت آنلاین» calls `POST /purchase`, which
 creates the payment and invoice and asks the gateway for an authority (as `/buy-credit.php` does), then
-the app opens `pay_path` (`/mobile-pay.php?payment_id=…`) in its web view through the one-time
+the app opens `pay_path` (`/mobile/pay?payment_id=…`) in its web view through the one-time
 `/mobile/sso` hand-off. That page accepts only the signed-in user's own payment that is still
 `pending` with an authority, and redirects to the gateway (Shaparak / ZarinPal — the only outside hosts
 the web view opens). The gateway returns to the panel's usual callback page, which verifies and credits

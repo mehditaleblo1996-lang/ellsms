@@ -5,7 +5,7 @@
  *
  * Purchase: the app shows the amount / packages / VAT natively and starts an online payment exactly as
  * public/buy-credit.php does (payment_start_online_credit_purchase()). The gateway itself runs inside
- * the app's web view: the app opens /mobile-pay.php?payment_id=… through the one-time /mobile/sso
+ * the app's web view: the app opens /mobile/pay?payment_id=… (public/mobile-pay.php) through the one-time /mobile/sso
  * hand-off, that page sends the (now signed-in) web view to the gateway, and the gateway returns to the
  * panel's usual callback page, which verifies and credits the wallet. The app then reads the result with
  * GET /purchase/{id}. Manual methods (card, account, cash, cheque) stay on the web page.
@@ -88,7 +88,7 @@ function mobile_handle_purchase(array $ctx, array $params): void {
         'payment_id' => (int)$r['payment_id'],
         'invoice_id' => (int)$r['invoice_id'],
         'total' => (int)$r['total'],
-        'pay_path' => '/mobile-pay.php?payment_id=' . (int)$r['payment_id'],
+        'pay_path' => '/mobile/pay?payment_id=' . (int)$r['payment_id'],
     ], [], 201);
 }
 
@@ -133,7 +133,8 @@ function mobile_handle_operator_report(array $ctx, array $params): void {
         $d = operator_report_derive($statuses);
         $p = operator_report_derive(operator_report_statuses($parts[$op] ?? []));
         $row = [
-            'name' => $op === OPERATOR_REPORT_UNKNOWN ? 'نامشخص' : operator_label($op, $op),
+            // operator_label() is the page's HTML (logo + name); the app wants the plain name.
+            'name' => $op === OPERATOR_REPORT_UNKNOWN ? 'نامشخص' : html_entity_decode(trim(strip_tags(operator_label($op, $op))), ENT_QUOTES, 'UTF-8'),
             'color' => OPERATOR_REPORT_PALETTE[$i % count(OPERATOR_REPORT_PALETTE)],
             'sent' => $d['total_sent'],
             'received' => $showDelivery ? $d['received'] : null,

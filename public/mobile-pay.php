@@ -1,6 +1,6 @@
 <?php
 /**
- * /mobile-pay.php?payment_id=… — the Android app's hand-off to the payment gateway (docs/mobile-app.md
+ * /mobile/pay?payment_id=… (rewritten to this file) — the Android app's hand-off to the payment gateway (docs/mobile-app.md
  * «Credit purchase»). The app starts the payment with POST /api/mobile/v1/purchase and opens this page
  * in its web view through /mobile/sso, so the web view is signed in when the gateway returns to the
  * panel's callback page. Only the user's own payment that is still waiting for the gateway is sent on.

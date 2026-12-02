@@ -11,6 +11,11 @@ if (preg_match('#^/api/mobile/v1(/.*)?$#', $path)) {
     require $public . '/api/mobile.php';
     return true;
 }
+if (preg_match('#^/mobile/pay/?$#', $path)) {
+    chdir($public);
+    require $public . '/mobile-pay.php';
+    return true;
+}
 if (preg_match('#^/mobile/sso/?$#', $path)) {
     chdir($public);
     require $public . '/mobile-sso.php';

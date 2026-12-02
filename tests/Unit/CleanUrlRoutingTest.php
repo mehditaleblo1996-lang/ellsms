@@ -114,6 +114,8 @@ final class CleanUrlRoutingTest extends TestCase
             'metrics.php',
             // The Android app's one-time web-view hand-off: opened only at /mobile/sso by the app.
             'mobile-sso.php',
+            // The app's hop to the payment gateway: opened only at /mobile/pay by the app's web view.
+            'mobile-pay.php',
         ];
 
         $missing = [];

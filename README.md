@@ -621,7 +621,7 @@ overview are native screens, and so is every kind of send — bulk from an Excel
 contact group or a list (simple, p2p, smart; now or gradual) with the bulk report, «ارسال با کد پستی»,
 «ارسال منطقه‌ای» and «ارسال مکان‌محور» with the area drawn on a map (`app/MobileBulk.php`,
 `app/MobileRegional.php`), credit purchase (the bank page in the app's web view through
-`/mobile-pay.php`) and the operator report (`app/MobilePurchase.php`); every other panel page opens inside the app already signed in, through a
+`/mobile/pay`) and the operator report (`app/MobilePurchase.php`); every other panel page opens inside the app already signed in, through a
 one-time `/mobile/sso?code=…` hand-off, with the panel's sidebar and top bar hidden. Background checks
 notify the phone of new panel notifications and received SMS. Its API is `/api/mobile/v1/*`
 (`public/api/mobile.php`, `app/MobileApi.php`, `app/MobileApp.php`) — separate from the API-key
