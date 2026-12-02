@@ -5,6 +5,11 @@ every user of the panel — customers, resellers and platform admins. Its source
 repository, **`ellsms-mobile`** (README there: how to build and sign the APK). This page describes the
 server side the app talks to, in this repository.
 
+The app talks to **one fixed panel, `https://datisrayan.com`** (`BuildConfig.SERVER` in the app;
+there is no address field, and a release build cannot be pointed anywhere else). Sign-in on it
+follows the same host rules as a browser at that address (a reseller's own branded host is not used
+by the app).
+
 The app signs in with the **panel's own username and password** (and the account's second step,
 SMS code or Google Authenticator, when it has one) — no API key, no separate account. Everything the
 user can do in the panel is reachable from the app:
@@ -22,6 +27,22 @@ user can do in the panel is reachable from the app:
 - **Notifications on the phone**: every ~15 minutes (Android's minimum for background work) the app
   asks the server what is new and shows a notification for new panel notifications
   («اعلان‌ها») and new SMS received on the user's lines. Can be turned off in the app's settings.
+
+## Security on the phone
+
+- **HTTPS only.** The release build's network security config forbids plain HTTP and trusts only the
+  phone's system certificate authorities (a user-installed CA — an interception proxy — is not
+  trusted); the API client refuses a non-HTTPS address as well.
+- **No password on the phone.** Only the device token is kept, in `EncryptedSharedPreferences`
+  (Android Keystore); app backups are off (`allowBackup=false`).
+- **App lock** («قفل اپلیکیشن», «بیشتر» → «تنظیمات اپلیکیشن», off by default): fingerprint, face or the
+  phone's screen-lock PIN when the app opens and when it returns after more than a minute in the
+  background. Turning it on or off needs the same check.
+- **Web view kept to the panel.** Only the panel's host (and its subdomains) and the payment gateways a
+  credit purchase passes through (`*.shaparak.ir`, `*.zarinpal.com`) open inside the app; any other
+  link opens in the phone's browser. No file access from web content, no mixed content, downloads
+  only from the panel's own host (the session cookie goes with them).
+- Release builds are minified and obfuscated (R8) and signed with the publisher's own key.
 
 ## Server pieces
 

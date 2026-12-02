@@ -614,7 +614,7 @@ by its own `number-forward-worker` service with retries. See `docs/number-forwar
 ## Android app (اپلیکیشن اندروید)
 
 A native Android app (separate repository **`ellsms-mobile`**) for customers, resellers and platform
-admins: it signs in with the panel username and password (plus SMS / Google Authenticator when the
+admins, fixed to `https://datisrayan.com` (HTTPS only, optional fingerprint / PIN app lock): it signs in with the panel username and password (plus SMS / Google Authenticator when the
 account has a second step) and keeps a per-device token. Dashboard, sending (with cost preview and
 scheduling), sent / received messages, contacts, balance, notifications, tickets and the admin
 overview are native screens; every other panel page opens inside the app already signed in, through a
