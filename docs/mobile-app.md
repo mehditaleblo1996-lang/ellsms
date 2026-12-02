@@ -14,6 +14,11 @@ The app signs in with the **panel's own username and password** (and the account
 SMS code or Google Authenticator, when it has one) — no API key, no separate account. Everything the
 user can do in the panel is reachable from the app:
 
+- **Layout**: a floating glass bottom bar — «خانه», «پیام‌ها», a raised «ارسال» button, «مالی» (balance,
+  the user's finance pages as tiles, latest transactions; for platform admins also the platform's
+  finance pages) and «منو» (a searchable tile grid of the user's whole panel menu). «ارسال» is a hub of
+  every send type the user's menu has, with the native quick send on top. The look follows the panel's
+  «light aurora» glass theme (`public/assets/css/panel.css`).
 - **Native screens** for what people use most: dashboard (balance, today's counts, the 7-day chart,
   latest messages and bulk sends), sending an SMS (line, numbers / phone contacts / a contact group,
   live part count, cost preview, scheduled and repeating sends), sent messages (filters, status
