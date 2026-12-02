@@ -15,7 +15,7 @@ DROP TABLE IF EXISTS user_;
 CREATE TABLE user_ (
   id            BIGINT AUTO_INCREMENT PRIMARY KEY,
   username      VARCHAR(60) NOT NULL UNIQUE,
-  password      VARCHAR(255) NOT NULL DEFAULT '',
+  password      VARBINARY(255) NOT NULL DEFAULT '', -- raw bytes, as backend_hash_password() writes them
   firstname     VARCHAR(120) NOT NULL DEFAULT '',
   lastname      VARCHAR(120) NOT NULL DEFAULT '',
   email         VARCHAR(190) NOT NULL DEFAULT '',

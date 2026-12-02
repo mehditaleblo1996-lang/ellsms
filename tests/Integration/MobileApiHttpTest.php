@@ -1,0 +1,373 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Integration;
+
+use PHPUnit\Framework\TestCase;
+
+require_once dirname(__DIR__, 2) . '/app/TotpMfa.php';
+
+/**
+ * The Android app's API (/api/mobile/v1, public/api/mobile.php, docs/mobile-app.md) end to end over
+ * real HTTP against a throwaway `php -S`: sign-in (password, then Google Authenticator), the device
+ * token and what ends it (sign-out, removal, password change), the account, menu, dashboard, lines,
+ * contacts, tickets, notifications, wallet, reports, scheduling, the one-time web-view hand-off and
+ * the admin-only routes.
+ */
+final class MobileApiHttpTest extends TestCase
+{
+    private const LINE = '50004000777';
+    private const PASSWORD = 'Mobile-Test-Pass-1!';
+
+    /** @var resource|null */
+    private static $proc = null;
+    private static int $port = 0;
+    private static string $tmp = '';
+    private static int $userId = 0;
+    private static int $adminId = 0;
+    private static int $mfaUserId = 0;
+    private static int $orgId = 0;
+    private static string $username = '';
+    private static string $adminName = '';
+    private static string $mfaName = '';
+    private static string $totpSecret = '';
+
+    public static function setUpBeforeClass(): void
+    {
+        $self = new self('setUpBeforeClass');
+        IntegrationTestCase::skipUnlessTestDatabaseConfigured($self);
+        IntegrationTestCase::ensureSchemaLoaded();
+        putenv('MFA_MASTER_KEY=' . str_repeat('k', 40));
+        $db = db();
+        $hash = backend_hash_password(self::PASSWORD);
+
+        $make = static function (string $prefix, int $isAdmin) use ($db, $hash): array {
+            $name = $prefix . bin2hex(random_bytes(4));
+            $db->prepare('INSERT INTO user_ (username, password, firstname, lastname, mobile, active, deleted) VALUES (?, ?, ?, ?, ?, 1, 0)')
+               ->execute([$name, $hash, 'آزمون', 'موبایل', '09120000000']);
+            $id = (int)$db->lastInsertId();
+            $db->prepare('INSERT INTO ellsms_meta (user_id, panel_access, is_admin, originator) VALUES (?, 1, ?, ?)')->execute([$id, $isAdmin, '']);
+            return [$id, $name];
+        };
+        [self::$userId, self::$username] = $make('mob_', 0);
+        [self::$adminId, self::$adminName] = $make('mobadm_', 1);
+        [self::$mfaUserId, self::$mfaName] = $make('mobmfa_', 0);
+        self::$orgId = (int)create_organization(self::$userId, 'Mobile Org ' . bin2hex(random_bytes(3)))['organization_id'];
+        $db->prepare('INSERT INTO ellsms_numbers (number, assigned_user_id) VALUES (?, ?)')->execute([self::LINE, self::$userId]);
+        wallet_credit(self::$userId, 500000, 'purchase', 'test', 'mobile:' . self::$userId, 'mobile:' . self::$userId);
+        $db->prepare('INSERT INTO ellsms_notifications (user_id, organization_id, event_key, title, body, action_url, severity) VALUES (?, ?, ?, ?, ?, ?, ?)')
+           ->execute([self::$userId, self::$orgId, 'test.event', 'اعلان آزمایشی', 'متن اعلان', '/index.php', 'info']);
+        self::$totpSecret = totp_generate_secret();
+        totp_enable_for_user(self::$mfaUserId, self::$totpSecret);
+
+        self::$tmp = sys_get_temp_dir() . '/ellsms_mobile_api_' . bin2hex(random_bytes(5));
+        mkdir(self::$tmp, 0700, true);
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $sockName = stream_socket_get_name($socket, false);
+        fclose($socket);
+        self::$port = (int)substr($sockName, strrpos($sockName, ':') + 1);
+        $env = ['APP_ENV' => 'testing', 'MOBILE_API_ENABLED' => '1', 'MFA_MASTER_KEY' => str_repeat('k', 40), 'RATE_LIMIT_LOGIN_MAX' => '1000'];
+        foreach (['HOST', 'PORT', 'NAME', 'USER', 'PASS'] as $k) $env['BACKEND_DB_' . $k] = (string)getenv('BACKEND_DB_' . $k);
+        self::$proc = proc_open(
+            [PHP_BINARY, '-d', 'session.save_path=' . self::$tmp, '-S', '127.0.0.1:' . self::$port, '-t', dirname(__DIR__, 2) . '/public', dirname(__DIR__) . '/fixtures/mobile_router.php'],
+            // To a file, not pipes nobody reads: a full pipe would block the server mid-suite.
+            [1 => ['file', self::$tmp . '/server.log', 'a'], 2 => ['file', self::$tmp . '/server.log', 'a']], $pipes, null, $env + ['PATH' => (string)getenv('PATH')]
+        );
+        for ($i = 0; $i < 60; $i++) {
+            $conn = @fsockopen('127.0.0.1', self::$port, $errno, $errstr, 0.2);
+            if ($conn) { fclose($conn); return; }
+            usleep(100000);
+        }
+        $self->fail('mobile API server never came up');
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        if (self::$proc !== null) { proc_terminate(self::$proc); proc_close(self::$proc); }
+        if (self::$userId === 0) return;
+        $db = db();
+        $ids = [self::$userId, self::$adminId, self::$mfaUserId];
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $tickets = $db->prepare("SELECT id FROM ellsms_tickets WHERE user_id IN ({$ph})");
+        $tickets->execute($ids);
+        foreach ($tickets->fetchAll(\PDO::FETCH_COLUMN) as $t) {
+            $db->prepare('DELETE FROM ellsms_ticket_replies WHERE ticket_id = ?')->execute([(int)$t]);
+            $db->prepare('DELETE FROM ellsms_tickets WHERE id = ?')->execute([(int)$t]);
+        }
+        foreach (['ellsms_mobile_web_codes', 'ellsms_mobile_tokens', 'ellsms_mobile_challenges', 'ellsms_schedule', 'ellsms_contacts', 'ellsms_notifications',
+                  'ellsms_wallet_transactions', 'ellsms_wallet_reservations', 'ellsms_wallet_accounts', 'ellsms_audit_log', 'ellsms_totp_mfa', 'ellsms_meta'] as $t) {
+            $db->prepare("DELETE FROM {$t} WHERE user_id IN ({$ph})")->execute($ids);
+        }
+        $db->prepare('DELETE FROM ellsms_numbers WHERE number = ?')->execute([self::LINE]);
+        foreach (['ellsms_organization_memberships', 'ellsms_wallet_accounts'] as $t) {
+            $db->prepare("DELETE FROM {$t} WHERE organization_id = ?")->execute([self::$orgId]);
+        }
+        $db->prepare('DELETE FROM ellsms_organizations WHERE id = ?')->execute([self::$orgId]);
+        $db->prepare("DELETE FROM user_ WHERE id IN ({$ph})")->execute($ids);
+        foreach (glob(self::$tmp . '/*') ?: [] as $f) @unlink($f);
+        @rmdir(self::$tmp);
+    }
+
+    /** @return array{code:int, json:array, headers:string} */
+    private function call(string $method, string $path, ?array $body = null, ?string $token = null, string $ua = 'Mozilla/5.0 EllsmsApp/1.0 (test)'): array
+    {
+        $ch = curl_init('http://127.0.0.1:' . self::$port . $path);
+        $headers = ['Accept: application/json', 'User-Agent: ' . $ua];
+        if ($token !== null) $headers[] = 'Authorization: Bearer ' . $token;
+        $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_HEADER => true];
+        if ($body !== null) {
+            $opts[CURLOPT_POSTFIELDS] = json_encode($body, JSON_UNESCAPED_UNICODE);
+            $headers[] = 'Content-Type: application/json';
+        }
+        $opts[CURLOPT_HTTPHEADER] = $headers;
+        curl_setopt_array($ch, $opts);
+        $raw = (string)curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+        $text = substr($raw, $headerSize);
+        return ['code' => $code, 'json' => json_decode($text, true) ?? ['raw' => $text], 'headers' => substr($raw, 0, $headerSize)];
+    }
+
+    private function api(string $method, string $path, ?array $body = null, ?string $token = null): array
+    {
+        return $this->call($method, '/api/mobile/v1' . $path, $body, $token);
+    }
+
+    private function login(string $username): string
+    {
+        $r = $this->api('POST', '/auth/login', ['username' => $username, 'password' => self::PASSWORD, 'device_name' => 'Pixel Test', 'app_version' => '1.0.0']);
+        self::assertSame(200, $r['code'], json_encode($r['json'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('ok', $r['json']['data']['status']);
+        return (string)$r['json']['data']['token'];
+    }
+
+    public function testInfoAndPasswordSignIn(): void
+    {
+        $info = $this->api('GET', '/info');
+        self::assertSame(200, $info['code']);
+        self::assertNotSame('', $info['json']['data']['name']);
+
+        $bad = $this->api('POST', '/auth/login', ['username' => self::$username, 'password' => 'wrong']);
+        self::assertSame(401, $bad['code']);
+        self::assertSame('unauthenticated', $bad['json']['error']['code']);
+
+        $missing = $this->api('GET', '/me');
+        self::assertSame(401, $missing['code']);
+
+        $token = $this->login(self::$username);
+        self::assertMatchesRegularExpression('/^ellm_[0-9a-f]{64}$/', $token);
+        $me = $this->api('GET', '/me', null, $token);
+        self::assertSame(200, $me['code']);
+        self::assertSame(self::$username, $me['json']['data']['username']);
+        self::assertFalse($me['json']['data']['is_admin']);
+        self::assertSame(500000, $me['json']['data']['balance']['available']);
+        self::assertTrue($me['json']['data']['features']['contacts']);
+        self::assertTrue($me['json']['data']['features']['tickets']);
+
+        $menu = $this->api('GET', '/menu', null, $token);
+        self::assertSame(200, $menu['code']);
+        $keys = [];
+        foreach ($menu['json']['data']['groups'] as $g) foreach ($g['items'] as $item) $keys[] = $item['key'];
+        self::assertContains('dashboard', $keys);
+        self::assertContains('contacts', $keys);
+        self::assertNotContains('users', $keys, 'a customer never sees admin menus');
+    }
+
+    public function testAccountScreens(): void
+    {
+        $token = $this->login(self::$username);
+
+        $dash = $this->api('GET', '/dashboard', null, $token);
+        self::assertSame(200, $dash['code'], json_encode($dash['json'], JSON_UNESCAPED_UNICODE));
+        self::assertCount(7, $dash['json']['data']['days']);
+
+        $lines = $this->api('GET', '/lines', null, $token);
+        self::assertSame(200, $lines['code']);
+        self::assertContains(self::LINE, array_column($lines['json']['data']['lines'], 'number'));
+
+        $wallet = $this->api('GET', '/wallet', null, $token);
+        self::assertSame(200, $wallet['code'], json_encode($wallet['json'], JSON_UNESCAPED_UNICODE));
+        self::assertSame(500000, $wallet['json']['data']['balance']['available']);
+
+        $notes = $this->api('GET', '/notifications', null, $token);
+        self::assertSame(200, $notes['code']);
+        self::assertSame('اعلان آزمایشی', $notes['json']['data']['notifications'][0]['title']);
+        self::assertSame(1, $notes['json']['meta']['unread']);
+        $poll = $this->api('GET', '/poll?notification_id=0&inbound_id=0', null, $token);
+        self::assertSame(200, $poll['code']);
+        self::assertGreaterThan(0, $poll['json']['data']['notification_id']);
+        self::assertSame(200, $this->api('POST', '/notifications/read-all', [], $token)['code']);
+        self::assertSame(0, $this->api('GET', '/me', null, $token)['json']['data']['unread_notifications']);
+
+        $sent = $this->api('GET', '/messages/sent?from=' . date('Y-m-d', strtotime('-7 days')) . '&to=' . date('Y-m-d'), null, $token);
+        self::assertSame(200, $sent['code'], json_encode($sent['json'], JSON_UNESCAPED_UNICODE));
+        self::assertIsArray($sent['json']['data']['messages']);
+        $received = $this->api('GET', '/messages/received', null, $token);
+        self::assertSame(200, $received['code'], json_encode($received['json'], JSON_UNESCAPED_UNICODE));
+
+        $devices = $this->api('GET', '/devices', null, $token);
+        self::assertSame(200, $devices['code']);
+        self::assertContains(true, array_column($devices['json']['data']['devices'], 'current'));
+    }
+
+    public function testContactsAndTickets(): void
+    {
+        $token = $this->login(self::$username);
+        $add = $this->api('POST', '/contacts', ['name' => 'علی', 'mobile' => '۰۹۱۲۳۴۵۶۷۸۹', 'group' => 'مشتریان'], $token);
+        self::assertSame(201, $add['code'], json_encode($add['json'], JSON_UNESCAPED_UNICODE));
+        $id = (int)$add['json']['data']['id'];
+        self::assertSame(409, $this->api('POST', '/contacts', ['name' => 'علی', 'mobile' => '09123456789', 'group' => 'مشتریان'], $token)['code']);
+        self::assertSame(422, $this->api('POST', '/contacts', ['name' => 'x', 'mobile' => '123'], $token)['code']);
+
+        $list = $this->api('GET', '/contacts?q=0912345', null, $token);
+        self::assertSame(200, $list['code']);
+        self::assertSame($id, $list['json']['data']['contacts'][0]['id']);
+        self::assertSame('مشتریان', $list['json']['data']['groups'][0]['name']);
+
+        self::assertSame(200, $this->api('PATCH', '/contacts/' . $id, ['name' => 'علی رضایی', 'mobile' => '09123456789', 'group' => 'ویژه'], $token)['code']);
+        self::assertSame(200, $this->api('DELETE', '/contacts/' . $id, null, $token)['code']);
+        self::assertSame(404, $this->api('DELETE', '/contacts/' . $id, null, $token)['code']);
+
+        $ticket = $this->api('POST', '/tickets', ['subject' => 'سؤال', 'body' => 'متن تیکت'], $token);
+        self::assertSame(201, $ticket['code'], json_encode($ticket['json'], JSON_UNESCAPED_UNICODE));
+        $tid = (int)$ticket['json']['data']['id'];
+        self::assertSame(201, $this->api('POST', "/tickets/{$tid}/reply", ['body' => 'پاسخ دوم'], $token)['code']);
+        $detail = $this->api('GET', "/tickets/{$tid}", null, $token);
+        self::assertSame(200, $detail['code']);
+        self::assertCount(2, $detail['json']['data']['replies']);
+        self::assertTrue($detail['json']['data']['replies'][0]['mine']);
+        self::assertSame(403, $this->api('POST', "/tickets/{$tid}/status", ['status' => 'closed'], $token)['code'], 'only admins set a status');
+
+        $admin = $this->login(self::$adminName);
+        self::assertSame(200, $this->api('POST', "/tickets/{$tid}/status", ['status' => 'closed'], $admin)['code']);
+        self::assertSame(200, $this->api('GET', "/tickets/{$tid}", null, $admin)['code'], 'admins read every ticket');
+    }
+
+    public function testSendingValidationAndScheduling(): void
+    {
+        $token = $this->login(self::$username);
+        $empty = $this->api('POST', '/send', ['originator' => self::LINE, 'destinations' => ['09121111111'], 'content' => ''], $token);
+        self::assertSame(422, $empty['code']);
+        self::assertSame('متن پیام خالی است.', $empty['json']['error']['message']);
+        $noDest = $this->api('POST', '/send', ['originator' => self::LINE, 'destinations' => ['12'], 'content' => 'سلام'], $token);
+        self::assertSame(422, $noDest['code']);
+
+        $at = (new \DateTimeImmutable('+2 days', new \DateTimeZone('Asia/Tehran')))->format('Y-m-d H:i');
+        $scheduled = $this->api('POST', '/send', ['originator' => self::LINE, 'destinations' => ['09121111111', '09122222222'], 'content' => 'پیام زمان‌بندی‌شده', 'schedule_at' => $at], $token);
+        self::assertContains($scheduled['code'], [201, 403], json_encode($scheduled['json'], JSON_UNESCAPED_UNICODE));
+        if ($scheduled['code'] === 201) {
+            self::assertSame('scheduled', $scheduled['json']['data']['status']);
+            $list = $this->api('GET', '/schedules', null, $token);
+            self::assertSame(200, $list['code']);
+            $sid = (int)$list['json']['data']['schedules'][0]['id'];
+            self::assertSame(2, $list['json']['data']['schedules'][0]['recipients']);
+            self::assertSame(200, $this->api('POST', "/schedules/{$sid}/cancel", [], $token)['code']);
+            self::assertSame(404, $this->api('POST', "/schedules/{$sid}/cancel", [], $token)['code']);
+        }
+        $past = $this->api('POST', '/send', ['originator' => self::LINE, 'destinations' => ['09121111111'], 'content' => 'x', 'schedule_at' => '2020-01-01 10:00'], $token);
+        self::assertContains($past['code'], [422, 403]);
+    }
+
+    public function testWebHandOffOpensThePanelOnceOnly(): void
+    {
+        $token = $this->login(self::$username);
+        $grant = $this->api('POST', '/web-session', ['path' => '/contacts.php'], $token);
+        self::assertSame(200, $grant['code']);
+        $url = (string)$grant['json']['data']['url'];
+        self::assertStringStartsWith('/mobile/sso?code=', $url);
+
+        // An ordinary browser (no EllsmsApp/ marker) is refused, and the code stays unused.
+        $browser = $this->call('GET', $url, null, null, 'Mozilla/5.0 (Linux; Android 14) Chrome/130');
+        self::assertSame(302, $browser['code']);
+        self::assertMatchesRegularExpression('#Location: \S*/login#i', $browser['headers']);
+
+        $first = $this->call('GET', $url);
+        self::assertSame(302, $first['code']);
+        self::assertMatchesRegularExpression('#Location: (/contacts\.php|http://127\.0\.0\.1:\d+/contacts\.php)#i', $first['headers']);
+        self::assertStringContainsString('ELLSMS_SESSION=', $first['headers']);
+
+        $again = $this->call('GET', $url);
+        self::assertSame(302, $again['code']);
+        self::assertMatchesRegularExpression('#Location: \S*/login#i', $again['headers']);
+
+        $offsite = $this->api('POST', '/web-session', ['path' => 'https://evil.example/x'], $token);
+        $code = substr((string)$offsite['json']['data']['url'], strlen('/mobile/sso?code='));
+        $row = db()->prepare('SELECT target FROM ellsms_mobile_web_codes WHERE code_hash = ?');
+        $row->execute([hash('sha256', $code)]);
+        self::assertSame('/dashboard', $row->fetchColumn(), 'only local paths are opened');
+    }
+
+    public function testTotpSecondStep(): void
+    {
+        $r = $this->api('POST', '/auth/login', ['username' => self::$mfaName, 'password' => self::PASSWORD, 'device_name' => 'Galaxy']);
+        self::assertSame(200, $r['code'], json_encode($r['json'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('mfa_required', $r['json']['data']['status']);
+        self::assertSame('totp', $r['json']['data']['method']);
+        $challenge = (string)$r['json']['data']['challenge'];
+
+        $wrong = $this->api('POST', '/auth/mfa/verify', ['challenge' => $challenge, 'method' => 'totp', 'code' => '000000']);
+        self::assertSame(422, $wrong['code']);
+        $code = totp_code_for_step(self::$totpSecret, intdiv(time(), 30));
+        $ok = $this->api('POST', '/auth/mfa/verify', ['challenge' => $challenge, 'method' => 'totp', 'code' => $code]);
+        self::assertSame(200, $ok['code'], json_encode($ok['json'], JSON_UNESCAPED_UNICODE));
+        $token = (string)$ok['json']['data']['token'];
+        self::assertSame(self::$mfaName, $this->api('GET', '/me', null, $token)['json']['data']['username']);
+        $reuse = $this->api('POST', '/auth/mfa/verify', ['challenge' => $challenge, 'method' => 'totp', 'code' => $code]);
+        self::assertSame(401, $reuse['code'], 'a challenge signs in once');
+    }
+
+    public function testWhatEndsAToken(): void
+    {
+        $a = $this->login(self::$username);
+        $b = $this->login(self::$username);
+        self::assertSame(200, $this->api('POST', '/auth/logout', [], $a)['code']);
+        self::assertSame(401, $this->api('GET', '/me', null, $a)['code']);
+
+        $devices = $this->api('GET', '/devices', null, $b)['json']['data']['devices'];
+        $c = $this->login(self::$username);
+        $cId = 0;
+        foreach ($this->api('GET', '/devices', null, $c)['json']['data']['devices'] as $d) if ($d['current']) $cId = $d['id'];
+        self::assertSame(200, $this->api('DELETE', '/devices/' . $cId, null, $b)['code']);
+        self::assertSame(401, $this->api('GET', '/me', null, $c)['code']);
+        self::assertNotEmpty($devices);
+
+        // A password change (app/PasswordSecurity.php bumps password_version) ends every device.
+        db()->prepare('UPDATE ellsms_meta SET password_version = password_version + 1 WHERE user_id = ?')->execute([self::$userId]);
+        self::assertSame(401, $this->api('GET', '/me', null, $b)['code']);
+    }
+
+    public function testAdminRoutes(): void
+    {
+        $customer = $this->login(self::$username);
+        self::assertSame(403, $this->api('GET', '/admin/overview', null, $customer)['code']);
+        self::assertSame(403, $this->api('GET', '/admin/users', null, $customer)['code']);
+
+        $admin = $this->login(self::$adminName);
+        $me = $this->api('GET', '/me', null, $admin);
+        self::assertTrue($me['json']['data']['is_admin']);
+        $overview = $this->api('GET', '/admin/overview', null, $admin);
+        self::assertSame(200, $overview['code'], json_encode($overview['json'], JSON_UNESCAPED_UNICODE));
+        self::assertGreaterThanOrEqual(3, $overview['json']['data']['counts']['users']);
+        $users = $this->api('GET', '/admin/users?q=' . urlencode(self::$username), null, $admin);
+        self::assertSame(200, $users['code']);
+        self::assertSame(self::$username, $users['json']['data']['users'][0]['username']);
+        self::assertSame(200, $this->api('GET', '/admin/alerts', null, $admin)['code']);
+        $menu = $this->api('GET', '/menu', null, $admin);
+        $keys = [];
+        foreach ($menu['json']['data']['groups'] as $g) foreach ($g['items'] as $item) $keys[] = $item['key'];
+        self::assertContains('users', $keys);
+        self::assertContains('settings', $keys);
+    }
+
+    public function testUnknownRouteAndBadBody(): void
+    {
+        self::assertSame(404, $this->api('GET', '/nope')['code']);
+        $token = $this->login(self::$username);
+        $ch = curl_init('http://127.0.0.1:' . self::$port . '/api/mobile/v1/contacts');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => '{bad',
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . $token]]);
+        curl_exec($ch);
+        self::assertSame(400, (int)curl_getinfo($ch, CURLINFO_HTTP_CODE));
+    }
+}

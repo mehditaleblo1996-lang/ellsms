@@ -703,8 +703,10 @@ function current_user(): ?array {
         // Not checked inside a support session, whose uid is the customer's, not the signed-in admin's.
         $stale = $row && PHP_SAPI !== 'cli' && !isset($_SESSION['impersonation']) && !session_password_version_current($uid);
         if ($stale) {
-            Logger::info('auth.session_ended_password_changed', ['user_id' => $uid]);
+            // Cleared before logging: Logger attaches the signed-in user by calling current_user(),
+            // which would land here again while $_SESSION['uid'] is still set, without end.
             $_SESSION = [];
+            Logger::info('auth.session_ended_password_changed', ['user_id' => $uid]);
             if (session_status() === PHP_SESSION_ACTIVE) session_regenerate_id(true);
             flash('info', 'رمز عبور این حساب تغییر کرده است؛ برای ادامه دوباره وارد شوید.');
             $row = null;

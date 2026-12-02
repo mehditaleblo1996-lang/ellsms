@@ -1,0 +1,125 @@
+# Android app (اپلیکیشن اندروید)
+
+A native Android app (Kotlin + Jetpack Compose, Persian, right-to-left, light and dark theme) for
+every user of the panel — customers, resellers and platform admins. Its source lives in its own
+repository, **`ellsms-mobile`** (README there: how to build and sign the APK). This page describes the
+server side the app talks to, in this repository.
+
+The app signs in with the **panel's own username and password** (and the account's second step,
+SMS code or Google Authenticator, when it has one) — no API key, no separate account. Everything the
+user can do in the panel is reachable from the app:
+
+- **Native screens** for what people use most: dashboard (balance, today's counts, the 7-day chart,
+  latest messages and bulk sends), sending an SMS (line, numbers / phone contacts / a contact group,
+  live part count, cost preview, scheduled and repeating sends), sent messages (filters, status
+  counts, detail with the cost), received messages (reply, copy), scheduled sends (cancel), contacts
+  (search, groups, add / edit / delete), balance and transactions, notifications, support tickets,
+  signed-in devices, settings; for platform admins also the platform overview (pending registrations,
+  KYC, open tickets, alerts, manual payments), the user search and the alert list.
+- **Every other panel page** opens inside the app («همه‌ی بخش‌های پنل» in the «بیشتر» tab lists the
+  user's own menu, exactly as the sidebar shows it), already signed in, without the panel's sidebar
+  and top bar. Files upload from the phone and exports download to the phone's Downloads.
+- **Notifications on the phone**: every ~15 minutes (Android's minimum for background work) the app
+  asks the server what is new and shows a notification for new panel notifications
+  («اعلان‌ها») and new SMS received on the user's lines. Can be turned off in the app's settings.
+
+## Server pieces
+
+| Piece | Where |
+|---|---|
+| Mobile API front controller, `/api/mobile/v1/*` | `public/api/mobile.php` (rewrite in `docker/apache-clean-urls.conf`) |
+| Handlers | `app/MobileApi.php` |
+| Device tokens, second sign-in step, web hand-off, menu | `app/MobileApp.php` |
+| Web hand-off page, `/mobile/sso?code=…` | `public/mobile-sso.php` |
+| The panel menu (shared with the sidebar) | `app/PanelNav.php` — `panel_nav()`, used by `app/views/header.php` and the app's `GET /menu` |
+| In-app look of panel pages | `app/views/header.php` — a request whose User-Agent contains `EllsmsApp/` gets `body.in-app` (sidebar, top bar and page title hidden) |
+| Schema | `db/migrations/2026_12_01_mobile_app.sql` |
+| Tests | `tests/Integration/MobileApiHttpTest.php` (real HTTP against `php -S` with `tests/fixtures/mobile_router.php`) |
+
+**Migration:** `db/migrations/2026_12_01_mobile_app.sql` adds `ellsms_mobile_tokens`,
+`ellsms_mobile_challenges` and `ellsms_mobile_web_codes`. `./deploy.sh` applies it. Rerun-safe.
+
+**No periodic job.** Expired second-step challenges and web codes are deleted a few hundred at a
+time whenever a new one is created; expired and revoked device tokens stay as a sign-in history
+(«دستگاه‌های متصل» shows only live ones).
+
+## Settings
+
+| `.env` | Default | Meaning |
+|---|---|---|
+| `MOBILE_API_ENABLED` | `1` | `0` turns the app API off: every `/api/mobile/v1/*` route answers 503 and `/mobile/sso` goes to the sign-in page. |
+| `MOBILE_TOKEN_TTL_DAYS` | `60` | A device stays signed in this many days after its **last** use (sliding). |
+| `MOBILE_API_RATE_LIMIT_PER_MINUTE` | `240` | Requests per minute per IP address, for every route. Sign-in also obeys the panel's own `RATE_LIMIT_LOGIN_MAX` / `RATE_LIMIT_LOGIN_WINDOW_SECONDS` (per IP and per username) and the 2FA limits. |
+
+## Sign-in and what ends it
+
+1. `POST /auth/login` `{username, password, device_name, platform, app_version}` — exactly the
+   rules of `public/login.php`: wrong password / inactive account (401), no panel access, wrong
+   reseller host, blocked sub-account (403, with the panel's own Persian message).
+2. Without a second step the answer is `{status: "ok", token, expires_at, user}`. With one it is
+   `{status: "mfa_required", challenge, method: "sms"|"totp"|"choose", methods, mobile_hint}`; an SMS
+   code is sent straight away when SMS is the only method. `POST /auth/mfa/send {challenge}` sends or
+   resends the SMS (60 s apart, the panel's resend limit), `POST /auth/mfa/verify {challenge, method,
+   code}` returns the token. A challenge lives 10 minutes, allows 6 tries and signs in once.
+3. Every other call sends `Authorization: Bearer ellm_<64 hex>`. Only the SHA-256 of the token is
+   stored (`ellsms_mobile_tokens`).
+
+A token stops working (401, the app goes back to its sign-in screen) when the user signs out in the
+app (`POST /auth/logout`), removes the device from «دستگاه‌های متصل» (`DELETE /devices/{id}`), leaves
+it unused for `MOBILE_TOKEN_TTL_DAYS`, **changes the password** (the token keeps the
+`ellsms_meta.password_version` it signed in under — same rule as panel sessions,
+`docs/password-security.md`), or when the account loses panel access, is deactivated or blocked.
+
+## Opening panel pages in the app
+
+`POST /web-session {path}` returns `{url: "/mobile/sso?code=…", expires_in: 60}`. The app loads it
+in its web view; `public/mobile-sso.php` uses the code **once** (60 seconds, tied to the device
+token, which must still be live, and only from the app's web view — a request without the
+`EllsmsApp/` User-Agent marker is sent to the sign-in page and the code stays unused, so a link
+planted in an ordinary browser cannot sign that browser into someone else's account), starts an ordinary panel session for the user — the same thing a
+password sign-in does — and redirects to `path`. Only a local path is accepted (`/…`, no scheme, host,
+`//` or backslash, never `/login`, `/logout` or `/mobile/sso` itself); anything else opens
+`/dashboard`. When the panel session ends inside the web view the app quietly asks for a new code
+once.
+
+## Routes
+
+Base `https://<panel>/api/mobile/v1`. JSON in, JSON out, the public API's envelope
+(`{"data": …, "meta": …}` / `{"error": {"code", "message", "request_id"}}`) with **Persian error
+messages** ready to show. Each route runs as the signed-in user through the same helpers as the panel
+page it mirrors, under the same rules: a menu closed for the user (`app/MenuAccess.php`) answers
+403, organization permissions (`app/rbac.php`) are checked as on the page, and data is scoped exactly
+as on the page.
+
+| Method & path | Mirrors | Notes |
+|---|---|---|
+| `GET /info` | — | No token. Panel name, support phone, version, whether sign-up is open. |
+| `POST /auth/login`, `/auth/mfa/send`, `/auth/mfa/verify` | `/login`, `/login/verify-2fa` | No token. See above. |
+| `POST /auth/logout` | `/logout` | Ends this device's token. |
+| `GET /me` | top bar | Profile, balance (Rial), unread notifications, 2FA state, `features` (which native screens the user may open — derived from menus and permissions). |
+| `GET /menu` | sidebar | The user's sidebar groups and items (`panel_nav()`), admin groups for admins. |
+| `POST /web-session` | — | One-time web hand-off code, see above. |
+| `GET /devices`, `DELETE /devices/{id}` | — | The user's signed-in devices; remove one. |
+| `GET /dashboard` | `/dashboard` | `app/Dashboard.php`: today, yesterday-so-far, change %, delivery rate, queue, 7 days, latest messages and bulk sends. |
+| `GET /poll?notification_id=&inbound_id=` | — | For the background check: latest ids, unread count, up to 5 new unread notifications and 5 new received SMS since the given ids. |
+| `GET /lines` | send page | Sender lines (`user_sendable_numbers()`; all numbers for admins), default line, contact groups. |
+| `POST /send/estimate` | send page «پیش‌نمایش هزینه» | `estimate_message_cost()`: recipients (valid / invalid / duplicate / blacklisted), parts, cost, balance after. |
+| `POST /send` | send page | `{originator, destinations[], content, group?, schedule_at?: "Y-m-d H:i" (Tehran), repeat?}`. Now → `dispatch_message()` (menu `new_send`/`send`, `messages.send`, and the `sms_send` KYC gate the panel's send pages have — `app/Support/KycGateMiddleware.php`; the estimate checks the same); with `schedule_at` → `ellsms_schedule` (`schedules.manage`, plan entitlement and slot limit). At most 1,000 numbers per call; larger sends use the panel's file import. The opt-out suffix rule applies as on the page. |
+| `GET /schedules`, `POST /schedules/{id}/cancel` | `/schedules` | |
+| `GET /messages/sent?from=&to=&status=&q=&dest=&cursor=` | `/messages/reports` | `app/Reports/SentMessages.php`, dates Gregorian `Y-m-d` (Tehran), 25 a page by keyset cursor (`meta.next_cursor`), status counts on the first page. |
+| `GET /messages/sent/{ref}` | detail drawer | Including «هزینه و پیگیری» and, for admins, gateway and route. |
+| `GET /messages/received?from=&to=&q=&sender=&page=` | `/inbox.php` | `app/Reports/ReceivedMessages.php`, the viewer's lines only. |
+| `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` | `/contacts.php` | Search by name or number (`0912…` finds `98912…`), group filter, plan contact limit. |
+| `GET /wallet?page=` | `/financial-log.php` | Balance and the user's own ledger, 30 a page. |
+| `GET /notifications?before_id=`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | `/notifications.php` | |
+| `GET/POST /tickets`, `GET /tickets/{id}`, `POST /tickets/{id}/reply`, `POST /tickets/{id}/status` | `/tickets.php` | Status changes: platform admins only. |
+| `GET /admin/overview`, `GET /admin/alerts`, `GET /admin/users?q=&page=` | admin pages | Platform admins only (403 otherwise). |
+
+Sends from the app are recorded with the panel's send channel («پنل کاربری») and audited like panel
+actions (`sms.send … (mobile)`, `mobile.login`, `mobile.sso`, …).
+
+## Building the APK
+
+In the `ellsms-mobile` repository: `./gradlew assembleRelease` (Android SDK 35, JDK 17+). Without a
+`keystore.properties` the release APK is signed with the debug key — fine for testing, but publish
+only an APK signed with your own key (see that repository's README).

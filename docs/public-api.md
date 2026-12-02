@@ -5,6 +5,9 @@ web session used by the panel UI and separate from the internal backend-platform
 2/8). See `docs/webhooks.md` for the companion webhook delivery system and
 `docs/phase-12-final-report.md` for the full acceptance-criteria record.
 
+The Android app does not use this API: it has its own, signed in with the panel username and password
+(`/api/mobile/v1`, see `docs/mobile-app.md`).
+
 **Status by default: disabled.** Every `/api/v1/*` route returns `503 service_unavailable` unless
 the operator sets `API_ENABLED=1`. This is a deliberate safe default for existing installs — see
 "Activation" below.

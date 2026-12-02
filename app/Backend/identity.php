@@ -235,3 +235,26 @@ function backend_ellsms_admin_mobiles(): array {
     }
     return array_values(array_unique($out));
 }
+
+/**
+ * Platform-admin user search for the mobile app (app/MobileApi.php): accounts with panel access whose
+ * username, mobile, name or e-mail contains $q (all when empty), newest first, with their balance.
+ *
+ * @return array{rows: list<array>, total: int}
+ */
+function backend_search_panel_users(string $q, int $limit, int $offset): array {
+    $where = 'm.panel_access = 1 AND u.deleted = 0';
+    $args = [];
+    if ($q !== '') {
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_substr($q, 0, 60)) . '%';
+        $where .= ' AND (u.username LIKE ? OR u.mobile LIKE ? OR u.firstname LIKE ? OR u.lastname LIKE ? OR u.email LIKE ?)';
+        array_push($args, $like, $like, $like, $like, $like);
+    }
+    $count = db()->prepare("SELECT COUNT(*) FROM user_ u JOIN ellsms_meta m ON m.user_id = u.id WHERE {$where}");
+    $count->execute($args);
+    $st = db()->prepare('SELECT u.id, u.username, u.firstname AS first_name, u.lastname AS last_name, u.mobile, u.email, u.active, m.is_admin, ' . BACKEND_CREDIT_COLUMNS . "
+                         FROM user_ u JOIN ellsms_meta m ON m.user_id = u.id LEFT JOIN ellsms_wallet_accounts w ON w.user_id = u.id
+                         WHERE {$where} ORDER BY u.id DESC LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset));
+    $st->execute($args);
+    return ['rows' => $st->fetchAll(), 'total' => (int)$count->fetchColumn()];
+}

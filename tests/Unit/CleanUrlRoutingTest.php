@@ -112,6 +112,8 @@ final class CleanUrlRoutingTest extends TestCase
             'mo.php', 'delivery.php',
             // The Prometheus scrape endpoint: scraped at /metrics, never linked as metrics.php.
             'metrics.php',
+            // The Android app's one-time web-view hand-off: opened only at /mobile/sso by the app.
+            'mobile-sso.php',
         ];
 
         $missing = [];
