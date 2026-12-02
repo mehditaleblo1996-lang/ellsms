@@ -67,7 +67,7 @@ final class MobileApiHttpTest extends TestCase
         $sockName = stream_socket_get_name($socket, false);
         fclose($socket);
         self::$port = (int)substr($sockName, strrpos($sockName, ':') + 1);
-        $env = ['APP_ENV' => 'testing', 'MOBILE_API_ENABLED' => '1', 'MFA_MASTER_KEY' => str_repeat('k', 40), 'RATE_LIMIT_LOGIN_MAX' => '1000'];
+        $env = ['APP_ENV' => 'testing', 'MOBILE_API_ENABLED' => '1', 'SMS_SYNC_MAX_RECIPIENTS' => '5', 'MFA_MASTER_KEY' => str_repeat('k', 40), 'RATE_LIMIT_LOGIN_MAX' => '1000'];
         foreach (['HOST', 'PORT', 'NAME', 'USER', 'PASS'] as $k) $env['BACKEND_DB_' . $k] = (string)getenv('BACKEND_DB_' . $k);
         self::$proc = proc_open(
             [PHP_BINARY, '-d', 'session.save_path=' . self::$tmp, '-S', '127.0.0.1:' . self::$port, '-t', dirname(__DIR__, 2) . '/public', dirname(__DIR__) . '/fixtures/mobile_router.php'],
@@ -94,6 +94,15 @@ final class MobileApiHttpTest extends TestCase
         foreach ($tickets->fetchAll(\PDO::FETCH_COLUMN) as $t) {
             $db->prepare('DELETE FROM ellsms_ticket_replies WHERE ticket_id = ?')->execute([(int)$t]);
             $db->prepare('DELETE FROM ellsms_tickets WHERE id = ?')->execute([(int)$t]);
+        }
+        $jobs = $db->prepare("SELECT id FROM ellsms_bulk_jobs WHERE user_id IN ({$ph})");
+        $jobs->execute($ids);
+        foreach ($jobs->fetchAll(\PDO::FETCH_COLUMN) as $jid) {
+            $db->prepare('DELETE FROM ellsms_bulk_items WHERE job_id = ?')->execute([(int)$jid]);
+            $db->prepare('DELETE FROM ellsms_bulk_jobs WHERE id = ?')->execute([(int)$jid]);
+        }
+        foreach (['ellsms_import_jobs', 'ellsms_mobile_uploads'] as $t) {
+            try { $db->prepare("DELETE FROM {$t} WHERE user_id IN ({$ph})")->execute($ids); } catch (\Throwable) {}
         }
         foreach (['ellsms_mobile_web_codes', 'ellsms_mobile_tokens', 'ellsms_mobile_challenges', 'ellsms_schedule', 'ellsms_contacts', 'ellsms_notifications',
                   'ellsms_wallet_transactions', 'ellsms_wallet_reservations', 'ellsms_wallet_accounts', 'ellsms_audit_log', 'ellsms_totp_mfa', 'ellsms_meta'] as $t) {
@@ -358,6 +367,80 @@ final class MobileApiHttpTest extends TestCase
         foreach ($menu['json']['data']['groups'] as $g) foreach ($g['items'] as $item) $keys[] = $item['key'];
         self::assertContains('users', $keys);
         self::assertContains('settings', $keys);
+    }
+
+    private function upload(string $token, string $csv, string $name = 'list.csv'): array
+    {
+        $file = self::$tmp . '/' . $name;
+        file_put_contents($file, $csv);
+        $ch = curl_init('http://127.0.0.1:' . self::$port . '/api/mobile/v1/uploads');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => ['file' => new \CURLFile($file, 'text/csv', $name)],
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Accept: application/json']]);
+        $raw = (string)curl_exec($ch);
+        return ['code' => (int)curl_getinfo($ch, CURLINFO_HTTP_CODE), 'json' => json_decode($raw, true) ?? ['raw' => $raw]];
+    }
+
+    public function testBulkSendFromAFile(): void
+    {
+        $token = $this->login(self::$username);
+        $up = $this->upload($token, "mobile,name,code\n09121110001,Ali,A1\n09121110002,Sara,B2\nnot-a-number,X,Y\n");
+        self::assertSame(201, $up['code'], json_encode($up['json'], JSON_UNESCAPED_UNICODE));
+        self::assertSame(['mobile', 'name', 'code'], $up['json']['data']['headers']);
+        self::assertSame(3, $up['json']['data']['rows']);
+        $uploadId = $up['json']['data']['id'];
+
+        $bad = $this->upload($token, "x", 'evil.php');
+        self::assertSame(422, $bad['code'], 'only csv / txt / xlsx are accepted');
+
+        $body = ['kind' => 'smart', 'originator' => self::LINE, 'upload_id' => $uploadId, 'template' => 'سلام {name} کد {code}'];
+        $preview = $this->api('POST', '/bulk', $body + ['preview' => true], $token);
+        self::assertSame(200, $preview['code'], json_encode($preview['json'], JSON_UNESCAPED_UNICODE));
+        self::assertFalse($preview['json']['data']['large']);
+        self::assertSame(2, $preview['json']['data']['rows']);
+        self::assertSame(1, $preview['json']['data']['skipped']);
+        self::assertStringStartsWith('سلام Ali کد A1', $preview['json']['data']['sample'][0]['content']);
+
+        $sent = $this->api('POST', '/bulk', $body, $token);
+        self::assertSame(201, $sent['code'], json_encode($sent['json'], JSON_UNESCAPED_UNICODE));
+        $jobId = (int)$sent['json']['data']['bulk_job_id'];
+        self::assertGreaterThan(0, $jobId);
+        self::assertSame(404, $this->api('POST', '/bulk', $body, $token)['code'], 'an upload is used once');
+
+        $list = $this->api('GET', '/bulk-jobs', null, $token);
+        self::assertSame(200, $list['code']);
+        self::assertContains($jobId, array_column($list['json']['data']['jobs'], 'id'));
+        $job = $this->api('GET', "/bulk-jobs/{$jobId}", null, $token);
+        self::assertSame(200, $job['code']);
+        self::assertSame(2, $job['json']['data']['total']);
+        self::assertSame(2, $job['json']['data']['breakdown']['pending']);
+
+        $other = $this->login(self::$mfaName === '' ? self::$adminName : self::$adminName);
+        self::assertSame(200, $this->api('GET', "/bulk-jobs/{$jobId}", null, $other)['code'], 'admins see every bulk send');
+        $cancel = $this->api('POST', "/bulk-jobs/{$jobId}/cancel", [], $token);
+        self::assertSame(200, $cancel['code'], json_encode($cancel['json'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('cancelled', $this->api('GET', "/bulk-jobs/{$jobId}", null, $token)['json']['data']['status']);
+    }
+
+    public function testLargeBulkSendBecomesAnImportToConfirm(): void
+    {
+        $token = $this->login(self::$username);
+        $numbers = array_map(static fn(int $i): string => '0912222' . str_pad((string)$i, 4, '0', STR_PAD_LEFT), range(1, 8));
+        $body = ['kind' => 'simple', 'originator' => self::LINE, 'content' => 'پیام گروهی', 'destinations' => $numbers, 'mode' => 'gradual', 'throttle_count' => 3, 'throttle_minutes' => 2];
+        $preview = $this->api('POST', '/bulk', $body + ['preview' => true], $token);
+        self::assertSame(200, $preview['code']);
+        self::assertTrue($preview['json']['data']['large'], 'more than SMS_SYNC_MAX_RECIPIENTS rows go through the import analysis');
+        $sent = $this->api('POST', '/bulk', $body, $token);
+        self::assertSame(201, $sent['code'], json_encode($sent['json'], JSON_UNESCAPED_UNICODE));
+        $importId = (int)$sent['json']['data']['import_id'];
+        $import = $this->api('GET', "/imports/{$importId}", null, $token);
+        self::assertSame(200, $import['code']);
+        self::assertSame('uploaded', $import['json']['data']['status']);
+        self::assertSame(8, $import['json']['data']['total_rows']);
+        self::assertFalse($import['json']['data']['can_confirm']);
+        self::assertSame(422, $this->api('POST', "/imports/{$importId}/confirm", [], $token)['code'], 'not before the analysis');
+        self::assertSame(200, $this->api('POST', "/imports/{$importId}/cancel", [], $token)['code']);
+        self::assertSame('cancelled', $this->api('GET', "/imports/{$importId}", null, $token)['json']['data']['status']);
     }
 
     public function testUnknownRouteAndBadBody(): void

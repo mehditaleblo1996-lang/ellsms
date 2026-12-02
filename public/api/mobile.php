@@ -20,6 +20,7 @@ require_once __DIR__ . '/../../app/Api/Request.php';
 require_once __DIR__ . '/../../app/Api/Auth.php';
 require_once __DIR__ . '/../../app/Api/Router.php';
 require_once __DIR__ . '/../../app/MobileApi.php';
+require_once __DIR__ . '/../../app/MobileBulk.php';
 
 Logger::setCliMirror(false);
 $_SESSION = [];
@@ -74,6 +75,15 @@ $router->map('POST',   "$p/tickets/{id}/status",      'mobile_handle_ticket_stat
 $router->map('GET',    "$p/admin/overview",           'mobile_handle_admin_overview');
 $router->map('GET',    "$p/admin/alerts",             'mobile_handle_admin_alerts');
 $router->map('GET',    "$p/admin/users",              'mobile_handle_admin_users');
+// Bulk sending (app/MobileBulk.php): a file from the phone, a group or a list — same text, p2p or smart.
+$router->map('POST',   "$p/uploads",                  'mobile_handle_upload');
+$router->map('POST',   "$p/bulk",                     'mobile_handle_bulk');
+$router->map('GET',    "$p/imports/{id}",             'mobile_handle_import');
+$router->map('POST',   "$p/imports/{id}/confirm",     'mobile_handle_import_confirm');
+$router->map('POST',   "$p/imports/{id}/cancel",      'mobile_handle_import_cancel');
+$router->map('GET',    "$p/bulk-jobs",                'mobile_handle_bulk_jobs');
+$router->map('GET',    "$p/bulk-jobs/{id}",           'mobile_handle_bulk_job');
+$router->map('POST',   "$p/bulk-jobs/{id}/cancel",    'mobile_handle_bulk_job_cancel');
 
 $route = $router->dispatch($method, $path);
 if (!$route['matched']) {
@@ -108,7 +118,9 @@ try {
         $ctx['token'] = $token;
     }
 
-    if (in_array($method, ['POST', 'PATCH', 'PUT'], true)) {
+    // A file upload is multipart/form-data (read through $_FILES), every other write is JSON.
+    $isUpload = $route['handler'] === 'mobile_handle_upload';
+    if (in_array($method, ['POST', 'PATCH', 'PUT'], true) && !$isUpload) {
         $body = ApiRequest::jsonBody(true);
         if (!$body['ok']) {
             mobile_fail($body['status'], $body['code'], $body['message']);
