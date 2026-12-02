@@ -123,3 +123,43 @@ function payment_zarinpal_gateway_verify(int $amountRial, string $authority): ar
     [$ok, $message, $refId] = zarinpal_verify($amountRial, $authority);
     return ['ok' => $ok, 'message' => $message, 'ref_id' => $refId, 'verified_amount_rial' => null];
 }
+
+/**
+ * Starts an online credit purchase (public/buy-credit.php and the Android app's POST /purchase): the
+ * payment row, its invoice (VAT computed centrally) and the gateway request for that exact total.
+ *
+ * @return array{ok:bool, stage?:string, error?:string, payment_id?:int, invoice_id?:int, total?:int, redirect?:string}
+ */
+function payment_start_online_credit_purchase(array $me, int $credits): array {
+    $baseAmountRial = $credits;
+    $gateway = payment_gateway_name();
+    db()->prepare('INSERT INTO ellsms_payments (user_id, organization_id, credits, amount_rial, gateway) VALUES (?,?,?,?,?)')
+       ->execute([$me['id'], $me['organization_id'] ?? null, $credits, $baseAmountRial, $gateway]);
+    $paymentId = (int)db()->lastInsertId();
+
+    // Issue the invoice before contacting the provider. VAT is computed centrally by
+    // billing_invoice_create(); payment_gateway_create() then charges this exact immutable total.
+    $invoiceResult = billing_invoice_create($paymentId, $me['organization_id'] ?? null, (int)$me['id'], 'credit', [[
+        'item_type' => 'sms_credit', 'reference_code' => null,
+        'description' => 'خرید ' . number_format($credits) . ' ریال اعتبار پیامک', 'quantity' => 1, 'unit_price' => $baseAmountRial,
+    ]]);
+    if (!$invoiceResult['ok']) {
+        db()->prepare("UPDATE ellsms_payments SET status='failed' WHERE id=?")->execute([$paymentId]);
+        return ['ok' => false, 'stage' => 'invoice', 'error' => 'صدور فاکتور ممکن نشد. پرداخت شروع نشد.', 'payment_id' => $paymentId];
+    }
+    $totalAmountRial = (int)$invoiceResult['total_amount'];
+    audit((int)$me['id'], 'invoice.issued_for_credit_purchase', "payment=#{$paymentId} credit={$credits}rial total={$totalAmountRial}rial");
+
+    $description = 'خرید ' . number_format($credits) . ' ریال اعتبار داتیس رایان گستر ایرانیان';
+    $create = payment_gateway_create($gateway, $totalAmountRial, $paymentId, $description, (string)($me['mobile'] ?? ''));
+    if (!$create['ok']) {
+        db()->prepare("UPDATE ellsms_payments SET status='failed' WHERE id=?")->execute([$paymentId]);
+        audit((int)$me['id'], 'payment.gateway_init_failed', "payment=#{$paymentId} gateway={$gateway}");
+        return ['ok' => false, 'stage' => 'gateway', 'payment_id' => $paymentId,
+            'error' => 'شروع پرداخت ممکن نشد. فاکتور پرداخت‌نشده ثبت شد و می‌توانید از بخش فاکتورها دوباره پرداخت را انجام دهید.'];
+    }
+    db()->prepare('UPDATE ellsms_payments SET authority=? WHERE id=?')->execute([$create['authority'], $paymentId]);
+    audit((int)$me['id'], 'payment.request', "#{$paymentId} credit={$credits}rial paid={$totalAmountRial}rial gateway={$gateway}");
+    return ['ok' => true, 'payment_id' => $paymentId, 'invoice_id' => (int)($invoiceResult['invoice_id'] ?? 0), 'total' => $totalAmountRial,
+        'redirect' => payment_gateway_redirect_url($gateway, (string)$create['authority'])];
+}

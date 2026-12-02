@@ -30,6 +30,10 @@ user can do in the panel is reachable from the app:
   file, a contact group or a typed list — «ارسال انبوه», «نظیر به نظیر», «پیامک هوشمند», now or gradually
   — and the bulk-send report; «ارسال با کد پستی»; «ارسال منطقه‌ای»; «ارسال مکان‌محور» with the area
   drawn on a map.
+- **Native credit purchase and operator report**: «خرید اعتبار» (packages, amount, VAT and total, the
+  user's recent payments; the bank page itself runs inside the app, see below) and «گزارش اپراتورها»
+  (per-operator share, sent, delivered and parts for a date range and line; every status for platform
+  admins).
 - **Every other panel page** opens inside the app («همه‌ی بخش‌های پنل» in the «بیشتر» tab lists the
   user's own menu, exactly as the sidebar shows it), already signed in, without the panel's sidebar
   and top bar. Files upload from the phone and exports download to the phone's Downloads.
@@ -61,6 +65,7 @@ user can do in the panel is reachable from the app:
 | Handlers | `app/MobileApi.php`; bulk sending `app/MobileBulk.php`; targeted sending `app/MobileRegional.php` |
 | Device tokens, second sign-in step, web hand-off, menu | `app/MobileApp.php` |
 | Web hand-off page, `/mobile/sso?code=…` | `public/mobile-sso.php` |
+| Credit purchase and operator report | `app/MobilePurchase.php`; payment hand-off page `public/mobile-pay.php`; the online purchase itself is `payment_start_online_credit_purchase()` in `app/Payment/PaymentGateway.php`, shared with `public/buy-credit.php` |
 | The panel menu (shared with the sidebar) | `app/PanelNav.php` — `panel_nav()`, used by `app/views/header.php` and the app's `GET /menu` |
 | In-app look of panel pages | `app/views/header.php` — a request whose User-Agent contains `EllsmsApp/` gets `body.in-app` (sidebar, top bar and page title hidden) |
 | Schema | `db/migrations/2026_12_01_mobile_app.sql`, `db/migrations/2026_12_02_mobile_uploads.sql` |
@@ -155,9 +160,25 @@ as on the page.
 | `GET /aimed`, `GET /aimed/provinces/{code}/cities`, `POST /aimed/count`, `POST /aimed/requests`, `GET /aimed/requests/{id}`, `POST /aimed/requests/{id}/confirm`, `POST /aimed/requests/{id}/cancel` | «ارسال با کد پستی» | Number-bank send by postal code / province / city / prefix / SIM type, picked in bank order, at random or as a row range. Count polls while the bank counts; a request is staged and priced by the existing workers, then confirmed. Same menu and KYC gates as the page. |
 | `GET /regional`, `GET /regional/provinces/{code}/cities`, `POST /regional/count`, `POST /regional/requests`, `POST /regional/requests/{id}/confirm`, `POST /regional/requests/{id}/cancel` | «ارسال منطقه‌ای» | Operator-side regional send (province / city / postal code / prefix, MCI or MTN, SIM type). Only when the regional platform is configured. |
 | `GET /lba`, `POST /lba/requests`, `GET /lba/requests/{id}`, `POST /lba/requests/{id}/send`, `DELETE /lba/requests/{id}` | «ارسال مکان‌محور» (simple) | `{originator, title, operators[], start, end (Jalali "1405/09/11 10:00", ≤ 11 h apart), polygons [[[lon, lat], …]], from_age, to_age, gender[], residence_state}` → `lba_request_create()`. `GET` refreshes a pending audience count from the provider (at most every 20 s); `send` sends to one operator's audience (`lba_send_simple()`). Periodic and other LBA kinds stay on the web page. |
+| `GET /purchase` | `/buy-credit.php` | Balance, minimum, packages (`credit_packages`), VAT percent, gateway name, whether manual methods are offered, the last 20 payments. Menu `buy_credit` and `wallet.view` + `payments.view`. |
+| `POST /purchase` | `/buy-credit.php` «پرداخت آنلاین» | `{credits, preview?}`. `preview` → `{credits, tax, total}`, nothing created. Otherwise the payment, its invoice and the gateway request, exactly as the page does; answers `{payment_id, invoice_id, total, pay_path}`. Manual methods stay on the web page. |
+| `GET /purchase/{id}` | callback result | One of the user's own payments (status, reference, invoice) and the balance after it. |
+| `GET /reports/operators?from=&to=&sender=` | `/operator-reports.php` | `app/Reports/OperatorReport.php`, Gregorian dates (default the last 30 days): per operator sent, parts and — with delivery-based billing — received; for platform admins also every status. |
 
 Sends from the app are recorded with the panel's send channel («پنل کاربری») and audited like panel
 actions (`sms.send … (mobile)`, `mobile.login`, `mobile.sso`, …).
+
+## Credit purchase in the app
+
+The amount, packages and invoice total are native. «پرداخت آنلاین» calls `POST /purchase`, which
+creates the payment and invoice and asks the gateway for an authority (as `/buy-credit.php` does), then
+the app opens `pay_path` (`/mobile-pay.php?payment_id=…`) in its web view through the one-time
+`/mobile/sso` hand-off. That page accepts only the signed-in user's own payment that is still
+`pending` with an authority, and redirects to the gateway (Shaparak / ZarinPal — the only outside hosts
+the web view opens). The gateway returns to the panel's usual callback page, which verifies and credits
+the wallet in the signed-in web view; the app sees the callback page, closes the web view and shows the
+result from `GET /purchase/{id}`. Back never steps into the bank's pages. A payment the gateway could
+not confirm is retried by the existing verification job, as for the web.
 
 ## Building the APK
 

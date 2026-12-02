@@ -22,6 +22,7 @@ require_once __DIR__ . '/../../app/Api/Router.php';
 require_once __DIR__ . '/../../app/MobileApi.php';
 require_once __DIR__ . '/../../app/MobileBulk.php';
 require_once __DIR__ . '/../../app/MobileRegional.php';
+require_once __DIR__ . '/../../app/MobilePurchase.php';
 
 Logger::setCliMirror(false);
 $_SESSION = [];
@@ -104,6 +105,11 @@ $router->map('POST',   "$p/lba/requests",                   'mobile_handle_lba_c
 $router->map('GET',    "$p/lba/requests/{id}",              'mobile_handle_lba_get');
 $router->map('POST',   "$p/lba/requests/{id}/send",         'mobile_handle_lba_send');
 $router->map('DELETE', "$p/lba/requests/{id}",              'mobile_handle_lba_delete');
+// Credit purchase and the operator report (app/MobilePurchase.php).
+$router->map('GET',    "$p/purchase",                       'mobile_handle_purchase_meta');
+$router->map('POST',   "$p/purchase",                       'mobile_handle_purchase');
+$router->map('GET',    "$p/purchase/{id}",                  'mobile_handle_purchase_get');
+$router->map('GET',    "$p/reports/operators",              'mobile_handle_operator_report');
 
 $route = $router->dispatch($method, $path);
 if (!$route['matched']) {

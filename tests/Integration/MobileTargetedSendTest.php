@@ -102,7 +102,7 @@ final class MobileTargetedSendTest extends TestCase
         $self->assertTrue(lba_number_set_gateway((int)$db->lastInsertId(), self::$gatewayId, self::$adminId)['ok']);
 
         self::$port = self::freePort();
-        $env = ['APP_ENV' => 'testing', 'SMS_GATEWAY_MASTER_KEY' => self::MASTER_KEY, 'RATE_LIMIT_LOGIN_MAX' => '1000', 'PATH' => (string)getenv('PATH')];
+        $env = ['APP_ENV' => 'testing', 'SMS_GATEWAY_MASTER_KEY' => self::MASTER_KEY, 'RATE_LIMIT_LOGIN_MAX' => '1000', 'MOBILE_API_RATE_LIMIT_PER_MINUTE' => '100000', 'PATH' => (string)getenv('PATH')];
         foreach (['HOST', 'PORT', 'NAME', 'USER', 'PASS'] as $k) $env['BACKEND_DB_' . $k] = (string)getenv('BACKEND_DB_' . $k);
         self::$app = proc_open([PHP_BINARY, '-d', 'session.save_path=' . self::$tmp, '-S', '127.0.0.1:' . self::$port, '-t', dirname(__DIR__, 2) . '/public', dirname(__DIR__) . '/fixtures/mobile_router.php'],
             [1 => ['file', self::$tmp . '/app.log', 'a'], 2 => ['file', self::$tmp . '/app.log', 'a']], $pipes, null, $env);

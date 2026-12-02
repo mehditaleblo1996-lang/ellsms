@@ -103,7 +103,7 @@ Phase 9 instrumented the loop and every claim path with lightweight metrics (`ap
 
 ### Payment Provider
 ZarinPal (Iranian payment gateway), v4 REST API, integrated in `app/zarinpal.php`. Unit is always
-Rial. Flow: `buy-credit.php` creates a `pending` `ellsms_payments` row and redirects to ZarinPal;
+Rial. Flow: `buy-credit.php` (or the Android app's `POST /api/mobile/v1/purchase`, both through `payment_start_online_credit_purchase()`) creates a `pending` `ellsms_payments` row and redirects to ZarinPal;
 `zarinpal-callback.php` verifies the payment and, on success, atomically flips the row to `paid`
 and credits `user_.currentcredit`. Not a component ELLSMS embeds — it's an external hosted
 checkout the user is redirected to and back from.

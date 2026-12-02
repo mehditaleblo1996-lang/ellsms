@@ -67,7 +67,7 @@ final class MobileApiHttpTest extends TestCase
         $sockName = stream_socket_get_name($socket, false);
         fclose($socket);
         self::$port = (int)substr($sockName, strrpos($sockName, ':') + 1);
-        $env = ['APP_ENV' => 'testing', 'MOBILE_API_ENABLED' => '1', 'SMS_SYNC_MAX_RECIPIENTS' => '5', 'MFA_MASTER_KEY' => str_repeat('k', 40), 'RATE_LIMIT_LOGIN_MAX' => '1000'];
+        $env = ['APP_ENV' => 'testing', 'MOBILE_API_ENABLED' => '1', 'SMS_SYNC_MAX_RECIPIENTS' => '5', 'PAYMENT_DEFAULT_GATEWAY' => 'fake', 'MOBILE_API_RATE_LIMIT_PER_MINUTE' => '100000', 'ELLSMS_FAKE_PAYMENT_GATEWAY_ENABLED' => '1', 'MFA_MASTER_KEY' => str_repeat('k', 40), 'RATE_LIMIT_LOGIN_MAX' => '1000'];
         foreach (['HOST', 'PORT', 'NAME', 'USER', 'PASS'] as $k) $env['BACKEND_DB_' . $k] = (string)getenv('BACKEND_DB_' . $k);
         self::$proc = proc_open(
             [PHP_BINARY, '-d', 'session.save_path=' . self::$tmp, '-S', '127.0.0.1:' . self::$port, '-t', dirname(__DIR__, 2) . '/public', dirname(__DIR__) . '/fixtures/mobile_router.php'],
@@ -101,7 +101,14 @@ final class MobileApiHttpTest extends TestCase
             $db->prepare('DELETE FROM ellsms_bulk_items WHERE job_id = ?')->execute([(int)$jid]);
             $db->prepare('DELETE FROM ellsms_bulk_jobs WHERE id = ?')->execute([(int)$jid]);
         }
-        foreach (['ellsms_import_jobs', 'ellsms_mobile_uploads'] as $t) {
+        $inv = $db->prepare("SELECT id FROM ellsms_invoices WHERE user_id IN ({$ph})");
+        $inv->execute($ids);
+        foreach ($inv->fetchAll(\PDO::FETCH_COLUMN) as $iid) {
+            foreach (['ellsms_invoice_items' => 'invoice_id', 'ellsms_invoices' => 'id'] as $t => $col) {
+                try { $db->prepare("DELETE FROM {$t} WHERE {$col} = ?")->execute([(int)$iid]); } catch (\Throwable) {}
+            }
+        }
+        foreach (['ellsms_import_jobs', 'ellsms_mobile_uploads', 'ellsms_payments'] as $t) {
             try { $db->prepare("DELETE FROM {$t} WHERE user_id IN ({$ph})")->execute($ids); } catch (\Throwable) {}
         }
         foreach (['ellsms_mobile_web_codes', 'ellsms_mobile_tokens', 'ellsms_mobile_challenges', 'ellsms_schedule', 'ellsms_contacts', 'ellsms_notifications',
@@ -109,7 +116,7 @@ final class MobileApiHttpTest extends TestCase
             $db->prepare("DELETE FROM {$t} WHERE user_id IN ({$ph})")->execute($ids);
         }
         $db->prepare('DELETE FROM ellsms_numbers WHERE number = ?')->execute([self::LINE]);
-        foreach (['ellsms_organization_memberships', 'ellsms_wallet_accounts'] as $t) {
+        foreach (['ellsms_webhook_events', 'ellsms_organization_memberships', 'ellsms_wallet_accounts'] as $t) {
             $db->prepare("DELETE FROM {$t} WHERE organization_id = ?")->execute([self::$orgId]);
         }
         $db->prepare('DELETE FROM ellsms_organizations WHERE id = ?')->execute([self::$orgId]);
@@ -441,6 +448,72 @@ final class MobileApiHttpTest extends TestCase
         self::assertSame(422, $this->api('POST', "/imports/{$importId}/confirm", [], $token)['code'], 'not before the analysis');
         self::assertSame(200, $this->api('POST', "/imports/{$importId}/cancel", [], $token)['code']);
         self::assertSame('cancelled', $this->api('GET', "/imports/{$importId}", null, $token)['json']['data']['status']);
+    }
+
+    public function testCreditPurchaseThroughTheGatewayInTheWebView(): void
+    {
+        $token = $this->login(self::$username);
+        $meta = $this->api('GET', '/purchase', null, $token);
+        self::assertSame(200, $meta['code'], json_encode($meta['json']));
+        $min = (int)$meta['json']['data']['min'];
+        self::assertGreaterThan(0, $min);
+
+        $tooSmall = $this->api('POST', '/purchase', ['credits' => $min - 1], $token);
+        self::assertSame(422, $tooSmall['code']);
+
+        $preview = $this->api('POST', '/purchase', ['credits' => $min, 'preview' => true], $token);
+        self::assertSame(200, $preview['code']);
+        $total = (int)$preview['json']['data']['total'];
+        self::assertSame($min + (int)$preview['json']['data']['tax'], $total);
+        self::assertSame(0, (int)db()->query('SELECT COUNT(*) FROM ellsms_payments WHERE user_id = ' . self::$userId)->fetchColumn(), 'a preview creates nothing');
+
+        $before = wallet_balance(self::$userId)['available'];
+        $started = $this->api('POST', '/purchase', ['credits' => $min], $token);
+        self::assertSame(201, $started['code'], json_encode($started['json']));
+        $pid = (int)$started['json']['data']['payment_id'];
+        self::assertSame($total, (int)$started['json']['data']['total']);
+        self::assertSame('pending', $this->api('GET', '/purchase/' . $pid, null, $token)['json']['data']['status']);
+
+        // The app opens the pay page through the one-time hand-off; the signed-in web view follows the
+        // gateway (the test gateway answers straight to the callback), which verifies and credits.
+        $grant = $this->api('POST', '/web-session', ['path' => (string)$started['json']['data']['pay_path']], $token);
+        $sso = $this->call('GET', (string)$grant['json']['data']['url']);
+        self::assertSame(302, $sso['code']);
+        preg_match('/ELLSMS_SESSION=([^;\s]+)/', $sso['headers'], $m);
+        $cookie = 'ELLSMS_SESSION=' . $m[1];
+        $web = function (string $path) use ($cookie): array {
+            $ch = curl_init('http://127.0.0.1:' . self::$port . $path);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 30,
+                CURLOPT_HTTPHEADER => ['Cookie: ' . $cookie, 'User-Agent: Mozilla/5.0 EllsmsApp/1.0 (test)']]);
+            $raw = (string)curl_exec($ch);
+            $size = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+            return ['code' => (int)curl_getinfo($ch, CURLINFO_HTTP_CODE), 'headers' => substr($raw, 0, $size)];
+        };
+        $pay = $web('/mobile-pay.php?payment_id=' . $pid);
+        self::assertSame(302, $pay['code']);
+        self::assertMatchesRegularExpression('#Location: (\S*)/zarinpal-callback\.php\?payment_id=\d+&Authority=#', $pay['headers']);
+        preg_match('#Location: \S*?(/zarinpal-callback\.php\?\S+)#', $pay['headers'], $loc);
+        $callback = $web($loc[1]);
+        self::assertSame(200, $callback['code']);
+
+        $done = $this->api('GET', '/purchase/' . $pid, null, $token);
+        self::assertSame('paid', $done['json']['data']['status']);
+        self::assertSame($before + $min, wallet_balance(self::$userId)['available']);
+        // A paid payment cannot be sent to the gateway again, nor someone else's.
+        self::assertMatchesRegularExpression('#Location: \S*/buy-credit\.php#', $web('/mobile-pay.php?payment_id=' . $pid)['headers']);
+        self::assertSame(404, $this->api('GET', '/purchase/' . $pid, null, $this->login(self::$adminName))['code']);
+    }
+
+    public function testOperatorReport(): void
+    {
+        $token = $this->login(self::$username);
+        $r = $this->api('GET', '/reports/operators?from=' . date('Y-m-d', strtotime('-7 day')) . '&to=' . date('Y-m-d'), null, $token);
+        self::assertSame(200, $r['code'], json_encode($r['json']));
+        self::assertArrayHasKey('operators', $r['json']['data']);
+        self::assertArrayHasKey('sent', $r['json']['data']['total']);
+        self::assertSame([], $r['json']['data']['statuses'], 'status breakdown is for platform admins');
+        $admin = $this->api('GET', '/reports/operators', null, $this->login(self::$adminName));
+        self::assertSame(200, $admin['code']);
     }
 
     public function testUnknownRouteAndBadBody(): void
