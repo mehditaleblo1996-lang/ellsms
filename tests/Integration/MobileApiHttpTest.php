@@ -197,6 +197,10 @@ final class MobileApiHttpTest extends TestCase
         $dash = $this->api('GET', '/dashboard', null, $token);
         self::assertSame(200, $dash['code'], json_encode($dash['json'], JSON_UNESCAPED_UNICODE));
         self::assertCount(7, $dash['json']['data']['days']);
+        $month = $this->api('GET', '/dashboard?days=30', null, $token);
+        self::assertSame(200, $month['code']);
+        self::assertCount(30, $month['json']['data']['days'], 'the chart\'s 30-day range');
+        self::assertCount(7, $this->api('GET', '/dashboard?days=9999', null, $token)['json']['data']['days'], 'other ranges fall back to 7');
 
         $lines = $this->api('GET', '/lines', null, $token);
         self::assertSame(200, $lines['code']);

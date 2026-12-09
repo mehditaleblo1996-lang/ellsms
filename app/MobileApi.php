@@ -392,8 +392,10 @@ function mobile_handle_dashboard(array $ctx, array $params): void {
     $scope = dashboard_scope_user_ids($me);
     $today = dashboard_today_counts($scope);
     $yesterday = dashboard_yesterday_counts_so_far($scope);
+    // The chart's range: the last 7 days (default) or the last 30, as the app asks with ?days=30.
+    $span = (int)($_GET['days'] ?? 7) === 30 ? 30 : 7;
     $days = [];
-    foreach (dashboard_daily_breakdown($scope, 7) as $date => $c) {
+    foreach (dashboard_daily_breakdown($scope, $span) as $date => $c) {
         [$jy, $jm, $jd] = gregorian_to_jalali((int)substr($date, 0, 4), (int)substr($date, 5, 2), (int)substr($date, 8, 2));
         $weekday = JALALI_WEEKDAYS[((int)(new DateTimeImmutable($date))->format('w') + 1) % 7] ?? '';
         $days[] = ['date' => $date, 'label' => to_persian_digits(sprintf('%d/%d', $jm, $jd)), 'weekday' => $weekday] + $c;

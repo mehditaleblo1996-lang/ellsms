@@ -19,7 +19,7 @@ user can do in the panel is reachable from the app:
   finance pages) and «منو» (a searchable tile grid of the user's whole panel menu). «ارسال» is a hub of
   every send type the user's menu has, with the native quick send on top. The look follows the panel's
   «light aurora» glass theme (`public/assets/css/panel.css`).
-- **Native screens** for what people use most: dashboard (balance, today's counts, the 7-day chart,
+- **Native screens** for what people use most: dashboard (balance, today's counts, the 7- or 30-day chart,
   latest messages and bulk sends), sending an SMS (line, numbers / phone contacts / a contact group,
   live part count, cost preview, scheduled and repeating sends), sent messages (filters, status
   counts, detail with the cost), received messages (reply, copy), scheduled sends (cancel), contacts
@@ -139,7 +139,7 @@ as on the page.
 | `GET /menu` | sidebar | The user's sidebar groups and items (`panel_nav()`), admin groups for admins. |
 | `POST /web-session` | — | One-time web hand-off code, see above. |
 | `GET /devices`, `DELETE /devices/{id}` | — | The user's signed-in devices; remove one. |
-| `GET /dashboard` | `/dashboard` | `app/Dashboard.php`: today, yesterday-so-far, change %, delivery rate, queue, 7 days, latest messages and bulk sends. |
+| `GET /dashboard` | `/dashboard` | `app/Dashboard.php`: today, yesterday-so-far, change %, delivery rate, queue, the chart's days (the last 7; `?days=30` for the last 30, any other value means 7), latest messages and bulk sends. |
 | `GET /poll?notification_id=&inbound_id=` | — | For the background check: latest ids, unread count, up to 5 new unread notifications and 5 new received SMS since the given ids. |
 | `GET /lines` | send page | Sender lines (`user_sendable_numbers()`; all numbers for admins), default line, contact groups. |
 | `POST /send/estimate` | send page «پیش‌نمایش هزینه» | `estimate_message_cost()`: recipients (valid / invalid / duplicate / blacklisted), parts, cost, balance after. |
