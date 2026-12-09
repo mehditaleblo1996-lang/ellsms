@@ -64,6 +64,31 @@ final class DashboardTest extends IntegrationTestCase
             end($breakdown),
             'today: expired + failed at send are failures, the one still "sent" waits for its report'
         );
+        // The mobile app's chart asks for SMS parts too: the bulk rows' one-part texts; the direct send has no text.
+        $withParts = dashboard_daily_breakdown([$owner], 7, true);
+        self::assertSame(
+            ['sent' => 4, 'delivered' => 2, 'failed' => 2, 'pending' => 1, 'send_failed' => 1,
+             'sent_parts' => 3, 'delivered_parts' => 1, 'failed_parts' => 2, 'pending_parts' => 1, 'send_failed_parts' => 1],
+            end($withParts)
+        );
+    }
+
+    public function testDailyBreakdownCountsEveryPartOfALongMessage(): void
+    {
+        $owner = $this->makeUser();
+        $job = $this->makeJob($owner, 'done', 2);
+        $now = gmdate('Y-m-d H:i:s');
+        // 71 Persian letters: past one Unicode part (70), so two parts of 67.
+        $this->item($job, 'sent', 'delivered', $now, str_repeat('س', 71));
+        $this->item($job, 'failed', null, $now, str_repeat('س', 71));
+
+        $days = dashboard_daily_breakdown([$owner], 30, true);
+        self::assertCount(30, $days);
+        $today = end($days);
+        self::assertSame([2, 1, 1], [$today['sent'] + $today['send_failed'], $today['delivered'], $today['send_failed']], 'two messages');
+        self::assertSame([4, 2, 2], [$today['sent_parts'] + $today['send_failed_parts'], $today['delivered_parts'], $today['send_failed_parts']], 'four parts');
+        $web = dashboard_daily_breakdown([$owner], 7);
+        self::assertArrayNotHasKey('sent_parts', end($web), 'the web dashboard asks for counts only');
     }
 
     public function testYesterdayIsCountedOnlyUpToThisTimeOfDay(): void
@@ -85,10 +110,10 @@ final class DashboardTest extends IntegrationTestCase
         return (int)db()->lastInsertId();
     }
 
-    private function item(int $jobId, string $status, ?string $delivery, ?string $claimedAt): void
+    private function item(int $jobId, string $status, ?string $delivery, ?string $claimedAt, string $content = 'x'): void
     {
         db()->prepare(
-            "INSERT INTO ellsms_bulk_items (job_id, mobile, content, status, delivery_status, claimed_at) VALUES (?, ?, 'x', ?, ?, ?)"
-        )->execute([$jobId, '98912' . random_int(1000000, 9999999), $status, $delivery, $claimedAt]);
+            "INSERT INTO ellsms_bulk_items (job_id, mobile, content, status, delivery_status, claimed_at) VALUES (?, ?, ?, ?, ?, ?)"
+        )->execute([$jobId, '98912' . random_int(1000000, 9999999), $content, $status, $delivery, $claimedAt]);
     }
 }

@@ -139,7 +139,7 @@ as on the page.
 | `GET /menu` | sidebar | The user's sidebar groups and items (`panel_nav()`), admin groups for admins. |
 | `POST /web-session` | — | One-time web hand-off code, see above. |
 | `GET /devices`, `DELETE /devices/{id}` | — | The user's signed-in devices; remove one. |
-| `GET /dashboard` | `/dashboard` | `app/Dashboard.php`: today, yesterday-so-far, change %, delivery rate, queue, the chart's days (the last 7; `?days=30` for the last 30, any other value means 7), latest messages and bulk sends. |
+| `GET /dashboard` | `/dashboard` | `app/Dashboard.php`: today, yesterday-so-far, change %, delivery rate, queue, the chart's days (the last 7; `?days=30` for the last 30, any other value means 7), each as messages and as SMS parts (`sent_parts`, `delivered_parts`, `failed_parts`, `pending_parts`, `send_failed_parts` — the app's chart counts parts), latest messages and bulk sends. |
 | `GET /poll?notification_id=&inbound_id=` | — | For the background check: latest ids, unread count, up to 5 new unread notifications and 5 new received SMS since the given ids. |
 | `GET /lines` | send page | Sender lines (`user_sendable_numbers()`; all numbers for admins), default line, contact groups. |
 | `POST /send/estimate` | send page «پیش‌نمایش هزینه» | `estimate_message_cost()`: recipients (valid / invalid / duplicate / blacklisted), parts, cost, balance after. |

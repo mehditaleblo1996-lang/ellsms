@@ -201,12 +201,17 @@ function dashboard_daily_sent(?array $userIds, int $days = 7): array {
  * Per Tehran day for the last $days days, oldest first: sent (accepted by the provider), and of all
  * attempts how many were delivered, failed (rejected at send time or reported undelivered) and are
  * still waiting for their delivery report — the three parts of the dashboard chart's bars.
- * @return array<string, array{sent:int, delivered:int, failed:int, pending:int, send_failed:int}> 'Y-m-d' => counts
+ * With $withParts each count also comes as SMS parts (sent_parts, delivered_parts, failed_parts,
+ * pending_parts, send_failed_parts — the count stored on each row, else derived from its text:
+ * message_parts_sql()), for the mobile app's chart.
+ * @return array<string, array{sent:int, delivered:int, failed:int, pending:int, send_failed:int, sent_parts?:int, delivered_parts?:int, failed_parts?:int, pending_parts?:int, send_failed_parts?:int}> 'Y-m-d' => counts
  */
-function dashboard_daily_breakdown(?array $userIds, int $days = 7): array {
+function dashboard_daily_breakdown(?array $userIds, int $days = 7, bool $withParts = false): array {
     $tz = new DateTimeZone('Asia/Tehran');
     $today = new DateTimeImmutable('now', $tz);
-    $zero = ['sent' => 0, 'delivered' => 0, 'undelivered' => 0, 'send_failed' => 0];
+    $keys = ['sent', 'delivered', 'undelivered', 'send_failed'];
+    $zero = array_fill_keys($keys, 0);
+    if ($withParts) foreach ($keys as $k) $zero["{$k}_parts"] = 0;
     $raw = [];
     for ($i = $days - 1; $i >= 0; $i--) {
         $raw[$today->modify("-{$i} day")->format('Y-m-d')] = $zero;
@@ -215,14 +220,27 @@ function dashboard_daily_breakdown(?array $userIds, int $days = 7): array {
     [, $to] = dashboard_today_range();
     $offset = $tz->getOffset($today); // seconds east of UTC; Iran has no DST
     $undelivered = "'" . implode("','", DASHBOARD_UNDELIVERED) . "'";
+    // One column per condition: the rows matching it, and with $withParts their parts too.
+    $columns = static function (array $conditions, string $table, string $alias, string $content) use ($withParts): string {
+        $sql = [];
+        foreach ($conditions as $key => $cond) $sql[] = "COALESCE(SUM({$cond}), 0) {$key}";
+        if ($withParts) {
+            $parts = message_parts_sql($table, $alias, $content);
+            foreach ($conditions as $key => $cond) $sql[] = "COALESCE(SUM(CASE WHEN {$cond} THEN {$parts} ELSE 0 END), 0) {$key}_parts";
+        }
+        return implode(",\n                ", $sql);
+    };
 
     [$scope, $scopeParams] = dashboard_bulk_scope($userIds);
+    $bulk = [
+        'sent' => "i.status = 'sent'",
+        'delivered' => "i.status = 'sent' AND i.delivery_status = 'delivered'",
+        'undelivered' => "i.status = 'sent' AND i.delivery_status IN ({$undelivered})",
+        'send_failed' => "i.status = 'failed'",
+    ];
     $st = db()->prepare(
         "SELECT DATE(DATE_ADD(i.claimed_at, INTERVAL {$offset} SECOND)) d,
-                SUM(i.status = 'sent') sent,
-                SUM(i.status = 'sent' AND i.delivery_status = 'delivered') delivered,
-                SUM(i.status = 'sent' AND i.delivery_status IN ({$undelivered})) undelivered,
-                SUM(i.status = 'failed') send_failed
+                " . $columns($bulk, 'ellsms_bulk_items', 'i', 'i.content') . "
          FROM ellsms_bulk_items i
          WHERE i.claimed_at >= ? AND i.claimed_at < ? AND i.status IN ('sent', 'failed'){$scope}
          GROUP BY d"
@@ -232,12 +250,16 @@ function dashboard_daily_breakdown(?array $userIds, int $days = 7): array {
 
     [$scope, $scopeParams] = dashboard_attempt_scope($userIds);
     $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
+    $attempt = [
+        'sent' => "a.status = 'accepted'",
+        'delivered' => "a.status = 'accepted' AND a.delivery_status = 'delivered'",
+        'undelivered' => "a.status = 'accepted' AND a.delivery_status IN ({$undelivered})",
+        'send_failed' => "a.status = 'failed'",
+    ];
+    $attemptContent = $withParts && backend_message_attempts_have_report_columns() ? 'a.content' : 'NULL';
     $st = db()->prepare(
         "SELECT DATE(DATE_ADD(a.attempted_at, INTERVAL {$offset} SECOND)) d,
-                SUM(a.status = 'accepted') sent,
-                SUM(a.status = 'accepted' AND a.delivery_status = 'delivered') delivered,
-                SUM(a.status = 'accepted' AND a.delivery_status IN ({$undelivered})) undelivered,
-                SUM(a.status = 'failed') send_failed
+                " . $columns($attempt, 'ellsms_message_attempts', 'a', $attemptContent) . "
          FROM ellsms_message_attempts a
          WHERE a.status IN ('accepted', 'failed') AND a.attempted_at >= ? AND a.attempted_at < ?
            AND a.reference_type IN ({$types}){$scope}
@@ -249,13 +271,19 @@ function dashboard_daily_breakdown(?array $userIds, int $days = 7): array {
         foreach ($zero as $k => $_) $raw[$r['d']][$k] += (int)$r[$k];
     }
 
-    return array_map(static fn(array $d): array => [
-        'sent'      => $d['sent'],
-        'delivered' => $d['delivered'],
-        'failed'    => $d['undelivered'] + $d['send_failed'],
-        'pending'   => max(0, $d['sent'] - $d['delivered'] - $d['undelivered']),
-        'send_failed' => $d['send_failed'],
-    ], $raw);
+    return array_map(static function (array $d) use ($withParts): array {
+        $out = [];
+        foreach ($withParts ? ['', '_parts'] : [''] as $sfx) {
+            $out += [
+                "sent{$sfx}"        => $d["sent{$sfx}"],
+                "delivered{$sfx}"   => $d["delivered{$sfx}"],
+                "failed{$sfx}"      => $d["undelivered{$sfx}"] + $d["send_failed{$sfx}"],
+                "pending{$sfx}"     => max(0, $d["sent{$sfx}"] - $d["delivered{$sfx}"] - $d["undelivered{$sfx}"]),
+                "send_failed{$sfx}" => $d["send_failed{$sfx}"],
+            ];
+        }
+        return $out;
+    }, $raw);
 }
 
 /** The latest bulk jobs with their progress, running ones first. */
