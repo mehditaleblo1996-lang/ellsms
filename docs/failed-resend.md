@@ -45,7 +45,7 @@ send errors are.
 
 ## When it is offered
 
-- The job type is `p2p`, `gradual` or `smart` (plain number + text rows). Aimed sends with masked
+- The job type is `p2p`, `gradual`, `smart` or `onetomany` (plain number + text rows). Aimed sends with masked
   recipients (`recipients_masked`, «ارسال هدفمند») are never offered: copying them into an unmasked job
   would reveal the platform's numbers.
 - The job is finished: status `done`, `cancelled` or `failed` (not `staged`, `pending`, `processing`).
@@ -84,6 +84,7 @@ The sender line must still be usable by the account (`can_use_originator()`).
 - Audit log action `bulk.failed_resend` (`job #A -> job #B: N rows`, plus `(as user #X)` when an admin
   resent on a customer's account), and the structured log event `bulk.failed_resend`.
 - The new job is titled `ارسال مجدد ناموفق‌های #<source id> - <source title>` and appears in the p2p
-  list and every report like any other p2p job.
+  list and every report like any other p2p job. A one-to-many job («یک به چند», type `onetomany`,
+  `docs/onetomany-sends.md`) is resent as a new `onetomany` job instead, listed in «ارسال‌های یک به چند».
 
 No API route, scheduler job or worker is added: the new job is sent by the existing bulk worker.

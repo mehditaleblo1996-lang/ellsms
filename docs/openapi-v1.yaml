@@ -337,7 +337,7 @@ components:
           type: object
           properties:
             id: { type: string }
-            type: { type: string }
+            type: { type: string, description: "p2p, smart or gradual for jobs created through the API; a job sent from the panel's «ارسال پیامک» reads onetomany (one text for many numbers)" }
             title: { type: string }
             status: { type: string, enum: [pending, processing, done] }
             sent_rows: { type: integer }

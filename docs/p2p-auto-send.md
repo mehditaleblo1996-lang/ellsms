@@ -3,8 +3,9 @@
 A P2P file («ارسال نظیر به نظیر», `/messages/p2p`) with more rows than `SMS_SYNC_MAX_RECIPIENTS`
 (default 100) goes through the asynchronous import pipeline (`docs/large-import-architecture.md`):
 it is analyzed, priced and loaded, and then waits at **«منتظر تأیید»** (`ready_for_confirmation`)
-until the user presses **«ادامه و تأیید ارسال»** on `/import.php?id=…`. Two things happen at that
-moment, once per import:
+until the user presses **«ادامه و تأیید ارسال»** on `/import.php?id=…`. A large one-to-many send from
+«ارسال پیامک» (import `source_type = 'onetomany'`, `docs/onetomany-sends.md`) is treated the same way,
+as it was while it was still queued as P2P. Two things happen at that moment, once per import:
 
 1. **Support-group alert.** If nothing confirms it automatically, the support group is told that a
    P2P send is waiting for confirmation, so support can follow up with the customer.

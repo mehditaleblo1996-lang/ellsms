@@ -1,0 +1,79 @@
+# One-to-many sends («یک به چند») and their report
+
+## The two kinds of bulk send
+
+| Kind | Persian name | Meaning | Where it is sent from | Bulk job `type` |
+| --- | --- | --- | --- | --- |
+| **manyToMany** | «نظیر به نظیر» (P2P) | each number gets **its own** text — a file of (number, text) rows | «ارسال پیامک» ← «نظیر به نظیر» (`/p2p-send.php`), the app's `kind: p2p`, `POST /api/v1/bulk-jobs` with `type: p2p`, «ارسال مجدد ناموفق‌ها» of a P2P job, Remote DB sync | `p2p` |
+| **oneToMany** | «یک به چند» | **one** text for many numbers | «ارسال پیامک» (`/new-send.php`) and the app's `kind: simple` | `onetomany` (or `gradual` when paced) |
+
+Before this change a large «ارسال پیامک» send (more recipients than `import_sync_max_recipients()`,
+which go through the import pipeline) was queued as `p2p`, so it showed up in «ارسال‌های نظیر به
+نظیر» on `/p2p-send.php`. It is now `onetomany`:
+
+- `public/new-send.php` creates the import with `source_type = 'onetomany'`; the import worker copies
+  it to the bulk job (`import_create_bulk_job()`, allowed values `BULK_JOB_TYPES` in `app/import.php`).
+- The app (`app/MobileBulk.php`) queues a `simple` send — small or large — as `onetomany`.
+- `/p2p-send.php` lists only `type = 'p2p'` jobs and `source_type = 'p2p'` imports, so a send from
+  «ارسال پیامک» never appears there.
+- The fast path for generated CSVs (`app/import_fast_worker.php`) and «ارسال خودکار نظیر به نظیر»
+  (`app/P2pAutoSend.php`) treat `onetomany` like before, so a large send behaves exactly as it did.
+- «ارسال مجدد ناموفق‌ها» of a `onetomany` job (`app/FailedResend.php`) creates a new `onetomany` job.
+- Small direct sends (up to `import_sync_max_recipients()`) still go straight to the gateway and are
+  recorded per recipient in `ellsms_message_attempts` under one reference id — they were never P2P.
+- The job page (`/messages/bulk-jobs?id=`) of a `onetomany` / `gradual` job links back to the
+  one-to-many report instead of the P2P list.
+- Labels: «یک به چند» in `sent_report_types()`, `SEND_CHANNELS` («عامل ارسال پیام» in the status and
+  operator reports), the queue monitor, `report_bulk_type_label()` and the app's `type_label`.
+
+## The report: «لیست پیام‌های ارسالی» → «ارسال‌های یک به چند»
+
+`/reports.php` (menu «گزارش و دریافت» ← «گزارش ارسال») has two tabs at the top:
+
+- **«پیام‌ها»** — the existing list, one row per recipient (`app/Reports/SentMessages.php`).
+- **«ارسال‌های یک به چند»** — `/reports.php?view=requests`, one row per **send**
+  (`app/Reports/SendRequests.php`).
+
+Each row of «ارسال‌های یک به چند» shows: row number, «شناسه ارسال» (`#<job id>` for a bulk job, the
+message id of the first recipient for a direct send), sender line, user (admins / organizations),
+«متن / عنوان» (the job title, if any, above the text), «نوع درخواست» (عادی / API, یک به چند, ارسال
+تدریجی, زمان‌بندی‌شده), «فرمت» (فارسی / انگلیسی), «پارت», «تاریخ ارسال», «وضعیت» and
+**«توضیحات ارسال»** — chips with the number of recipients, sent, delivered (delivery-billing
+viewers and admins only, like the rest of the report), failed and still queued, plus a coloured bar of
+the same shares. Summary cards above the list count the sends, recipients, sent, failed and queued.
+
+Clicking a row (or «جزئیات») opens:
+
+- a bulk job → its job page `/messages/bulk-jobs?id=<id>` (per-recipient status, cancel, resend);
+- a direct / scheduled send → the «پیام‌ها» list filtered to that send's recipients on its day
+  (`?group=D:<reference id>` / `?group=S:<schedule id>`; `?group=B<job id>` works for a job too),
+  with a notice and a link back.
+
+### Sources
+
+| Source | Rows | Grouped by |
+| --- | --- | --- |
+| `ellsms_message_attempts` (`reference_type` `direct_send`, `schedule`) | direct sends from «ارسال پیامک» and the API, scheduled sends | user, `reference_type`, `reference_id`, day (each run of a repeating schedule is its own row) |
+| `ellsms_bulk_jobs` with `type` `onetomany` or `gradual` | large «ارسال پیامک» sends and gradual sends | the job; the page's jobs get their live counts from `ellsms_bulk_items` |
+
+P2P, smart, aimed and regional sends are not one-to-many and are not in this view (their own pages
+and «گزارش ارسال حجیم» cover them). Filters: user (admins), «مشتری ویژه», message / job id, sender,
+text (bounded to `SENT_REPORT_TEXT_SEARCH_MAX_DAYS`), request type, date and time window, rows per
+page. Tenant scope, hidden messages (`app/HiddenMessages.php`) and line masking work as in the
+per-recipient list. There is no CSV export for this view; the «پیام‌ها» tab keeps «دانلود».
+
+## Migration
+
+`db/migrations/2026_12_12_onetomany_send_type.sql`:
+
+1. adds `onetomany` to `ellsms_bulk_jobs.type` and `ellsms_import_jobs.source_type`;
+2. moves past sends out of the P2P list: imports still marked `p2p` whose file name is their random
+   storage basename (only `new-send.php` and the app's typed-number sends write those — a P2P upload
+   keeps the user's own file name), and their bulk jobs, become `onetomany`.
+
+Rerun-safe. Applied by `./deploy.sh` (`cron/db-migrate.php --apply`).
+
+## Tests
+
+`tests/Integration/SendRequestsReportTest.php` — grouping, counts, P2P left out, the `group`
+drill-down, type and text filters, and the import pipeline keeping `onetomany`.

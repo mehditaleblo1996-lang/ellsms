@@ -108,3 +108,38 @@
   .report-drawer[open] { animation: none; }
   .panel .report-stats .stat, .report-table tbody tr.is-clickable { transition: none; }
 }
+
+/* «ارسال‌های یک به چند» — one row per send (public/reports-v2.php ?view=requests) */
+.req-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; padding: 6px; border-radius: 16px; background: var(--card, #fff); border: 1px solid var(--line); inline-size: fit-content; max-inline-size: 100%; }
+.panel .req-tab { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 12px; color: var(--muted); font-weight: 600; text-decoration: none; transition: background-color 160ms, color 160ms; }
+.req-tab .ui-icon { inline-size: 18px; block-size: 18px; }
+.panel .req-tab:hover { background: var(--tint); color: var(--ink); }
+.panel .req-tab.is-on { background: var(--indigo); color: #fff; box-shadow: 0 4px 14px rgb(7 111 122 / 25%); }
+.req-tab-hint { font-size: 11px; font-weight: 500; opacity: .75; }
+.req-ok-text { color: var(--ok); }
+.req-fail-text { color: var(--err); }
+.req-table td.req-text { white-space: normal; }
+.req-text-box { display: flex; flex-direction: column; gap: 2px; inline-size: 240px; line-height: 1.6; }
+.req-text-box > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.req-table .hint { font-size: 11px; margin: 0; }
+.req-title { font-weight: 700; font-size: 12px; color: var(--indigo); }
+.req-date { font-size: 13px; }
+.req-type { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--tint); color: var(--indigo); }
+.req-type-onetomany { background: #eef0ff; color: #3f3fb0; }
+.req-type-gradual { background: var(--warn-bg); color: var(--warn); }
+.req-type-schedule { background: #f3ecff; color: #6b3fb0; }
+.req-summary { min-inline-size: 250px; }
+.req-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.req-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid transparent; }
+.req-chip .ui-icon { inline-size: 13px; block-size: 13px; stroke-width: 2.4; }
+.req-chip-total { background: #f1f3f8; color: var(--ink); border-color: var(--line); }
+.req-chip-ok { background: var(--ok-bg); color: var(--ok); }
+.req-chip-delivered { background: #e6f4ff; color: #1662a8; }
+.req-chip-fail { background: var(--err-bg); color: var(--err); }
+.req-chip-fail.is-zero { background: transparent; color: var(--muted); border-color: var(--line); }
+.req-chip-queued { background: var(--warn-bg); color: var(--warn); }
+.req-bar { display: flex; block-size: 5px; margin-top: 7px; border-radius: 999px; overflow: hidden; background: #eceff5; }
+.req-bar > span { block-size: 100%; }
+.req-bar-ok { background: var(--ok); }
+.req-bar-fail { background: var(--err); }
+.req-bar-queued { background: var(--warn); }

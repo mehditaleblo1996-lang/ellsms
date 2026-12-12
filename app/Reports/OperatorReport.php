@@ -416,7 +416,7 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
                      WHEN {$bulkDlr} THEN COALESCE(bi.gateway_id, 0) ELSE 0 END gw,
                 CASE WHEN bi.status = 'failed' THEN " . ($withAudit ? "COALESCE(pra.provider_error_code, '')" : "''") . "
                      WHEN {$bulkDlr} THEN bi.provider_status ELSE '' END tok";
-    $bulkChannel = "CASE WHEN bj.throttle_count IS NOT NULL OR bj.type = 'gradual' THEN 'gradual' WHEN bj.type IN ('p2p','smart') THEN bj.type ELSE 'bulk' END";
+    $bulkChannel = "CASE WHEN bj.throttle_count IS NOT NULL OR bj.type = 'gradual' THEN 'gradual' WHEN bj.type IN ('p2p','smart','onetomany') THEN bj.type ELSE 'bulk' END";
     if (send_channel_column_available('ellsms_bulk_jobs')) {
         $bulkChannel = "CASE WHEN bj.send_channel = 'api' THEN 'api' ELSE {$bulkChannel} END";
     }

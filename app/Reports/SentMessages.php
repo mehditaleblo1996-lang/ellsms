@@ -44,6 +44,7 @@ function sent_report_types(): array {
         'direct'    => 'عادی / API',
         'schedule'  => 'زمان‌بندی‌شده',
         'autoreply' => 'منشی پیامک',
+        'onetomany' => 'یک به چند',
         'p2p'       => 'نظیر به نظیر',
         'smart'     => 'پیامک هوشمند',
         'gradual'   => 'ارسال تدریجی',
@@ -155,7 +156,7 @@ function sent_report_status(string $source, ?string $status, ?string $deliverySt
 /** Pure: a bulk job's request type from its columns (the same rule as report_bulk_type_label()). */
 function sent_report_bulk_type(?string $type, mixed $throttleCount): string {
     if (!empty($throttleCount) || $type === 'gradual') return 'gradual';
-    return in_array($type, ['p2p', 'smart'], true) ? (string)$type : 'bulk';
+    return in_array($type, ['p2p', 'smart', 'onetomany'], true) ? (string)$type : 'bulk';
 }
 
 /** Pure: an attempt's request type from its reference_type. */
@@ -281,8 +282,24 @@ function sent_report_filters(array $query, bool $isAdmin, string $today): array 
         'per_page' => in_array($per, SENT_REPORT_PER_PAGE, true) ? $per : SENT_REPORT_DEFAULT_PER_PAGE,
         // «مشتری ویژه» filter (app/VipCustomers.php), admins only.
         'vip' => $isAdmin ? vip_filter_from($query) : '',
+        // One send's recipients («ارسال‌های یک به چند» → a request): see sent_report_parse_group().
+        'group' => sent_report_parse_group((string)($query['group'] ?? '')),
         'notice' => $notice,
     ];
+}
+
+/**
+ * Pure: a «group» filter (one send of app/Reports/SendRequests.php) -> [source, key...], or null.
+ * 'B<job id>' is a bulk job; 'D:<reference id>' / 'S:<schedule id>' the recipients of one direct send
+ * / one scheduled send.
+ *
+ * @return array{0:string,1:string,2:string}|null
+ */
+function sent_report_parse_group(string $group): ?array {
+    $group = trim($group);
+    if (preg_match('/^B(\d{1,10})$/', $group, $m)) return ['bulk', $m[1], ''];
+    if (preg_match('/^([DS]):([\w.:-]{1,190})$/', $group, $m)) return ['attempt', $m[1] === 'S' ? 'schedule' : 'direct_send', $m[2]];
+    return null;
 }
 
 /* ==========================================================================
@@ -315,7 +332,7 @@ function sent_report_status_sql(string $source): string {
 /** SQL CASE giving the request type of a $source row. */
 function sent_report_type_sql(string $source): string {
     return match ($source) {
-        'bulk' => "(CASE WHEN j.throttle_count IS NOT NULL OR j.type = 'gradual' THEN 'gradual' WHEN j.type IN ('p2p','smart') THEN j.type ELSE 'bulk' END)",
+        'bulk' => "(CASE WHEN j.throttle_count IS NOT NULL OR j.type = 'gradual' THEN 'gradual' WHEN j.type IN ('p2p','smart','onetomany') THEN j.type ELSE 'bulk' END)",
         'attempt' => "(CASE a.reference_type WHEN 'direct_send' THEN 'direct' WHEN 'schedule' THEN 'schedule' ELSE 'autoreply' END)",
         default => "'direct'",
     };
@@ -323,7 +340,7 @@ function sent_report_type_sql(string $source): string {
 
 /** Pure: whether $source can hold a row of request type $type / status $status at all. */
 function sent_report_source_can_match(string $source, string $type, string $status): bool {
-    $types = ['bulk' => ['p2p', 'smart', 'gradual', 'bulk'], 'attempt' => ['direct', 'schedule', 'autoreply'], 'legacy' => ['direct']][$source];
+    $types = ['bulk' => ['onetomany', 'p2p', 'smart', 'gradual', 'bulk'], 'attempt' => ['direct', 'schedule', 'autoreply'], 'legacy' => ['direct']][$source];
     $statuses = ['bulk' => ['queued', 'sent', 'delivered', 'failed', 'cancelled'], 'attempt' => ['sent', 'delivered', 'failed'], 'legacy' => ['queued', 'sent', 'delivered', 'failed']][$source];
     return ($type === '' || in_array($type, $types, true)) && ($status === '' || in_array($status, $statuses, true));
 }
@@ -352,6 +369,8 @@ function sent_report_source_query(string $source, array $f, ?array $scope, bool 
     if ($source === 'legacy' && !sent_report_legacy_available()) return null;
     $hasReportColumns = backend_message_attempts_have_report_columns();
     if ($source === 'attempt' && !$hasReportColumns && ($f['sender'] !== '' || $f['q'] !== '')) return null;
+    $group = $f['group'] ?? null;
+    if ($group !== null && $group[0] !== $source) return null;
 
     // «شناسه پیام»: a message id or an old letter reference names one row of one source. A message
     // id is a plain number, which a provider's reference can be too — that one is matched as either.
@@ -403,6 +422,13 @@ function sent_report_source_query(string $source, array $f, ?array $scope, bool 
     } elseif ($f['ref'] !== '') {
         $where[] = "{$providerCol} = ?";
         $params[] = $f['ref'];
+    }
+    if ($group !== null && $source === 'bulk') {
+        $where[] = 'i.job_id = ?';
+        $params[] = (int)$group[1];
+    } elseif ($group !== null) {
+        $where[] = 'a.reference_type = ? AND a.reference_id = ?';
+        array_push($params, $group[1], $group[2]);
     }
     if ($f['dest'] !== '') {
         $where[] = "{$destCol} LIKE ?";

@@ -22,7 +22,7 @@ declare(strict_types=1);
 
 /** Is this the opaque temporary CSV written by new-send.php (not an arbitrary user upload)? */
 function import_fast_generated_simple_job(array $job): bool {
-    if (!in_array((string)($job['source_type'] ?? ''), ['p2p', 'gradual'], true)) {
+    if (!in_array((string)($job['source_type'] ?? ''), ['p2p', 'gradual', 'onetomany'], true)) {
         return false;
     }
     // A user upload stores the user's own file name, so only a job whose name IS its random

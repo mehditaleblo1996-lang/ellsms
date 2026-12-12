@@ -119,7 +119,7 @@ function p2p_support_alert(int $jobId, string $text): void {
  */
 function p2p_import_ready(int $jobId): void {
     $job = import_load_job($jobId, null);
-    if ($job === null || (string)($job['source_type'] ?? '') !== 'p2p' || (string)$job['status'] !== 'ready_for_confirmation') {
+    if ($job === null || !in_array((string)($job['source_type'] ?? ''), ['p2p', 'onetomany'], true) || (string)$job['status'] !== 'ready_for_confirmation') {
         return;
     }
     $userId = (int)$job['user_id'];

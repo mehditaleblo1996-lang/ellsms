@@ -213,7 +213,8 @@ function mobile_handle_bulk(array $ctx, array $params): void {
     }
     if ($estimatedRows === 0) mobile_fail(422, ApiResponse::CODE_VALIDATION_FAILED, 'هیچ گیرنده‌ای انتخاب نشده است.');
     $title = $req['title'] !== '' ? $req['title'] : ($upload ? (string)$upload['original_name'] : bulk_default_send_title((int)$me['id'], $req['mode'] === 'gradual' ? 'ارسال تدریجی' : 'ارسال دسته‌ای'));
-    $type = $req['mode'] === 'gradual' ? 'gradual' : ($req['kind'] === 'smart' ? 'smart' : 'p2p');
+    // A «simple» send is one text for many numbers: «یک به چند» ('onetomany'), not p2p.
+    $type = $req['mode'] === 'gradual' ? 'gradual' : ($req['kind'] === 'smart' ? 'smart' : ($req['kind'] === 'simple' ? 'onetomany' : 'p2p'));
     $throttleCount = $req['mode'] === 'gradual' ? $req['throttle_count'] : null;
     $throttleMinutes = $req['mode'] === 'gradual' ? $req['throttle_minutes'] : null;
 
@@ -353,7 +354,7 @@ function mobile_handle_import_cancel(array $ctx, array $params): void {
     mobile_ok(['status' => 'cancelled']);
 }
 
-const MOBILE_BULK_TYPE_FA = ['p2p' => 'نظیر به نظیر / دسته‌ای', 'smart' => 'پیامک هوشمند', 'gradual' => 'ارسال تدریجی', 'aimed' => 'ارسال با کد پستی', 'regional' => 'ارسال منطقه‌ای', 'api' => 'API'];
+const MOBILE_BULK_TYPE_FA = ['p2p' => 'نظیر به نظیر', 'onetomany' => 'یک به چند', 'smart' => 'پیامک هوشمند', 'gradual' => 'ارسال تدریجی', 'aimed' => 'ارسال با کد پستی', 'regional' => 'ارسال منطقه‌ای', 'api' => 'API'];
 
 function mobile_bulk_job_payload(array $j): array {
     $total = (int)$j['total_rows'];

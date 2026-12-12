@@ -102,6 +102,16 @@ and a «برو به صفحه» box on long lists. The sent list stays fast at an
 and a jump to a page number reads only row keys, from the nearer end. See
 [`docs/reporting-scalability.md`](docs/reporting-scalability.md).
 
+**«ارسال‌های یک به چند» — one row per send.** A second tab on the same page (`/reports.php?view=requests`,
+`app/Reports/SendRequests.php`) lists one-to-many sends (one text for many numbers — direct sends from
+«ارسال پیامک» and the API, scheduled runs, large «ارسال پیامک» sends and gradual sends) one row per send:
+text, line, type, format, parts, time, status and «توضیحات ارسال» — recipients / sent / delivered / failed /
+queued chips with a bar. A row opens the job page, or the per-recipient list filtered to that send
+(`?group=`). A large «ارسال پیامک» send is its own bulk type `onetomany` («یک به چند») and is **not**
+listed under «ارسال‌های نظیر به نظیر» any more — P2P (manyToMany) means a file of (number, text) rows.
+Migration `db/migrations/2026_12_12_onetomany_send_type.sql` (adds the type, moves past composer sends
+out of the P2P list). No new API route. See [`docs/onetomany-sends.md`](docs/onetomany-sends.md).
+
 **Part count per message.** Every message row in ELLSMS's own tables (`ellsms_bulk_items`,
 `ellsms_message_attempts`, `ellsms_inbound_messages`) stores its SMS part count in `parts` — written
 with the message (the same `sms_parts()` count the send was priced with), and filled into older rows
@@ -513,7 +523,7 @@ PAYMENT_DEFAULT_GATEWAY=sep
 
 A single three-column page (`/new-send.php`) matching a reference design: message composer on the right (character/part counter, emoji insert, a Persian→Latin digit converter to save SMS parts, live preview, quick-send shortcut), recipient building in the middle (manual entry with a live valid/invalid split as you type, file upload, clipboard paste — all three funnel into the same textarea), and send-mode settings on the left. It doesn't duplicate logic — every mode routes to something that already existed:
 
-- **ارسال مستقیم** (direct) → the same `dispatch_message()` call the regular Send page uses.
+- **ارسال مستقیم** (direct) → the same `dispatch_message()` call the regular Send page uses. A list longer than `import_sync_max_recipients()` goes through the import pipeline as a bulk job of type `onetomany` («یک به چند»), never `p2p` — see [`docs/onetomany-sends.md`](docs/onetomany-sends.md).
 - **ارسال دوره‌ای** (recurring) → `ellsms_schedule`, same as Schedules.
 - **ارسال تدریجی** (gradual/throttled) → a new pacing mode on the bulk-send engine (`ellsms_bulk_jobs.throttle_count`/`throttle_minutes`): "send N rows every M minutes" instead of the worker's normal as-fast-as-it-can batching. p2p and smart jobs are unaffected — they simply don't set a throttle, so they keep the original behavior.
 
@@ -544,7 +554,7 @@ Uploads don't send synchronously — a large file sending row-by-row inside one 
 
 A P2P file larger than `SMS_SYNC_MAX_RECIPIENTS` rows waits at «منتظر تأیید» after loading until the user presses «ادامه و تأیید ارسال». When it does, the **support group** (the «تماس با ما» Telegram chat) gets an alert with the user, title, line, row count, cost and a link. A platform admin can tick **«ارسال خودکار نظیر به نظیر»** on a user (**Users → user**): that user's large P2P files then start sending as soon as they are loaded, without the confirmation (if the wallet or quota is short, the file stays «منتظر تأیید» and the support group is alerted with the reason). No public API route. Migration `db/migrations/2026_11_15_p2p_auto_send.sql`. See [`docs/p2p-auto-send.md`](docs/p2p-auto-send.md).
 
-**ارسال مجدد ناموفق‌ها** — once a p2p/smart/gradual job has finished, its page offers a button that queues the failed rows (not cancelled or delivered ones) again as a new p2p job with the same line and texts, on the original owner's account and credit (also when an admin clicks it), logged in `ellsms_failed_resends` and the audit log. No API scope. Needs `db/migrations/2026_11_15_failed_resends.sql`; cap `FAILED_RESEND_MAX_ITEMS`. See [`docs/failed-resend.md`](docs/failed-resend.md).
+**ارسال مجدد ناموفق‌ها** — once a p2p/smart/gradual/one-to-many job has finished, its page offers a button that queues the failed rows (not cancelled or delivered ones) again as a new p2p job (a new `onetomany` job for a one-to-many send) with the same line and texts, on the original owner's account and credit (also when an admin clicks it), logged in `ellsms_failed_resends` and the audit log. No API scope. Needs `db/migrations/2026_11_15_failed_resends.sql`; cap `FAILED_RESEND_MAX_ITEMS`. See [`docs/failed-resend.md`](docs/failed-resend.md).
 
 ## Mobile & general UX polish
 
@@ -796,6 +806,7 @@ updated in the same change** — see `CLAUDE.md`.
 [regional-bulk](docs/regional-bulk.md) ·
 [queue-cancellation](docs/queue-cancellation.md) ·
 [failed-resend](docs/failed-resend.md) ·
+[onetomany-sends](docs/onetomany-sends.md) ·
 [queue-monitor](docs/queue-monitor.md) ·
 [bulk-archive-workflow](docs/bulk-archive-workflow.md) ·
 [prohibited-words](docs/prohibited-words.md) ·

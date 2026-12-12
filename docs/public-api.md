@@ -474,6 +474,8 @@ Response: `{"data": {"id": "91", "status": "pending", "total_rows": 1, "message"
 
 ### `GET /bulk-jobs/{id}` — scope `bulk:read`
 Status summary: `{"id", "type", "title", "status", "sent_rows", "failed_rows", "total_rows", "created_at"}`.
+`type` is the job's own type: `p2p`, `smart` or `gradual` as created here, or `onetomany` for a
+one-text-to-many-numbers send made in the panel's «ارسال پیامک» (`docs/onetomany-sends.md`).
 Per-recipient delivery state (numbers and states only, never message text, paginated) is
 `GET /bulk-jobs/{id}/state` — see «Delivery state without webhooks» above.
 

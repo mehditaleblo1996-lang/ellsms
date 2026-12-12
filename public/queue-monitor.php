@@ -64,7 +64,7 @@ if (lazy_part_begin('live')) {
         if ($q['oldest_age'] !== null) $oldest = max($oldest ?? 0, (int)$q['oldest_age']);
     }
     $bulk = $queues['bulk'] ?? null;
-    $typeFa = ['p2p' => 'نظیربه‌نظیر', 'smart' => 'هوشمند', 'gradual' => 'تدریجی'];
+    $typeFa = ['p2p' => 'نظیربه‌نظیر', 'smart' => 'هوشمند', 'gradual' => 'تدریجی', 'onetomany' => 'یک به چند'];
     $statusFa = ['pending' => 'در انتظار', 'processing' => 'در حال ارسال'];
     ?>
     <div class="grid grid-4">

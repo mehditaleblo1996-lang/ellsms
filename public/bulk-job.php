@@ -242,7 +242,11 @@ $extraStyles = ['/assets/css/reports.css'];
 require __DIR__ . '/../app/views/header.php';
 ?>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+  <?php if (in_array((string)$job['type'], ['onetomany', 'gradual'], true)): ?>
+  <a class="btn btn-ghost" href="/reports.php?view=requests">بازگشت به ارسال‌های یک به چند</a>
+  <?php else: ?>
   <a class="btn btn-ghost" href="/messages/p2p">بازگشت به ارسال‌های نظیر به نظیر</a>
+  <?php endif; ?>
   <a class="btn btn-ghost" href="/messages/reports/bulk?job_id=<?= (int)$jobId ?>">گزارش حجیم</a>
   <?php if (is_admin()): ?><?= hidden_messages_admin_button('bulk_job', $jobId, $jobHidden) ?><?php endif; ?>
 </div>

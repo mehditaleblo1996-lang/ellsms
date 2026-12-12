@@ -15,7 +15,7 @@
 declare(strict_types=1);
 
 /** Job types whose rows are plain (number, text) pairs that can be sent again as p2p. */
-const FAILED_RESEND_TYPES = ['p2p', 'gradual', 'smart'];
+const FAILED_RESEND_TYPES = ['p2p', 'gradual', 'smart', 'onetomany'];
 
 /** Rows refused per resend above this (FAILED_RESEND_MAX_ITEMS) — one web request prices them all. */
 function failed_resend_max_items(): int {
@@ -178,7 +178,7 @@ function failed_resend_queue(int $jobId, array $actor, bool $withDelivery, bool 
         }
 
         $title = mb_substr('ارسال مجدد ناموفق‌های #' . $jobId . ' - ' . (string)($job['title'] ?? ''), 0, 160);
-        [$ok, $info, $newJobId] = bulk_queue_job($user, 'p2p', $title, $originator, null, $items, null, null, null, (string)($job['message_class'] ?? '') ?: null);
+        [$ok, $info, $newJobId] = bulk_queue_job($user, (string)($job['type'] ?? '') === 'onetomany' ? 'onetomany' : 'p2p', $title, $originator, null, $items, null, null, null, (string)($job['message_class'] ?? '') ?: null);
         if (!$ok) return $fail($info);
         $newJobId = (int)$newJobId;
 

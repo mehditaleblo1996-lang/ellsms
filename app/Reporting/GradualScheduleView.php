@@ -99,6 +99,7 @@ function report_bulk_type_label(array $job): string
     return match ((string)($job['type'] ?? '')) {
         'smart' => 'پیامک هوشمند',
         'p2p' => 'نظیر به نظیر',
+        'onetomany' => 'یک به چند',
         'gradual' => 'ارسال تدریجی',
         default => 'ارسال حجیم',
     };

@@ -338,10 +338,18 @@ function import_chunk_failed(int $chunkId, string $error): void {
  *
  * @return int the bulk job id
  */
+/**
+ * ellsms_bulk_jobs.type / ellsms_import_jobs.source_type values. 'p2p' («نظیر به نظیر», manyToMany) is a
+ * file of (number, text) rows; 'onetomany' («یک به چند») is one text for many numbers, sent from «ارسال
+ * پیامک» (db/migrations/2026_12_12_onetomany_send_type.sql).
+ */
+const BULK_JOB_TYPES = ['p2p', 'smart', 'gradual', 'onetomany'];
+
 function import_create_bulk_job(PDO $db, int $importJobId, array $user, string $originator, string $title, ?int $throttleCount, ?int $throttleMinutes, string $type = 'p2p'): int {
     // The import's source type decides which page lists the job (smart-send.php shows type='smart',
-    // p2p-send.php type='p2p'); anything unrecognised stays 'p2p', the pre-existing behaviour.
-    if (!in_array($type, ['p2p', 'smart', 'gradual'], true)) {
+    // p2p-send.php type='p2p'; a large «ارسال پیامک» send is 'onetomany' and is listed in the reports
+    // as one request, never as p2p); anything unrecognised stays 'p2p', the pre-existing behaviour.
+    if (!in_array($type, BULK_JOB_TYPES, true)) {
         $type = 'p2p';
     }
     $organizationId = isset($user['organization_id']) ? (int)$user['organization_id'] : null;

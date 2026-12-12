@@ -6,6 +6,7 @@
  */
 require_once __DIR__ . '/../app/bootstrap.php';
 require_once __DIR__ . '/../app/Reports/SentMessages.php';
+require_once __DIR__ . '/../app/Reports/SendRequests.php';
 require_once __DIR__ . '/../app/views/panel-icons.php'; // the lazily loaded parts' empty states run before header.php
 $me = require_login();
 $pageTitle = 'لیست پیام‌های ارسالی';
@@ -42,6 +43,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'e
 }
 
 $isAdmin = is_admin();
+// Two views of the same messages: one row per recipient («پیام‌ها»), or one row per send
+// («ارسال‌های یک به چند», app/Reports/SendRequests.php — one text sent to many numbers).
+$view = ($_GET['view'] ?? '') === 'requests' ? 'requests' : 'messages';
 // Delivery states only for admins and customers on delivery-based billing (delivery_status_visible()).
 $showDelivery = sent_report_show_delivery(delivery_status_visible($me));
 $today = (new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
@@ -52,8 +56,84 @@ $statuses = sent_report_statuses();
 $canHide = $isAdmin && hidden_messages_available();
 // The filters every link keeps — only these, so paging parameters (this page's cursor, or an old
 // bookmark's before_id / gw_page) never ride along into a filter link or the export.
-$filterKeys = ['user_id', 'vip', 'ref', 'sender', 'dest', 'q', 'type', 'status', 'from_y', 'from_m', 'from_d', 'to_y', 'to_m', 'to_d', 'from_time', 'to_time', 'per_page'];
+$filterKeys = ['view', 'group', 'user_id', 'vip', 'ref', 'sender', 'dest', 'q', 'type', 'status', 'from_y', 'from_m', 'from_d', 'to_y', 'to_m', 'to_d', 'from_time', 'to_time', 'per_page'];
 $filterQuery = array_filter(array_intersect_key($_GET, array_flip($filterKeys)), static fn($v) => is_scalar($v) && $v !== '');
+
+if ($view === 'requests' && lazy_part_begin('summary')) {
+    $s = send_requests_summary($f, $scope, $hideRemoved);
+    $pct = static fn(int $v): string => $s['total'] > 0 ? ' · ' . to_persian_digits((string)round($v / $s['total'] * 100)) . '٪' : '';
+    ?>
+<div class="report-stats">
+  <div class="stat stat-accent"><div class="stat-label">تعداد ارسال‌ها</div><div class="stat-value"><?= to_persian_digits(number_format($s['requests'])) ?></div><div class="stat-meta">درخواست ارسال</div></div>
+  <div class="stat"><div class="stat-label">کل شماره‌ها</div><div class="stat-value"><?= to_persian_digits(number_format($s['total'])) ?></div><div class="stat-meta">گیرنده</div></div>
+  <div class="stat"><div class="stat-label">ارسال‌شده</div><div class="stat-value req-ok-text"><?= to_persian_digits(number_format($s['ok'])) ?></div><div class="stat-meta">پیام<?= $pct($s['ok']) ?></div></div>
+  <div class="stat"><div class="stat-label">ناموفق</div><div class="stat-value req-fail-text"><?= to_persian_digits(number_format($s['failed'])) ?></div><div class="stat-meta">پیام<?= $pct($s['failed']) ?></div></div>
+  <?php if ($s['queued'] > 0): ?><div class="stat"><div class="stat-label">در صف ارسال</div><div class="stat-value"><?= to_persian_digits(number_format($s['queued'])) ?></div><div class="stat-meta">پیام<?= $pct($s['queued']) ?></div></div><?php endif; ?>
+</div>
+<?php
+    exit;
+}
+
+if ($view === 'requests' && lazy_part_begin('list')) {
+    $total = send_requests_count($f, $scope, $hideRemoved);
+    [$page, $offset] = pager_offset($total, $f['per_page']);
+    $rows = send_requests_page($f, $scope, $hideRemoved, $offset, $f['per_page']);
+    $num = static fn(int $v): string => to_persian_digits(number_format($v));
+    ?>
+<div class="card report-list req-list">
+  <div class="table-wrap"><table data-cards class="report-table req-table">
+    <thead><tr>
+      <th>ردیف</th><th>شناسه ارسال</th><th>فرستنده</th><?php if ($showUser): ?><th>نام کاربری</th><?php endif; ?>
+      <th>متن / عنوان</th><th>توضیحات ارسال</th><th>نوع درخواست</th><th>فرمت</th><th>تاریخ ارسال</th><th>وضعیت</th><th><span class="sr-only">جزئیات</span></th>
+    </tr></thead>
+    <tbody>
+    <?php foreach ($rows as $n => $r):
+        if ($r['link'] === null) {
+            // The recipients of this send: the per-recipient list, filtered to it, on its day.
+            $day = (new DateTimeImmutable((string)$r['sort_time'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Tehran'));
+            [$jy, $jm, $jd] = gregorian_to_jalali((int)$day->format('Y'), (int)$day->format('n'), (int)$day->format('j'));
+            $r['link'] = '/reports.php?' . http_build_query(['group' => $r['group'], 'from_y' => $jy, 'from_m' => $jm, 'from_d' => $jd, 'to_y' => $jy, 'to_m' => $jm, 'to_d' => $jd]);
+        }
+        $shares = send_requests_shares($r['total'], $r['ok_count'], $r['failed_count'], $r['queued_count']);
+        $title = $r['source'] === 'bulk' && trim((string)$r['title']) !== '' ? (string)$r['title'] : ''; ?>
+      <tr class="is-clickable" tabindex="0" data-href="<?= e($r['link']) ?>">
+        <td class="num"><?= to_persian_digits((string)($offset + $n + 1)) ?></td>
+        <td class="ltr report-ref"><?= e($r['ref']) ?></td>
+        <td class="msisdn"><?= e(shared_line_mask((string)$r['originator'], $isAdmin)) ?: '—' ?></td>
+        <?php if ($showUser): ?><td><?= e($r['username']) ?><?= $isAdmin && $r['vip'] ? ' ' . vip_badge() : '' ?></td><?php endif; ?>
+        <td class="req-text" dir="auto"><div class="req-text-box">
+          <?php if ($title !== ''): ?><span class="req-title"><?= e(mb_strimwidth($title, 0, 48, '…')) ?></span><?php endif; ?>
+          <span class="req-body" title="<?= e((string)$r['content']) ?>"><?= (string)$r['content'] !== '' ? e(mb_strimwidth((string)$r['content'], 0, 60, '…')) : '—' ?></span>
+        </div></td>
+        <td class="req-summary">
+          <div class="req-chips">
+            <span class="req-chip req-chip-total" title="تعداد شماره‌ها"><?= panel_icon('users') ?><?= $num($r['total']) ?></span>
+            <span class="req-chip req-chip-ok" title="ارسال‌شده"><?= panel_icon('check') ?><?= $num($r['ok_count']) ?></span>
+            <?php if ($showDelivery && $r['delivered_count'] > 0): ?><span class="req-chip req-chip-delivered" title="تحویل‌شده"><?= panel_icon('send') ?><?= $num($r['delivered_count']) ?></span><?php endif; ?>
+            <span class="req-chip req-chip-fail<?= $r['failed_count'] === 0 ? ' is-zero' : '' ?>" title="ناموفق"><?= panel_icon('close') ?><?= $num($r['failed_count']) ?></span>
+            <?php if ($r['queued_count'] > 0): ?><span class="req-chip req-chip-queued" title="در صف ارسال"><?= panel_icon('clock') ?><?= $num($r['queued_count']) ?></span><?php endif; ?>
+          </div>
+          <div class="req-bar" role="img" aria-label="<?= e('ارسال‌شده ' . $shares['ok'] . '٪، ناموفق ' . $shares['failed'] . '٪') ?>">
+            <span class="req-bar-ok" style="inline-size:<?= $shares['ok'] ?>%"></span><span class="req-bar-fail" style="inline-size:<?= $shares['failed'] ?>%"></span><span class="req-bar-queued" style="inline-size:<?= $shares['queued'] ?>%"></span>
+          </div>
+        </td>
+        <td><span class="req-type req-type-<?= e($r['type_key']) ?>"><?= e($r['type_label']) ?></span></td>
+        <td><?= e($r['format_label']) ?><br><span class="hint"><?= to_persian_digits((string)$r['parts']) ?> پارت</span></td>
+        <td class="num req-date"><?= sent_report_datetime((string)$r['sort_time']) ?></td>
+        <td><span class="badge badge-<?= e($r['state_class']) ?>"><?= e($r['state_label']) ?></span></td>
+        <td><a class="btn btn-sm" href="<?= e($r['link']) ?>">جزئیات</a></td>
+      </tr>
+    <?php endforeach; ?>
+    <?php if (!$rows): ?>
+      <tr><td colspan="<?= $showUser ? 11 : 10 ?>" class="empty-cell"><?= panel_empty_state('ارسالی با این فیلترها پیدا نشد', 'بازه‌ی تاریخ را بزرگ‌تر کنید یا فیلترها را تغییر دهید.', null, 'search') ?></td></tr>
+    <?php endif; ?>
+    </tbody>
+  </table></div>
+  <?= pager_links($page, pager_pages($total, $f['per_page']), $filterQuery, 'page', $total) ?>
+</div>
+<?php
+    exit;
+}
 
 if (lazy_part_begin('summary')) {
     $s = sent_report_summary($f, $scope, $hideRemoved, $sParts);
@@ -158,8 +238,16 @@ foreach (['from' => $f['from'], 'to' => $f['to']] as $name => $ymd) {
 $extraStyles = ['/assets/css/reports.css'];
 require __DIR__ . '/../app/views/header.php';
 ?>
+<nav class="req-tabs" aria-label="نمایش گزارش">
+  <a class="req-tab<?= $view === 'messages' ? ' is-on' : '' ?>" href="/reports.php"<?= $view === 'messages' ? ' aria-current="page"' : '' ?>><?= panel_icon('message') ?> پیام‌ها <span class="req-tab-hint">هر گیرنده یک ردیف</span></a>
+  <a class="req-tab<?= $view === 'requests' ? ' is-on' : '' ?>" href="/reports.php?view=requests"<?= $view === 'requests' ? ' aria-current="page"' : '' ?>><?= panel_icon('megaphone') ?> ارسال‌های یک به چند <span class="req-tab-hint">هر ارسال یک ردیف</span></a>
+</nav>
 <div class="report-head">
+  <?php if ($view === 'requests'): ?>
+  <p class="hint">هر ارسالِ یک متن به چند شماره — از «ارسال پیامک»، وب‌سرویس، زمان‌بندی یا ارسال تدریجی — یک ردیف است؛ در «توضیحات ارسال» تعداد شماره‌ها، ارسال‌شده‌ها و ناموفق‌ها را می‌بینید. برای دیدن تک‌تک شماره‌ها روی ردیف بزنید.</p>
+  <?php else: ?>
   <p class="hint">همه‌ی پیام‌های ارسالی — عادی، API، زمان‌بندی‌شده، منشی و ارسال‌های حجیم — در یک فهرست؛ برای دیدن گزارش کامل هر پیام روی ردیف آن بزنید.</p>
+  <?php endif; ?>
   <div class="report-head-links">
     <a class="btn btn-sm btn-ghost" href="/reports-bulk.php">خلاصه‌ی ارسال‌های حجیم</a>
     <a class="btn btn-sm btn-ghost" href="/schedules.php">زمان‌بندی‌ها</a>
@@ -167,7 +255,12 @@ require __DIR__ . '/../app/views/header.php';
   </div>
 </div>
 
+<?php if ($view === 'messages' && $f['group'] !== null): ?>
+<p class="flash flash-info report-notice">فقط گیرندگانِ یک ارسال نمایش داده می‌شوند. <a href="/reports.php?view=requests">بازگشت به ارسال‌های یک به چند</a> · <a href="/reports.php">همه‌ی پیام‌ها</a></p>
+<?php endif; ?>
 <form method="get" class="card report-filters" aria-label="فیلتر پیام‌ها">
+  <?php if ($view === 'requests'): ?><input type="hidden" name="view" value="requests"><?php endif; ?>
+  <?php if ($view === 'messages' && $f['group'] !== null): ?><input type="hidden" name="group" value="<?= e((string)($_GET['group'] ?? '')) ?>"><?php endif; ?>
   <div class="report-filter-grid">
     <?php if ($isAdmin): ?>
     <label>نام مشتری
@@ -184,9 +277,11 @@ require __DIR__ . '/../app/views/header.php';
     <label>فرستنده
       <input type="text" name="sender" value="<?= e($f['sender']) ?>" class="ltr" inputmode="numeric" placeholder="500045…" autocomplete="off">
     </label>
+    <?php if ($view === 'messages'): ?>
     <label>گیرنده
       <input type="text" name="dest" value="<?= e($f['dest']) ?>" class="ltr" inputmode="numeric" placeholder="98912…" autocomplete="off">
     </label>
+    <?php endif; ?>
     <label class="report-filter-wide">متن پیام
       <input type="text" name="q" value="<?= e($f['q']) ?>" placeholder="بخشی از متن پیام">
       <span class="hint">جست‌وجوی متن حداکثر در بازه‌ی <?= to_persian_digits((string)SENT_REPORT_TEXT_SEARCH_MAX_DAYS) ?> روزه انجام می‌شود.</span>
@@ -194,15 +289,17 @@ require __DIR__ . '/../app/views/header.php';
     <label>نوع درخواست
       <select name="type">
         <option value="">همه</option>
-        <?php foreach (sent_report_types() as $key => $label): ?><option value="<?= e($key) ?>"<?= $f['type'] === $key ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?>
+        <?php foreach ($view === 'requests' ? send_requests_types() : sent_report_types() as $key => $label): ?><option value="<?= e($key) ?>"<?= $f['type'] === $key ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?>
       </select>
     </label>
+    <?php if ($view === 'messages'): ?>
     <label>وضعیت
       <select name="status">
         <option value="">همه</option>
         <?php foreach ($statuses as $key => $label): ?><option value="<?= e($key) ?>"<?= $f['status'] === $key ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?>
       </select>
     </label>
+    <?php endif; ?>
     <label>از تاریخ <?= jalali_date_select('from', $f['from']) ?></label>
     <label>از ساعت <input type="time" name="from_time" value="<?= e($f['from_time']) ?>" class="ltr"></label>
     <label>تا تاریخ <?= jalali_date_select('to', $f['to']) ?></label>
@@ -214,8 +311,8 @@ require __DIR__ . '/../app/views/header.php';
   <?php if ($f['notice'] !== ''): ?><p class="flash flash-info report-notice"><?= e($f['notice']) ?></p><?php endif; ?>
   <div class="report-actions">
     <button class="btn btn-primary"><?= panel_icon('search') ?> جستجو</button>
-    <a class="btn btn-ghost" href="/reports.php">پاک کردن فیلترها</a>
-    <button class="btn" form="reportExportForm"><?= panel_icon('download') ?> دانلود</button>
+    <a class="btn btn-ghost" href="/reports.php<?= $view === 'requests' ? '?view=requests' : '' ?>">پاک کردن فیلترها</a>
+    <?php if ($view === 'messages'): ?><button class="btn" form="reportExportForm"><?= panel_icon('download') ?> دانلود</button><?php endif; ?>
   </div>
 </form>
 <form method="post" action="?<?= e(http_build_query($exportQuery)) ?>" id="reportExportForm" hidden>
@@ -231,4 +328,14 @@ require __DIR__ . '/../app/views/header.php';
   <div class="report-drawer-body"></div>
 </dialog>
 <script src="<?= e(asset_url('/assets/js/report-detail.js')) ?>" defer></script>
+<?php if ($view === 'requests'): ?>
+<script>
+// A send's row opens its recipients (the list is a lazily loaded part, so the handler is delegated).
+(function () {
+  function rowOf(e) { return e.target.closest('a,button') ? null : e.target.closest('.req-table tr[data-href]'); }
+  document.addEventListener('click', function (e) { var tr = rowOf(e); if (tr) location.href = tr.dataset.href; });
+  document.addEventListener('keydown', function (e) { var tr = e.key === 'Enter' ? rowOf(e) : null; if (tr) location.href = tr.dataset.href; });
+})();
+</script>
+<?php endif; ?>
 <?php require __DIR__ . '/../app/views/footer.php'; ?>

@@ -70,7 +70,7 @@ session's work entirely; writing the first tests this pipeline has ever had is w
 ## The two-pass architecture
 
 ```
-public/new-send.php (gradual) ─┐
+public/new-send.php ───────────┐  (large direct list: source_type 'onetomany', gradual: 'gradual')
 public/p2p-send.php ───────────┼──► import_create_job()
 public/smart-send.php ─────────┘         │ counts rows (streaming), inserts the job header
                                           │ ('uploaded'), splits into 'analyze' chunks
