@@ -1,6 +1,6 @@
 <?php
 /**
- * ELLSMS — «ارسال‌های یک به چند»: the sent-messages report with one row per SEND instead of one row
+ * ELLSMS — «ارسال‌های پیامک انبوه»: the sent-messages report with one row per SEND instead of one row
  * per recipient (public/reports-v2.php ?type=onetomany, docs/onetomany-sends.md).
  *
  * A one-to-many send (oneToMany: one text for many numbers) is shown as a single request with its
@@ -25,7 +25,7 @@ require_once __DIR__ . '/SentMessages.php';
 function send_requests_types(): array {
     return [
         'direct'    => 'عادی / API',
-        'onetomany' => 'یک به چند',
+        'onetomany' => 'پیامک انبوه',
         'gradual'   => 'ارسال تدریجی',
         'schedule'  => 'زمان‌بندی‌شده',
     ];

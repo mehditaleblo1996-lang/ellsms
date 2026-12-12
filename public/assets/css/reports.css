@@ -109,7 +109,7 @@
   .panel .report-stats .stat, .report-table tbody tr.is-clickable { transition: none; }
 }
 
-/* «ارسال‌های یک به چند» — one row per send (public/reports-v2.php ?type=onetomany) */
+/* «ارسال‌های پیامک انبوه» — one row per send (public/reports-v2.php ?type=onetomany) */
 .req-ok-text { color: var(--ok); }
 .req-fail-text { color: var(--err); }
 .req-table td.req-text { white-space: normal; }

@@ -243,7 +243,7 @@ require __DIR__ . '/../app/views/header.php';
 ?>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
   <?php if (in_array((string)$job['type'], ['onetomany', 'gradual'], true)): ?>
-  <a class="btn btn-ghost" href="/reports.php?type=onetomany">بازگشت به ارسال‌های یک به چند</a>
+  <a class="btn btn-ghost" href="/reports.php?type=onetomany">بازگشت به ارسال‌های پیامک انبوه</a>
   <?php else: ?>
   <a class="btn btn-ghost" href="/messages/p2p">بازگشت به ارسال‌های نظیر به نظیر</a>
   <?php endif; ?>

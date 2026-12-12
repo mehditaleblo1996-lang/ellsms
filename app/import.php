@@ -340,7 +340,7 @@ function import_chunk_failed(int $chunkId, string $error): void {
  */
 /**
  * ellsms_bulk_jobs.type / ellsms_import_jobs.source_type values. 'p2p' («نظیر به نظیر», manyToMany) is a
- * file of (number, text) rows; 'onetomany' («یک به چند») is one text for many numbers, sent from «ارسال
+ * file of (number, text) rows; 'onetomany' («پیامک انبوه») is one text for many numbers, sent from «ارسال
  * پیامک» (db/migrations/2026_12_12_onetomany_send_type.sql).
  */
 const BULK_JOB_TYPES = ['p2p', 'smart', 'gradual', 'onetomany'];

@@ -8,7 +8,7 @@ require_once dirname(__DIR__, 2) . '/app/Reports/SendRequests.php';
 require_once dirname(__DIR__, 2) . '/app/import.php';
 
 /**
- * «ارسال‌های یک به چند» (app/Reports/SendRequests.php): one row per send — a direct send's recipients
+ * «ارسال‌های پیامک انبوه» (app/Reports/SendRequests.php): one row per send — a direct send's recipients
  * grouped by their reference id, a one-to-many or gradual bulk job as itself — while P2P and smart
  * jobs stay out; a request opens its own recipients through the per-recipient list's 'group' filter.
  */
@@ -64,7 +64,7 @@ final class SendRequestsReportTest extends IntegrationTestCase
         $jobRecipients = sent_report_page($this->filters(['group' => 'B' . $oneToMany, 'per_page' => 25]), [$this->owner], true)['rows'];
         self::assertCount(3, $jobRecipients);
         self::assertSame('onetomany', $jobRecipients[0]['report_type']);
-        self::assertSame('یک به چند', $jobRecipients[0]['type_label']);
+        self::assertSame('پیامک انبوه', $jobRecipients[0]['type_label']);
 
 
         // A job that is not the first row of the page (its counts are read by position).

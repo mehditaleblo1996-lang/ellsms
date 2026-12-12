@@ -84,7 +84,7 @@ The sender line must still be usable by the account (`can_use_originator()`).
 - Audit log action `bulk.failed_resend` (`job #A -> job #B: N rows`, plus `(as user #X)` when an admin
   resent on a customer's account), and the structured log event `bulk.failed_resend`.
 - The new job is titled `ارسال مجدد ناموفق‌های #<source id> - <source title>` and appears in the p2p
-  list and every report like any other p2p job. A one-to-many job («یک به چند», type `onetomany`,
-  `docs/onetomany-sends.md`) is resent as a new `onetomany` job instead, listed in «گزارش ارسال» under the «یک به چند» tab.
+  list and every report like any other p2p job. A one-to-many job («پیامک انبوه», type `onetomany`,
+  `docs/onetomany-sends.md`) is resent as a new `onetomany` job instead, listed in «گزارش ارسال» under the «پیامک انبوه» tab.
 
 No API route, scheduler job or worker is added: the new job is sent by the existing bulk worker.

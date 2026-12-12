@@ -44,7 +44,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'e
 
 $isAdmin = is_admin();
 // One list with «نوع درخواست» tabs under the summary cards. «همه پیام‌ها» holds one-to-many messages with
-// every other message, one row per recipient; the «یک به چند» tab shows those sends one row per SEND
+// every other message, one row per recipient; the «پیامک انبوه» tab shows those sends one row per SEND
 // instead (app/Reports/SendRequests.php).
 // ?view=requests (an earlier link) means the same.
 if (($_GET['view'] ?? '') === 'requests' && ($_GET['type'] ?? '') === '') $_GET['type'] = 'onetomany';
@@ -246,9 +246,9 @@ require __DIR__ . '/../app/views/header.php';
 ?>
 <div class="report-head">
   <?php if ($view === 'requests'): ?>
-  <p class="hint">ارسال‌های یک به چند (یک متن به چند شماره — از «ارسال پیامک»، وب‌سرویس، زمان‌بندی یا ارسال تدریجی)، هر ارسال در یک ردیف؛ در «توضیحات ارسال» تعداد شماره‌ها، ارسال‌شده‌ها و ناموفق‌ها را می‌بینید. برای دیدن تک‌تک شماره‌ها روی ردیف بزنید. برای دیدن همه‌ی پیام‌ها زبانه‌ی «همه پیام‌ها» را بزنید.</p>
+  <p class="hint">ارسال‌های پیامک انبوه (یک متن به چند شماره — از «ارسال پیامک»، وب‌سرویس، زمان‌بندی یا ارسال تدریجی)، هر ارسال در یک ردیف؛ در «توضیحات ارسال» تعداد شماره‌ها، ارسال‌شده‌ها و ناموفق‌ها را می‌بینید. برای دیدن تک‌تک شماره‌ها روی ردیف بزنید. برای دیدن همه‌ی پیام‌ها زبانه‌ی «همه پیام‌ها» را بزنید.</p>
   <?php else: ?>
-  <p class="hint">همه‌ی پیام‌های ارسالی — عادی، API، یک به چند، زمان‌بندی‌شده، منشی و ارسال‌های حجیم — در یک فهرست؛ برای دیدن گزارش کامل هر پیام روی ردیف آن بزنید. با زبانه‌های زیر کارت‌ها فقط پیام‌های یک نوع درخواست را ببینید؛ در زبانه‌ی «یک به چند» هر ارسالِ یک متن به چند شماره در یک ردیف نمایش داده می‌شود.</p>
+  <p class="hint">همه‌ی پیام‌های ارسالی — عادی، API، پیامک انبوه، زمان‌بندی‌شده، منشی و ارسال‌های حجیم — در یک فهرست؛ برای دیدن گزارش کامل هر پیام روی ردیف آن بزنید. با زبانه‌های زیر کارت‌ها فقط پیام‌های یک نوع درخواست را ببینید؛ در زبانه‌ی «پیامک انبوه» هر ارسالِ یک متن به چند شماره در یک ردیف نمایش داده می‌شود.</p>
   <?php endif; ?>
   <div class="report-head-links">
     <a class="btn btn-sm btn-ghost" href="/reports-bulk.php">خلاصه‌ی ارسال‌های حجیم</a>
@@ -258,7 +258,7 @@ require __DIR__ . '/../app/views/header.php';
 </div>
 
 <?php if ($view === 'messages' && $f['group'] !== null): ?>
-<p class="flash flash-info report-notice">فقط گیرندگانِ یک ارسال نمایش داده می‌شوند. <a href="/reports.php?type=onetomany">بازگشت به ارسال‌های یک به چند</a> · <a href="/reports.php">همه‌ی پیام‌ها</a></p>
+<p class="flash flash-info report-notice">فقط گیرندگانِ یک ارسال نمایش داده می‌شوند. <a href="/reports.php?type=onetomany">بازگشت به ارسال‌های پیامک انبوه</a> · <a href="/reports.php">همه‌ی پیام‌ها</a></p>
 <?php endif; ?>
 <form method="get" class="card report-filters" aria-label="فیلتر پیام‌ها">
   <?php if ($view === 'messages' && $f['group'] !== null): ?><input type="hidden" name="group" value="<?= e((string)($_GET['group'] ?? '')) ?>"><?php endif; ?>
@@ -319,9 +319,9 @@ require __DIR__ . '/../app/views/header.php';
 <?= lazy_part_placeholder('summary', 110, shape: 'stats') ?>
 <?php
 // «نوع درخواست» as tabs under the summary cards: «همه پیام‌ها» (one-to-many messages included, one row
-// per recipient) and one tab per request type; «یک به چند» lists those sends one row per send.
+// per recipient) and one tab per request type; «پیامک انبوه» lists those sends one row per send.
 $tabBase = array_diff_key($filterQuery, ['type' => 1, 'status' => 1, 'group' => 1]);
-$tabs = ['' => 'همه پیام‌ها'] + ['onetomany' => 'یک به چند'] + array_diff_key(sent_report_types(), ['onetomany' => 1]);
+$tabs = ['' => 'همه پیام‌ها'] + ['onetomany' => 'پیامک انبوه'] + array_diff_key(sent_report_types(), ['onetomany' => 1]);
 ?>
 <nav class="req-tabs" aria-label="نوع درخواست">
   <?php foreach ($tabs as $key => $label): $on = $f['type'] === (string)$key; ?>

@@ -44,7 +44,7 @@ function sent_report_types(): array {
         'direct'    => 'عادی / API',
         'schedule'  => 'زمان‌بندی‌شده',
         'autoreply' => 'منشی پیامک',
-        'onetomany' => 'یک به چند',
+        'onetomany' => 'پیامک انبوه',
         'p2p'       => 'نظیر به نظیر',
         'smart'     => 'پیامک هوشمند',
         'gradual'   => 'ارسال تدریجی',
@@ -282,7 +282,7 @@ function sent_report_filters(array $query, bool $isAdmin, string $today): array 
         'per_page' => in_array($per, SENT_REPORT_PER_PAGE, true) ? $per : SENT_REPORT_DEFAULT_PER_PAGE,
         // «مشتری ویژه» filter (app/VipCustomers.php), admins only.
         'vip' => $isAdmin ? vip_filter_from($query) : '',
-        // One send's recipients («ارسال‌های یک به چند» → a request): see sent_report_parse_group().
+        // One send's recipients («ارسال‌های پیامک انبوه» → a request): see sent_report_parse_group().
         'group' => sent_report_parse_group((string)($query['group'] ?? '')),
         'notice' => $notice,
     ];

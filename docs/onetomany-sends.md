@@ -1,11 +1,11 @@
-# One-to-many sends («یک به چند») and their report
+# One-to-many sends («پیامک انبوه») and their report
 
 ## The two kinds of bulk send
 
 | Kind | Persian name | Meaning | Where it is sent from | Bulk job `type` |
 | --- | --- | --- | --- | --- |
 | **manyToMany** | «نظیر به نظیر» (P2P) | each number gets **its own** text — a file of (number, text) rows | «ارسال پیامک» ← «نظیر به نظیر» (`/p2p-send.php`), the app's `kind: p2p`, `POST /api/v1/bulk-jobs` with `type: p2p`, «ارسال مجدد ناموفق‌ها» of a P2P job, Remote DB sync | `p2p` |
-| **oneToMany** | «یک به چند» | **one** text for many numbers | «ارسال پیامک» (`/new-send.php`) and the app's `kind: simple` | `onetomany` (or `gradual` when paced) |
+| **oneToMany** | «پیامک انبوه» | **one** text for many numbers | «ارسال پیامک» (`/new-send.php`) and the app's `kind: simple` | `onetomany` (or `gradual` when paced) |
 
 Before this change a large «ارسال پیامک» send (more recipients than `import_sync_max_recipients()`,
 which go through the import pipeline) was queued as `p2p`, so it showed up in «ارسال‌های نظیر به
@@ -23,7 +23,7 @@ which go through the import pipeline) was queued as `p2p`, so it showed up in «
   recorded per recipient in `ellsms_message_attempts` under one reference id — they were never P2P.
 - The job page (`/messages/bulk-jobs?id=`) of a `onetomany` / `gradual` job links back to the
   one-to-many report instead of the P2P list.
-- Labels: «یک به چند» in `sent_report_types()`, `SEND_CHANNELS` («عامل ارسال پیام» in the status and
+- Labels: «پیامک انبوه» in `sent_report_types()`, `SEND_CHANNELS` («عامل ارسال پیام» in the status and
   operator reports), the queue monitor, `report_bulk_type_label()` and the app's `type_label`.
 
 ## The report: «لیست پیام‌های ارسالی» and its «نوع درخواست» tabs
@@ -33,8 +33,8 @@ per request type (`?type=`; the filter form keeps the open tab and no longer has
 
 - **«همه پیام‌ها»** (default) lists every message one row per recipient (`app/Reports/SentMessages.php`);
   the recipients of one-to-many sends are in it with everything else (a large «ارسال پیامک» send's rows
-  read «یک به چند» in «نوع درخواست», a small direct send's «عادی / API»).
-- **«یک به چند»** (`/reports.php?type=onetomany`) lists one row per **send** (`app/Reports/SendRequests.php`)
+  read «پیامک انبوه» in «نوع درخواست», a small direct send's «عادی / API»).
+- **«پیامک انبوه»** (`/reports.php?type=onetomany`) lists one row per **send** (`app/Reports/SendRequests.php`)
   — every one-to-many send of the window, whatever its kind (direct / API, large, gradual, scheduled).
   The old link `?view=requests` opens the same tab.
 - «نظیر به نظیر», «عادی / API», «پیامک هوشمند», «ارسال تدریجی», «زمان‌بندی‌شده», «منشی پیامک», «ارسال
@@ -43,7 +43,7 @@ per request type (`?type=`; the filter form keeps the open tab and no longer has
 
 Each row of the per-send view shows: row number, «شناسه ارسال» (`#<job id>` for a bulk job, the
 message id of the first recipient for a direct send), sender line, user (admins / organizations),
-«متن / عنوان» (the job title, if any, above the text), «نوع درخواست» (عادی / API, یک به چند, ارسال
+«متن / عنوان» (the job title, if any, above the text), «نوع درخواست» (عادی / API, پیامک انبوه, ارسال
 تدریجی, زمان‌بندی‌شده), «فرمت» (فارسی / انگلیسی), «پارت», «تاریخ ارسال», «وضعیت» and
 **«توضیحات ارسال»** — chips with the number of recipients, sent, delivered (delivery-billing
 viewers and admins only, like the rest of the report), failed and still queued, plus a coloured bar of

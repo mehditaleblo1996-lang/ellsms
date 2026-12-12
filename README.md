@@ -102,12 +102,12 @@ and a «برو به صفحه» box on long lists. The sent list stays fast at an
 and a jump to a page number reads only row keys, from the nearer end. See
 [`docs/reporting-scalability.md`](docs/reporting-scalability.md).
 
-**«نوع درخواست» tabs and «یک به چند» — one row per send.** Under the summary cards, tabs pick the request
-type: «همه پیام‌ها» holds one-to-many messages with all others; the «یک به چند» tab (`/reports.php?type=onetomany`, `app/Reports/SendRequests.php`) lists one-to-many sends (one text for many numbers — direct sends from
+**«نوع درخواست» tabs and «پیامک انبوه» — one row per send.** Under the summary cards, tabs pick the request
+type: «همه پیام‌ها» holds one-to-many messages with all others; the «پیامک انبوه» tab (`/reports.php?type=onetomany`, `app/Reports/SendRequests.php`) lists one-to-many sends (one text for many numbers — direct sends from
 «ارسال پیامک» and the API, scheduled runs, large «ارسال پیامک» sends and gradual sends) one row per send:
 text, line, type, format, parts, time, status and «توضیحات ارسال» — recipients / sent / delivered / failed /
 queued chips with a bar. A row opens the job page, or the per-recipient list filtered to that send
-(`?group=`). A large «ارسال پیامک» send is its own bulk type `onetomany` («یک به چند») and is **not**
+(`?group=`). A large «ارسال پیامک» send is its own bulk type `onetomany` («پیامک انبوه») and is **not**
 listed under «ارسال‌های نظیر به نظیر» any more — P2P (manyToMany) means a file of (number, text) rows.
 Migration `db/migrations/2026_12_12_onetomany_send_type.sql` (adds the type, moves past composer sends
 out of the P2P list). No new API route. See [`docs/onetomany-sends.md`](docs/onetomany-sends.md).
@@ -523,7 +523,7 @@ PAYMENT_DEFAULT_GATEWAY=sep
 
 A single three-column page (`/new-send.php`) matching a reference design: message composer on the right (character/part counter, emoji insert, a Persian→Latin digit converter to save SMS parts, live preview, quick-send shortcut), recipient building in the middle (manual entry with a live valid/invalid split as you type, file upload, clipboard paste — all three funnel into the same textarea), and send-mode settings on the left. It doesn't duplicate logic — every mode routes to something that already existed:
 
-- **ارسال مستقیم** (direct) → the same `dispatch_message()` call the regular Send page uses. A list longer than `import_sync_max_recipients()` goes through the import pipeline as a bulk job of type `onetomany` («یک به چند»), never `p2p` — see [`docs/onetomany-sends.md`](docs/onetomany-sends.md).
+- **ارسال مستقیم** (direct) → the same `dispatch_message()` call the regular Send page uses. A list longer than `import_sync_max_recipients()` goes through the import pipeline as a bulk job of type `onetomany` («پیامک انبوه»), never `p2p` — see [`docs/onetomany-sends.md`](docs/onetomany-sends.md).
 - **ارسال دوره‌ای** (recurring) → `ellsms_schedule`, same as Schedules.
 - **ارسال تدریجی** (gradual/throttled) → a new pacing mode on the bulk-send engine (`ellsms_bulk_jobs.throttle_count`/`throttle_minutes`): "send N rows every M minutes" instead of the worker's normal as-fast-as-it-can batching. p2p and smart jobs are unaffected — they simply don't set a throttle, so they keep the original behavior.
 

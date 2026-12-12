@@ -188,7 +188,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $title = $notes ?: bulk_default_send_title((int)$me['id'], $mode === 'gradual' ? 'ارسال تدریجی' : 'ارسال دسته‌ای');
             $throttleCount = $mode === 'gradual' ? max(1, (int)($_POST['throttle_count'] ?? 10)) : null;
             $throttleMinutes = $mode === 'gradual' ? max(1, (int)($_POST['throttle_minutes'] ?? 5)) : null;
-            // One text for many numbers: «یک به چند» ('onetomany'), not «نظیر به نظیر» — it is reported
+            // One text for many numbers: «پیامک انبوه» ('onetomany'), not «نظیر به نظیر» — it is reported
             // as one request in «لیست پیام‌های ارسالی» and never listed on the P2P page.
             $created = import_create_job($me, $mode === 'gradual' ? 'gradual' : 'onetomany', $originator, $title, $storageKey, $throttleCount, $throttleMinutes);
             if ($created['ok']) {
