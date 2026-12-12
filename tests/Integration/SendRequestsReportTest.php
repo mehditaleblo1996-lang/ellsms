@@ -43,17 +43,16 @@ final class SendRequestsReportTest extends IntegrationTestCase
 
         $f = $this->filters([]);
         $rows = send_requests_page($f, [$this->owner], true, 0, 100);
-        self::assertSame(['bulk', 'attempt', 'attempt'], array_column($rows, 'source'), 'newest first; the P2P job and the other account are not here');
-        self::assertSame(3, send_requests_count($f, [$this->owner], true));
+        self::assertSame(['bulk', 'attempt'], array_column($rows, 'source'), 'newest first; the P2P job, the single-number send and the other account are not here');
+        self::assertSame(2, send_requests_count($f, [$this->owner], true));
 
-        [$job, $single, $three] = $rows;
+        [$job, $three] = $rows;
         self::assertSame('onetomany', $job['type_key']);
         self::assertSame('سلام همه', $job['content']);
         self::assertSame('فارسی', $job['format_label']);
         self::assertSame([3, 1, 1, 1, 1], [$job['total'], $job['ok_count'], $job['delivered_count'], $job['failed_count'], $job['queued_count']]);
         self::assertSame('B' . $oneToMany, $job['group']);
 
-        self::assertSame(1, $single['total']);
         self::assertSame([3, 2, 1, 1], [$three['total'], $three['ok_count'], $three['delivered_count'], $three['failed_count']]);
         self::assertSame('direct', $three['type_key']);
         self::assertSame('D:refA', $three['group']);
@@ -75,10 +74,10 @@ final class SendRequestsReportTest extends IntegrationTestCase
 
         // Filters: type and text.
         $sum = send_requests_summary($f, [$this->owner], true);
-        self::assertSame(4, $sum['requests']);
-        self::assertSame(3 + 1 + 3 + 3, $sum['total']);
+        self::assertSame(3, $sum['requests']);
+        self::assertSame(3 + 3 + 3, $sum['total']);
         self::assertCount(2, send_requests_page($this->filters(['type' => 'onetomany']), [$this->owner], true, 0, 100));
-        self::assertCount(2, send_requests_page($this->filters(['type' => 'direct']), [$this->owner], true, 0, 100));
+        self::assertCount(1, send_requests_page($this->filters(['type' => 'direct']), [$this->owner], true, 0, 100));
         self::assertSame([$oneToMany], array_column(send_requests_page($this->filters(['q' => 'سلام']), [$this->owner], true, 0, 100), 'id'));
     }
 

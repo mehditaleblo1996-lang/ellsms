@@ -7,6 +7,9 @@
  * text, line, type, format, parts, time and «توضیحات ارسال» — how many numbers it had and how many of
  * them were sent, delivered, failed or are still queued. Two sources, nothing copied:
  *
+ * Only sends to MORE THAN ONE number are listed: a send to a single number (an API verification code,
+ * a one-off panel message) is not one-to-many and stays in the per-recipient list only.
+ *
  *   attempt  ellsms_message_attempts grouped by (user, reference_type, reference_id, day): a direct
  *            send («ارسال پیامک», API) records every recipient under one reference id, a schedule
  *            under its schedule id (so each run day is its own request)
@@ -100,14 +103,15 @@ function send_requests_sources(array $f, ?array $scope, bool $hide): array {
                              SUM({$parts}) AS total_parts
                       FROM ellsms_message_attempts a
                       WHERE " . implode(' AND ', $where) . hidden_messages_exclude_sql('attempt', 'a.id', $hide) . "
-                      GROUP BY a.user_id, a.reference_type, a.reference_id, DATE(a.attempted_at)",
+                      GROUP BY a.user_id, a.reference_type, a.reference_id, DATE(a.attempted_at)
+                      HAVING COUNT(*) > 1",
             'params' => $params,
         ];
     }
 
     // ---- one-to-many and gradual bulk jobs
     if (in_array($type, ['', 'onetomany', 'gradual'], true) && ($f['ref'] === '' || $refJob > 0 || ($ref !== null && $ref[0] === 'bulk'))) {
-        $where = ['j.created_at >= ?', 'j.created_at < ?', "j.type IN ('onetomany','gradual')"];
+        $where = ['j.created_at >= ?', 'j.created_at < ?', "j.type IN ('onetomany','gradual')", 'j.total_rows > 1'];
         $params = [$f['from_utc'], $f['to_utc']];
         [$uw, $up] = $userFilter('j.user_id');
         array_push($where, ...$uw);

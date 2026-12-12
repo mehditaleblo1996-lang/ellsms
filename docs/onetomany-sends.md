@@ -37,6 +37,8 @@ per request type (`?type=`; the filter form keeps the open tab and no longer has
 - **«پیامک انبوه»** (`/reports.php?type=onetomany`) lists one row per **send** (`app/Reports/SendRequests.php`)
   — every one-to-many send of the window, whatever its kind (direct / API, large, gradual, scheduled).
   The old link `?view=requests` opens the same tab.
+  Only sends to **more than one number** are listed: a single-number send (an API verification code,
+  a one-off message) is not one-to-many and stays in «همه پیام‌ها» / «عادی / API» only.
 - «نظیر به نظیر», «عادی / API», «پیامک هوشمند», «ارسال تدریجی», «زمان‌بندی‌شده», «منشی پیامک», «ارسال
   حجیم»: that type's messages, one row per recipient. A tab keeps the other filters (dates, sender, …)
   and drops the status card filter.
