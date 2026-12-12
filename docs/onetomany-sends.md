@@ -26,15 +26,19 @@ which go through the import pipeline) was queued as `p2p`, so it showed up in «
 - Labels: «یک به چند» in `sent_report_types()`, `SEND_CHANNELS` («عامل ارسال پیام» in the status and
   operator reports), the queue monitor, `report_bulk_type_label()` and the app's `type_label`.
 
-## The report: «لیست پیام‌های ارسالی» → «ارسال‌های یک به چند»
+## The report: «لیست پیام‌های ارسالی», «نوع درخواست» = «یک به چند»
 
-`/reports.php` (menu «گزارش و دریافت» ← «گزارش ارسال») has two tabs at the top:
+`/reports.php` (menu «گزارش و دریافت» ← «گزارش ارسال») is one list, with no tabs:
 
-- **«پیام‌ها»** — the existing list, one row per recipient (`app/Reports/SentMessages.php`).
-- **«ارسال‌های یک به چند»** — `/reports.php?view=requests`, one row per **send**
-  (`app/Reports/SendRequests.php`).
+- By default it lists every message one row per recipient (`app/Reports/SentMessages.php`); the
+  recipients of one-to-many sends are in it with everything else (a large «ارسال پیامک» send's rows
+  read «یک به چند» in «نوع درخواست», a small direct send's «عادی / API»).
+- Choosing **«یک به چند»** in the «نوع درخواست» filter (`/reports.php?type=onetomany`) switches the list
+  to one row per **send** (`app/Reports/SendRequests.php`) — every one-to-many send of the window,
+  whatever its kind (direct / API, large, gradual, scheduled). Any other type goes back to one row per
+  recipient. The old link `?view=requests` opens the same view.
 
-Each row of «ارسال‌های یک به چند» shows: row number, «شناسه ارسال» (`#<job id>` for a bulk job, the
+Each row of the per-send view shows: row number, «شناسه ارسال» (`#<job id>` for a bulk job, the
 message id of the first recipient for a direct send), sender line, user (admins / organizations),
 «متن / عنوان» (the job title, if any, above the text), «نوع درخواست» (عادی / API, یک به چند, ارسال
 تدریجی, زمان‌بندی‌شده), «فرمت» (فارسی / انگلیسی), «پارت», «تاریخ ارسال», «وضعیت» and
@@ -60,7 +64,8 @@ P2P, smart, aimed and regional sends are not one-to-many and are not in this vie
 and «گزارش ارسال حجیم» cover them). Filters: user (admins), «مشتری ویژه», message / job id, sender,
 text (bounded to `SENT_REPORT_TEXT_SEARCH_MAX_DAYS`), request type, date and time window, rows per
 page. Tenant scope, hidden messages (`app/HiddenMessages.php`) and line masking work as in the
-per-recipient list. There is no CSV export for this view; the «پیام‌ها» tab keeps «دانلود».
+per-recipient list. The «گیرنده» and «وضعیت» filters and «دانلود» (CSV export) are hidden in this view; they work in the
+per-recipient list.
 
 ## Migration
 

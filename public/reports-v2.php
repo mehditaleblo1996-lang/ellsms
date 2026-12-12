@@ -43,24 +43,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['do'] ?? '') === 'e
 }
 
 $isAdmin = is_admin();
-// Two views of the same messages: one row per recipient («پیام‌ها»), or one row per send
-// («ارسال‌های یک به چند», app/Reports/SendRequests.php — one text sent to many numbers).
-$view = ($_GET['view'] ?? '') === 'requests' ? 'requests' : 'messages';
+// One list. One-to-many messages are in it with every other message, one row per recipient; choosing
+// «یک به چند» as «نوع درخواست» shows those sends one row per SEND instead (app/Reports/SendRequests.php).
+// ?view=requests (an earlier link) means the same.
+if (($_GET['view'] ?? '') === 'requests' && ($_GET['type'] ?? '') === '') $_GET['type'] = 'onetomany';
+unset($_GET['view']);
 // Delivery states only for admins and customers on delivery-based billing (delivery_status_visible()).
 $showDelivery = sent_report_show_delivery(delivery_status_visible($me));
 $today = (new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran')))->format('Y-m-d');
 $f = sent_report_filters($_GET, $isAdmin, $today);
+$view = $f['type'] === 'onetomany' && $f['group'] === null ? 'requests' : 'messages';
+// The per-send view lists every one-to-many kind (composer / API, large, gradual, scheduled).
+$fReq = ['type' => ''] + $f;
 $scope = dashboard_scope_user_ids($me);
 $showUser = $isAdmin || ($scope !== null && count($scope) > 1);
 $statuses = sent_report_statuses();
 $canHide = $isAdmin && hidden_messages_available();
 // The filters every link keeps — only these, so paging parameters (this page's cursor, or an old
 // bookmark's before_id / gw_page) never ride along into a filter link or the export.
-$filterKeys = ['view', 'group', 'user_id', 'vip', 'ref', 'sender', 'dest', 'q', 'type', 'status', 'from_y', 'from_m', 'from_d', 'to_y', 'to_m', 'to_d', 'from_time', 'to_time', 'per_page'];
+$filterKeys = ['group', 'user_id', 'vip', 'ref', 'sender', 'dest', 'q', 'type', 'status', 'from_y', 'from_m', 'from_d', 'to_y', 'to_m', 'to_d', 'from_time', 'to_time', 'per_page'];
 $filterQuery = array_filter(array_intersect_key($_GET, array_flip($filterKeys)), static fn($v) => is_scalar($v) && $v !== '');
 
 if ($view === 'requests' && lazy_part_begin('summary')) {
-    $s = send_requests_summary($f, $scope, $hideRemoved);
+    $s = send_requests_summary($fReq, $scope, $hideRemoved);
     $pct = static fn(int $v): string => $s['total'] > 0 ? ' · ' . to_persian_digits((string)round($v / $s['total'] * 100)) . '٪' : '';
     ?>
 <div class="report-stats">
@@ -75,9 +80,9 @@ if ($view === 'requests' && lazy_part_begin('summary')) {
 }
 
 if ($view === 'requests' && lazy_part_begin('list')) {
-    $total = send_requests_count($f, $scope, $hideRemoved);
+    $total = send_requests_count($fReq, $scope, $hideRemoved);
     [$page, $offset] = pager_offset($total, $f['per_page']);
-    $rows = send_requests_page($f, $scope, $hideRemoved, $offset, $f['per_page']);
+    $rows = send_requests_page($fReq, $scope, $hideRemoved, $offset, $f['per_page']);
     $num = static fn(int $v): string => to_persian_digits(number_format($v));
     ?>
 <div class="card report-list req-list">
@@ -238,15 +243,11 @@ foreach (['from' => $f['from'], 'to' => $f['to']] as $name => $ymd) {
 $extraStyles = ['/assets/css/reports.css'];
 require __DIR__ . '/../app/views/header.php';
 ?>
-<nav class="req-tabs" aria-label="نمایش گزارش">
-  <a class="req-tab<?= $view === 'messages' ? ' is-on' : '' ?>" href="/reports.php"<?= $view === 'messages' ? ' aria-current="page"' : '' ?>><?= panel_icon('message') ?> پیام‌ها <span class="req-tab-hint">هر گیرنده یک ردیف</span></a>
-  <a class="req-tab<?= $view === 'requests' ? ' is-on' : '' ?>" href="/reports.php?view=requests"<?= $view === 'requests' ? ' aria-current="page"' : '' ?>><?= panel_icon('megaphone') ?> ارسال‌های یک به چند <span class="req-tab-hint">هر ارسال یک ردیف</span></a>
-</nav>
 <div class="report-head">
   <?php if ($view === 'requests'): ?>
-  <p class="hint">هر ارسالِ یک متن به چند شماره — از «ارسال پیامک»، وب‌سرویس، زمان‌بندی یا ارسال تدریجی — یک ردیف است؛ در «توضیحات ارسال» تعداد شماره‌ها، ارسال‌شده‌ها و ناموفق‌ها را می‌بینید. برای دیدن تک‌تک شماره‌ها روی ردیف بزنید.</p>
+  <p class="hint">ارسال‌های یک به چند (یک متن به چند شماره — از «ارسال پیامک»، وب‌سرویس، زمان‌بندی یا ارسال تدریجی)، هر ارسال در یک ردیف؛ در «توضیحات ارسال» تعداد شماره‌ها، ارسال‌شده‌ها و ناموفق‌ها را می‌بینید. برای دیدن تک‌تک شماره‌ها روی ردیف بزنید. برای دیدن همه‌ی پیام‌ها «نوع درخواست» را «همه» کنید.</p>
   <?php else: ?>
-  <p class="hint">همه‌ی پیام‌های ارسالی — عادی، API، زمان‌بندی‌شده، منشی و ارسال‌های حجیم — در یک فهرست؛ برای دیدن گزارش کامل هر پیام روی ردیف آن بزنید.</p>
+  <p class="hint">همه‌ی پیام‌های ارسالی — عادی، API، یک به چند، زمان‌بندی‌شده، منشی و ارسال‌های حجیم — در یک فهرست؛ برای دیدن گزارش کامل هر پیام روی ردیف آن بزنید. با انتخاب «یک به چند» در «نوع درخواست»، هر ارسالِ یک متن به چند شماره در یک ردیف نمایش داده می‌شود.</p>
   <?php endif; ?>
   <div class="report-head-links">
     <a class="btn btn-sm btn-ghost" href="/reports-bulk.php">خلاصه‌ی ارسال‌های حجیم</a>
@@ -256,10 +257,9 @@ require __DIR__ . '/../app/views/header.php';
 </div>
 
 <?php if ($view === 'messages' && $f['group'] !== null): ?>
-<p class="flash flash-info report-notice">فقط گیرندگانِ یک ارسال نمایش داده می‌شوند. <a href="/reports.php?view=requests">بازگشت به ارسال‌های یک به چند</a> · <a href="/reports.php">همه‌ی پیام‌ها</a></p>
+<p class="flash flash-info report-notice">فقط گیرندگانِ یک ارسال نمایش داده می‌شوند. <a href="/reports.php?type=onetomany">بازگشت به ارسال‌های یک به چند</a> · <a href="/reports.php">همه‌ی پیام‌ها</a></p>
 <?php endif; ?>
 <form method="get" class="card report-filters" aria-label="فیلتر پیام‌ها">
-  <?php if ($view === 'requests'): ?><input type="hidden" name="view" value="requests"><?php endif; ?>
   <?php if ($view === 'messages' && $f['group'] !== null): ?><input type="hidden" name="group" value="<?= e((string)($_GET['group'] ?? '')) ?>"><?php endif; ?>
   <div class="report-filter-grid">
     <?php if ($isAdmin): ?>
@@ -289,7 +289,7 @@ require __DIR__ . '/../app/views/header.php';
     <label>نوع درخواست
       <select name="type">
         <option value="">همه</option>
-        <?php foreach ($view === 'requests' ? send_requests_types() : sent_report_types() as $key => $label): ?><option value="<?= e($key) ?>"<?= $f['type'] === $key ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?>
+        <?php foreach (sent_report_types() as $key => $label): ?><option value="<?= e($key) ?>"<?= $f['type'] === $key ? ' selected' : '' ?>><?= e($label . ($key === 'onetomany' ? ' — هر ارسال یک ردیف' : '')) ?></option><?php endforeach; ?>
       </select>
     </label>
     <?php if ($view === 'messages'): ?>
@@ -311,7 +311,7 @@ require __DIR__ . '/../app/views/header.php';
   <?php if ($f['notice'] !== ''): ?><p class="flash flash-info report-notice"><?= e($f['notice']) ?></p><?php endif; ?>
   <div class="report-actions">
     <button class="btn btn-primary"><?= panel_icon('search') ?> جستجو</button>
-    <a class="btn btn-ghost" href="/reports.php<?= $view === 'requests' ? '?view=requests' : '' ?>">پاک کردن فیلترها</a>
+    <a class="btn btn-ghost" href="/reports.php">پاک کردن فیلترها</a>
     <?php if ($view === 'messages'): ?><button class="btn" form="reportExportForm"><?= panel_icon('download') ?> دانلود</button><?php endif; ?>
   </div>
 </form>

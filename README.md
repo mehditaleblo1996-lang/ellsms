@@ -102,8 +102,8 @@ and a «برو به صفحه» box on long lists. The sent list stays fast at an
 and a jump to a page number reads only row keys, from the nearer end. See
 [`docs/reporting-scalability.md`](docs/reporting-scalability.md).
 
-**«ارسال‌های یک به چند» — one row per send.** A second tab on the same page (`/reports.php?view=requests`,
-`app/Reports/SendRequests.php`) lists one-to-many sends (one text for many numbers — direct sends from
+**«یک به چند» — one row per send.** The list holds one-to-many messages with all others; choosing
+«یک به چند» as «نوع درخواست» (`/reports.php?type=onetomany`, `app/Reports/SendRequests.php`) lists one-to-many sends (one text for many numbers — direct sends from
 «ارسال پیامک» and the API, scheduled runs, large «ارسال پیامک» sends and gradual sends) one row per send:
 text, line, type, format, parts, time, status and «توضیحات ارسال» — recipients / sent / delivered / failed /
 queued chips with a bar. A row opens the job page, or the per-recipient list filtered to that send

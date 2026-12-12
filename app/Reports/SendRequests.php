@@ -1,7 +1,7 @@
 <?php
 /**
  * ELLSMS — «ارسال‌های یک به چند»: the sent-messages report with one row per SEND instead of one row
- * per recipient (public/reports-v2.php ?view=requests, docs/onetomany-sends.md).
+ * per recipient (public/reports-v2.php ?type=onetomany, docs/onetomany-sends.md).
  *
  * A one-to-many send (oneToMany: one text for many numbers) is shown as a single request with its
  * text, line, type, format, parts, time and «توضیحات ارسال» — how many numbers it had and how many of

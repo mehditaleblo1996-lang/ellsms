@@ -109,13 +109,7 @@
   .panel .report-stats .stat, .report-table tbody tr.is-clickable { transition: none; }
 }
 
-/* «ارسال‌های یک به چند» — one row per send (public/reports-v2.php ?view=requests) */
-.req-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; padding: 6px; border-radius: 16px; background: var(--card, #fff); border: 1px solid var(--line); inline-size: fit-content; max-inline-size: 100%; }
-.panel .req-tab { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 12px; color: var(--muted); font-weight: 600; text-decoration: none; transition: background-color 160ms, color 160ms; }
-.req-tab .ui-icon { inline-size: 18px; block-size: 18px; }
-.panel .req-tab:hover { background: var(--tint); color: var(--ink); }
-.panel .req-tab.is-on { background: var(--indigo); color: #fff; box-shadow: 0 4px 14px rgb(7 111 122 / 25%); }
-.req-tab-hint { font-size: 11px; font-weight: 500; opacity: .75; }
+/* «ارسال‌های یک به چند» — one row per send (public/reports-v2.php ?type=onetomany) */
 .req-ok-text { color: var(--ok); }
 .req-fail-text { color: var(--err); }
 .req-table td.req-text { white-space: normal; }
