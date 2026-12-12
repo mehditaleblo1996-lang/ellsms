@@ -26,17 +26,20 @@ which go through the import pipeline) was queued as `p2p`, so it showed up in «
 - Labels: «یک به چند» in `sent_report_types()`, `SEND_CHANNELS` («عامل ارسال پیام» in the status and
   operator reports), the queue monitor, `report_bulk_type_label()` and the app's `type_label`.
 
-## The report: «لیست پیام‌های ارسالی», «نوع درخواست» = «یک به چند»
+## The report: «لیست پیام‌های ارسالی» and its «نوع درخواست» tabs
 
-`/reports.php` (menu «گزارش و دریافت» ← «گزارش ارسال») is one list, with no tabs:
+`/reports.php` (menu «گزارش و دریافت» ← «گزارش ارسال») has a row of tabs under the summary cards, one
+per request type (`?type=`; the filter form keeps the open tab and no longer has a «نوع درخواست» select):
 
-- By default it lists every message one row per recipient (`app/Reports/SentMessages.php`); the
-  recipients of one-to-many sends are in it with everything else (a large «ارسال پیامک» send's rows
+- **«همه پیام‌ها»** (default) lists every message one row per recipient (`app/Reports/SentMessages.php`);
+  the recipients of one-to-many sends are in it with everything else (a large «ارسال پیامک» send's rows
   read «یک به چند» in «نوع درخواست», a small direct send's «عادی / API»).
-- Choosing **«یک به چند»** in the «نوع درخواست» filter (`/reports.php?type=onetomany`) switches the list
-  to one row per **send** (`app/Reports/SendRequests.php`) — every one-to-many send of the window,
-  whatever its kind (direct / API, large, gradual, scheduled). Any other type goes back to one row per
-  recipient. The old link `?view=requests` opens the same view.
+- **«یک به چند»** (`/reports.php?type=onetomany`) lists one row per **send** (`app/Reports/SendRequests.php`)
+  — every one-to-many send of the window, whatever its kind (direct / API, large, gradual, scheduled).
+  The old link `?view=requests` opens the same tab.
+- «نظیر به نظیر», «عادی / API», «پیامک هوشمند», «ارسال تدریجی», «زمان‌بندی‌شده», «منشی پیامک», «ارسال
+  حجیم»: that type's messages, one row per recipient. A tab keeps the other filters (dates, sender, …)
+  and drops the status card filter.
 
 Each row of the per-send view shows: row number, «شناسه ارسال» (`#<job id>` for a bulk job, the
 message id of the first recipient for a direct send), sender line, user (admins / organizations),
