@@ -222,6 +222,14 @@ slide; a horizontal swipe steps (right = next, RTL). Accessibility: `role="group
 autoplay), each slide shows its finished state, dots still switch slides. No new table, setting or
 migration.
 
+### Office phone and address
+
+The phone and address on «تماس با ما», in the public footer and in the provider block of the legal pages
+come from the settings `contact_phone` / `contact_address` («تنظیمات ← تماس با ما»). They were filled in
+by `db/migrations/2026_10_27_contact_office_details.sql` and set to the current values (phone
+۰۲۱-۶۶۹۵۰۵۹۱; address «تهران، خیابان جمهوری، برج آهنگ», without plak and unit) by
+`db/migrations/2026_12_14_contact_office_update.sql`, which overwrites what is stored.
+
 ### Animated background
 
 Every public page (home, «درباره ما», «تماس با ما», «راهنما», the legal pages: all that use
