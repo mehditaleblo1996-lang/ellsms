@@ -71,6 +71,10 @@ function scheduler_jobs(): array {
         // at the next run.
         'daily-report' => ['title' => 'گزارش روزانه‌ی تلگرام مدیر', 'every' => 600,
             'steps' => [['daily-report.php']], 'timeout' => 600],
+        // The infrastructure watchdog (docs/health-watchdog.md) alerts on its own; this job is the
+        // other half: it fails (and so raises an alert) when the watchdog stopped writing its heartbeat.
+        'health-watchdog-heartbeat' => ['title' => 'زنده بودن پایش زیرساخت (health-watchdog)', 'every' => 300,
+            'steps' => [['health-watchdog.php', '--check-heartbeat']], 'timeout' => 120],
         'gateway-delivery-monitor' => ['title' => 'پایش نرخ دلیوری درگاه‌ها', 'every' => 4 * 3600,
             'steps' => [['gateway-delivery-monitor.php']], 'timeout' => 600],
         // Scheduled price changes (app/PriceChanges.php): applies every change whose time has come.

@@ -382,7 +382,7 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 
 | Where | What |
 |---|---|
-| `.env` | `APP_ENV` (production forcibly disables debug output regardless of `APP_DEBUG`), `APP_DEBUG`, `APP_URL` (canonical base URL, used as a safer fallback than the request's Host header for deriving callback URLs), `APP_VERSION` (build identifier shown in logs, `/health`, and the panel footer — falls back to the baked-in `ELLSMS_VERSION` constant), `WORKER_POLL_INTERVAL_SECONDS` (worker container tick rate, default 8), `WORKER_JOB_LEASE_SECONDS`/`JOB_MAX_ATTEMPTS`/`JOB_RETRY_BASE_SECONDS`/`JOB_RETRY_MAX_SECONDS` (Phase 4 job-queue claim lease and retry policy — see `docs/job-queue-architecture.md`), `BACKEND_NETWORK`, `BACKEND_DB_*` (must match the backend's own DB config), `API_BASE_URL` default (legacy transport), `SMS_GATEWAY_TRANSPORT` / `SMS_LEGACY_BACKEND_ENABLED` / `SMS_GATEWAY_MASTER_KEY` / `BULK_WORKER_REPLICAS` (see [Sending transports](#sending-transports-gateway-vs-legacy-backend-api)), `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_PROXY` / `TELEGRAM_SESSION_KEY` (Telegram user-account service, see [`docs/telegram-user-service.md`](docs/telegram-user-service.md)), `AI_MASTER_KEY` (vault of AI provider API keys; empty = derived from `SMS_GATEWAY_MASTER_KEY`, see [`docs/ai-engines.md`](docs/ai-engines.md)), `AI_WORKER_PROCESSES` (parallel answerers in the `ai-worker` container, default 2, see [`docs/ai-secretary.md`](docs/ai-secretary.md)), `PASSWORD_HASH_MODE` (`legacy` = the backend's SHA-256 in `user_.password`, the default; `argon2id` = Argon2id verifiers, one way) and `RATE_LIMIT_PASSWORD_CHECK_MAX` / `RATE_LIMIT_PASSWORD_CHECK_WINDOW_SECONDS` (attempts at the current password; see [`docs/password-security.md`](docs/password-security.md)), `FAILED_RESEND_MAX_ITEMS` (most failed rows one «ارسال مجدد ناموفق‌ها» click may queue, default 10000, see [`docs/failed-resend.md`](docs/failed-resend.md)), `DAILY_REPORT_AT` / `DAILY_REPORT_ENABLED` (time of the admin's daily Telegram report, HH:MM Tehran, default 08:00, and its default on/off, see [`docs/daily-report.md`](docs/daily-report.md)), `GATEWAY_REJECTION_ALERTS` (Telegram alert when a gateway rejects even one message, default `1`, see [`docs/gateway-rejection-alerts.md`](docs/gateway-rejection-alerts.md)), `MOBILE_API_ENABLED` / `MOBILE_TOKEN_TTL_DAYS` / `MOBILE_API_RATE_LIMIT_PER_MINUTE` (the Android app's API: on/off, days a device stays signed in after its last use, requests per minute per IP — see [`docs/mobile-app.md`](docs/mobile-app.md)) |
+| `.env` | `APP_ENV` (production forcibly disables debug output regardless of `APP_DEBUG`), `APP_DEBUG`, `APP_URL` (canonical base URL, used as a safer fallback than the request's Host header for deriving callback URLs), `APP_VERSION` (build identifier shown in logs, `/health`, and the panel footer — falls back to the baked-in `ELLSMS_VERSION` constant), `WORKER_POLL_INTERVAL_SECONDS` (worker container tick rate, default 8), `WORKER_JOB_LEASE_SECONDS`/`JOB_MAX_ATTEMPTS`/`JOB_RETRY_BASE_SECONDS`/`JOB_RETRY_MAX_SECONDS` (Phase 4 job-queue claim lease and retry policy — see `docs/job-queue-architecture.md`), `BACKEND_NETWORK`, `BACKEND_DB_*` (must match the backend's own DB config), `API_BASE_URL` default (legacy transport), `SMS_GATEWAY_TRANSPORT` / `SMS_LEGACY_BACKEND_ENABLED` / `SMS_GATEWAY_MASTER_KEY` / `BULK_WORKER_REPLICAS` (see [Sending transports](#sending-transports-gateway-vs-legacy-backend-api)), `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_PROXY` / `TELEGRAM_SESSION_KEY` (Telegram user-account service, see [`docs/telegram-user-service.md`](docs/telegram-user-service.md)), `AI_MASTER_KEY` (vault of AI provider API keys; empty = derived from `SMS_GATEWAY_MASTER_KEY`, see [`docs/ai-engines.md`](docs/ai-engines.md)), `AI_WORKER_PROCESSES` (parallel answerers in the `ai-worker` container, default 2, see [`docs/ai-secretary.md`](docs/ai-secretary.md)), `PASSWORD_HASH_MODE` (`legacy` = the backend's SHA-256 in `user_.password`, the default; `argon2id` = Argon2id verifiers, one way) and `RATE_LIMIT_PASSWORD_CHECK_MAX` / `RATE_LIMIT_PASSWORD_CHECK_WINDOW_SECONDS` (attempts at the current password; see [`docs/password-security.md`](docs/password-security.md)), `FAILED_RESEND_MAX_ITEMS` (most failed rows one «ارسال مجدد ناموفق‌ها» click may queue, default 10000, see [`docs/failed-resend.md`](docs/failed-resend.md)), `DAILY_REPORT_AT` / `DAILY_REPORT_ENABLED` (time of the admin's daily Telegram report, HH:MM Tehran, default 08:00, and its default on/off, see [`docs/daily-report.md`](docs/daily-report.md)), `GATEWAY_REJECTION_ALERTS` (Telegram alert when a gateway rejects even one message, default `1`, see [`docs/gateway-rejection-alerts.md`](docs/gateway-rejection-alerts.md)), `HEALTH_WATCHDOG_*` (the infrastructure watchdog: interval, disk / connection thresholds, the database server's node-exporter, extra TCP/HTTP targets, alert chat — see [`docs/health-watchdog.md`](docs/health-watchdog.md)), `MOBILE_API_ENABLED` / `MOBILE_TOKEN_TTL_DAYS` / `MOBILE_API_RATE_LIMIT_PER_MINUTE` (the Android app's API: on/off, days a device stays signed in after its last use, requests per minute per IP — see [`docs/mobile-app.md`](docs/mobile-app.md)) |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
 | Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`) |
 | Panel → Users | Grant/revoke panel access, admin flag, per-user sender line, credit (writes to the shared `user_.currentcredit`) |
@@ -484,6 +484,22 @@ scheduler jobs, new customers, and every open alert. Switch it off, pick its cha
 با ما» chat), preview it or send it now on **هشدارها** (`/admin/alerts`). A failed send is retried at
 the next run; each day is sent once. No migration, no API route. See
 [`docs/daily-report.md`](docs/daily-report.md).
+
+## Infrastructure watchdog (پایش زیرساخت)
+
+The `health-watchdog` container (`cron/health-watchdog.php --loop`, `app/HealthWatchdog.php`) checks
+every minute that the database answers, is fast, can still **write** (a full disk on the separate
+database server shows up as MySQL «table is full» / «No space left» on its write probe), has free
+connections and has not logged «disk full»; that this server's disks (and the database server's,
+through its node-exporter: `HEALTH_WATCHDOG_NODE_EXPORTERS`) are below 80% / 90%; that Telegram, the
+app, smpp-bridge and any extra host:port answer; and that the scheduler and the send queues are
+moving. A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
+other alert**, repeats at the alert repeat interval while it lasts, and a ✅ message follows when it
+is fixed. It is independent of `AlertManager` and keeps alerting while the database is down; messages
+Telegram did not take are retried. The scheduler job `health-watchdog-heartbeat` alerts if the
+watchdog itself stops. Migration `db/migrations/2026_12_19_health_watchdog.sql`; `make
+health-watchdog-test-alert`, `make health-watchdog-check`; settings `HEALTH_WATCHDOG_*`. No API
+route. See [`docs/health-watchdog.md`](docs/health-watchdog.md).
 
 ## Buying credit — ZarinPal
 
@@ -882,6 +898,7 @@ updated in the same change** — see `CLAUDE.md`.
 [staging](docs/staging.md) ·
 [backup-and-disaster-recovery](docs/backup-and-disaster-recovery.md) ·
 [alerting](docs/alerting.md) ·
+[health-watchdog](docs/health-watchdog.md) ·
 [gateway-rejection-alerts](docs/gateway-rejection-alerts.md) ·
 [daily-report](docs/daily-report.md) ·
 [observability-and-performance](docs/observability-and-performance.md) ·

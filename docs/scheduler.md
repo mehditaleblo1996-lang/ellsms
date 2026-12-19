@@ -19,6 +19,7 @@ before.
 | `shared-service` | every minute | sends approved and promotional-window messages of the shared sending service and expires held messages nobody reviewed (`docs/shared-service.md`) |
 | `daily-report` | every 10 min | sends yesterday's admin report to Telegram once `DAILY_REPORT_AT` (08:00 Tehran) has passed — a 🟢/🟡/🔴 headline, sends and parts with ▲▼ against the day before, the worst gateway's delivery rate, messages still queued, money charged and refunded, errors, new customers, open alerts; a failed send is retried at the next run (`docs/daily-report.md`) |
 | `gateway-delivery-monitor` | every 4 hours | sends a Telegram alert to the admin report chat for each gateway below 60% delivered among final delivery reports recorded in the previous four hours. Pending messages and gateways with zero final reports are excluded. Collection starts after the migration. Run `php cron/gateway-delivery-monitor.php --dry-run` to see alerts without sending. |
+| `health-watchdog-heartbeat` | every 5 min | fails (and so raises the usual job-failed alert) when the infrastructure watchdog has not written its heartbeat for `HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES` (10) — the `health-watchdog` container is stopped or stuck (`docs/health-watchdog.md`); passes while `2026_12_19_health_watchdog.sql` is not applied |
 | `price-changes` | every minute | applies scheduled price-matrix changes whose time has come, each exactly once; one that no longer validates is marked failed (`docs/price-changes.md`); a no-op until `2026_11_20_price_changes.sql` is applied |
 | `ai-balance` | every 15 min | reads each AI provider's credit (OpenRouter's API, or the estimate from recorded top-ups minus spend), the days it lasts at the last 7 days' spend, and raises / resolves the `ai_balance:<code>` alert (`docs/ai-engines.md` §Provider balance and alerts); a no-op until `2026_11_09_ai_provider_balance.sql` is applied |
 | `backup` | daily `BACKUP_DAILY_AT` (03:30) | backup without message rows → retention prune → off-server copy (`docs/backup-and-disaster-recovery.md` §1, §17) |
@@ -48,6 +49,8 @@ second (`docs/telegram-user-service.md`). The `ai-worker` container answers AI s
 an hour (`docs/ai-secretary.md`); the `worker` container's auto-reply pass enqueues the SMS jobs. Each
 `ai-worker` pass also turns Telegram messages the `tg-worker` stored into jobs, sends «پیام اول»
 campaigns (`docs/ai-outreach.md`) and marks finished campaigns done.
+
+The `health-watchdog` container (`cron/health-watchdog.php --loop`) checks the database, disks, network, the scheduler itself and the send queues every `HEALTH_WATCHDOG_INTERVAL_SECONDS` (60) and alerts Telegram directly, also while the database is down (`docs/health-watchdog.md`).
 
 The `worker` container also runs the aimed-bulk passes on every loop (`docs/aimed-bulk.md`):
 `aimed_bulk_count_pass()` counts the «شمارش شماره‌ها» requests the `/messages/aimed` page queued (up

@@ -679,6 +679,70 @@ services:
     # A job in progress (a backup) is stopped with it; the next start re-runs whatever is due.
     stop_grace_period: 30s
 
+  # Infrastructure watchdog (cron/health-watchdog.php, docs/health-watchdog.md): the database
+  # (reachable, fast, still writable — a full disk on the DB server shows up here —, connections,
+  # MySQL's own «disk full» log), disks (this server's through /hostfs, the DB server's through its
+  # node-exporter: HEALTH_WATCHDOG_NODE_EXPORTERS), the network (Telegram, app, smpp-bridge, extra
+  # targets) and whether the scheduler and send queues move. Alerts the admin Telegram chat when one
+  # breaks and when it recovers. Its OWN container, deliberately independent of everything it checks:
+  # it does not use AlertManager (which lives in the database) and keeps working, and alerting,
+  # while the database is down. Never scaled.
+  health-watchdog:
+    logging: *default-logging
+    image: ${ELLSMS_APP_IMAGE:-ellsms-app:latest}
+    pull_policy: never
+    container_name: ${ELLSMS_CONTAINER_PREFIX:-ellsms}-health-watchdog
+    restart: unless-stopped
+    command: php /var/www/html/cron/health-watchdog.php --loop
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: ${APP_DEBUG:-0}
+      APP_VERSION: ${APP_VERSION:-}
+      BACKEND_DB_HOST: ${BACKEND_DB_HOST:?set BACKEND_DB_HOST in .env}
+      BACKEND_DB_PORT: ${BACKEND_DB_PORT:-3306}
+      BACKEND_DB_NAME: ${BACKEND_DB_NAME:?set BACKEND_DB_NAME in .env}
+      BACKEND_DB_USER: ${BACKEND_DB_USER:?set BACKEND_DB_USER in .env}
+      BACKEND_DB_PASS: ${BACKEND_DB_PASS:?set BACKEND_DB_PASS in .env}
+      BACKEND_DB_SSL_VERIFY: ${BACKEND_DB_SSL_VERIFY:-0}
+      BACKEND_DB_SSL_CA: ${BACKEND_DB_SSL_CA:-}
+      # Fallback when the database (where /admin/alerts keeps the bot token and chat) cannot be read.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      ALERT_REPEAT_SECONDS_WARNING: ${ALERT_REPEAT_SECONDS_WARNING:-}
+      ALERT_REPEAT_SECONDS_CRITICAL: ${ALERT_REPEAT_SECONDS_CRITICAL:-}
+      ALERT_REPEAT_SECONDS_EMERGENCY: ${ALERT_REPEAT_SECONDS_EMERGENCY:-}
+      HEALTH_WATCHDOG_INTERVAL_SECONDS: ${HEALTH_WATCHDOG_INTERVAL_SECONDS:-60}
+      HEALTH_WATCHDOG_CONFIRM_FAILURES: ${HEALTH_WATCHDOG_CONFIRM_FAILURES:-2}
+      HEALTH_WATCHDOG_DISABLED_CHECKS: ${HEALTH_WATCHDOG_DISABLED_CHECKS:-}
+      HEALTH_WATCHDOG_SERVER_NAME: ${HEALTH_WATCHDOG_SERVER_NAME:-}
+      HEALTH_WATCHDOG_TELEGRAM_CHAT_ID: ${HEALTH_WATCHDOG_TELEGRAM_CHAT_ID:-}
+      HEALTH_WATCHDOG_DB_TIMEOUT_SECONDS: ${HEALTH_WATCHDOG_DB_TIMEOUT_SECONDS:-5}
+      HEALTH_WATCHDOG_DB_SLOW_MS: ${HEALTH_WATCHDOG_DB_SLOW_MS:-2000}
+      HEALTH_WATCHDOG_DB_CONNECTIONS_WARN_PERCENT: ${HEALTH_WATCHDOG_DB_CONNECTIONS_WARN_PERCENT:-80}
+      HEALTH_WATCHDOG_DB_CONNECTIONS_CRITICAL_PERCENT: ${HEALTH_WATCHDOG_DB_CONNECTIONS_CRITICAL_PERCENT:-95}
+      HEALTH_WATCHDOG_DISK_WARN_PERCENT: ${HEALTH_WATCHDOG_DISK_WARN_PERCENT:-80}
+      HEALTH_WATCHDOG_DISK_CRITICAL_PERCENT: ${HEALTH_WATCHDOG_DISK_CRITICAL_PERCENT:-90}
+      HEALTH_WATCHDOG_DISK_PATHS: ${HEALTH_WATCHDOG_DISK_PATHS:-app=/var/www/html,server=/hostfs}
+      # The database server's disk: name=http://<db-server>:9100/metrics (node-exporter), comma-separated.
+      HEALTH_WATCHDOG_NODE_EXPORTERS: ${HEALTH_WATCHDOG_NODE_EXPORTERS:-}
+      HEALTH_WATCHDOG_TCP_TARGETS: ${HEALTH_WATCHDOG_TCP_TARGETS:-}
+      HEALTH_WATCHDOG_HTTP_TARGETS: ${HEALTH_WATCHDOG_HTTP_TARGETS:-app=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-app/health,smpp-bridge=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-smpp-bridge:8090/health}
+      HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS: ${HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS:-5}
+      HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES: ${HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES:-10}
+      HEALTH_WATCHDOG_QUEUE_STALE_MINUTES: ${HEALTH_WATCHDOG_QUEUE_STALE_MINUTES:-15}
+    volumes:
+      - ./:/var/www/html
+      # This server's own root filesystem, read-only, for its disk-space check.
+      - /:/hostfs:ro
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(0);"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    stop_grace_period: 10s
+
   # #46 — SMPP bridge (smpp-bridge/, docs/smpp-gateway.md). Keeps SMPP sessions open for every gateway
   # whose protocol is SMPP (Admin → درگاه‌های پیامک); PHP submits through its internal API and receives
   # delivery receipts / MOs through ellsms_smpp_events. Idle (no sessions) until such a gateway exists.

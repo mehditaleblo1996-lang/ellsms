@@ -1,0 +1,714 @@
+<?php
+/**
+ * ELLSMS — infrastructure watchdog (docs/health-watchdog.md).
+ *
+ * A separate, always-on process (cron/health-watchdog.php --loop, the `health-watchdog` container)
+ * that checks the things everything else silently depends on — the database (reachable, answering,
+ * still writable, not out of connections, not logging «disk full»), disk space (this server's and,
+ * through node-exporter, the database server's), the network (Telegram's API, the app, smpp-bridge,
+ * any extra host:port) and whether the scheduler and the send queues are still moving — and posts
+ * a Telegram alert to the same chat as every other alert (telegram_chat_id) when one breaks, then a
+ * ✅ recovery message when it is fixed.
+ *
+ * Deliberately NOT built on AlertManager: AlertManager keeps its incidents in MySQL and reads the
+ * bot token from ellsms_settings, so it goes silent exactly when the database is the problem. The
+ * watchdog keeps its incident state in memory (mirrored to storage/health-watchdog/state.json for
+ * restarts), opens its own short-timeout database connection, remembers the last Telegram token and
+ * chat it read from the settings (falling back to TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID), and sends
+ * through its own curl call. A message Telegram did not take stays in an outbox and is retried every
+ * pass, so an outage of the network itself is reported as soon as the network is back.
+ *
+ * The check functions return result rows; health_watchdog_evaluate() is the pure state machine that
+ * turns them into messages (confirmation, repeat, escalation, recovery) and is what the unit tests
+ * exercise.
+ */
+
+declare(strict_types=1);
+
+const HEALTH_WATCHDOG_SEVERITIES = ['warning' => 1, 'critical' => 2, 'emergency' => 3];
+const HEALTH_WATCHDOG_OUTBOX_MAX = 30;
+
+/* ---------------------------------------------------------------- configuration */
+
+function health_watchdog_env_int(string $key, int $default, int $min = 0): int {
+    $raw = env($key, null);
+    if ($raw === null || !preg_match('/^\d+$/', trim($raw))) {
+        return $default;
+    }
+    return max($min, (int)$raw);
+}
+
+/** @return list<string> comma-separated env list, trimmed, empties dropped. */
+function health_watchdog_env_list(string $key, string $default = ''): array {
+    return array_values(array_filter(array_map('trim', explode(',', (string)env($key, $default))), static fn($v) => $v !== ''));
+}
+
+/**
+ * `name=value` pairs from a comma-separated env var (HEALTH_WATCHDOG_TCP_TARGETS, ..._HTTP_TARGETS,
+ * ..._NODE_EXPORTERS). A value without a name is named after itself.
+ *
+ * @return array<string,string>
+ */
+function health_watchdog_named_list(string $raw): array {
+    $out = [];
+    foreach (array_filter(array_map('trim', explode(',', $raw))) as $item) {
+        $eq = strpos($item, '=');
+        $name = $eq === false ? $item : trim(substr($item, 0, $eq));
+        $value = $eq === false ? $item : trim(substr($item, $eq + 1));
+        if ($name !== '' && $value !== '') {
+            $out[$name] = $value;
+        }
+    }
+    return $out;
+}
+
+function health_watchdog_config(): array {
+    $warn = health_watchdog_env_int('HEALTH_WATCHDOG_DISK_WARN_PERCENT', 80, 1);
+    $crit = health_watchdog_env_int('HEALTH_WATCHDOG_DISK_CRITICAL_PERCENT', 90, 1);
+    return [
+        'interval' => health_watchdog_env_int('HEALTH_WATCHDOG_INTERVAL_SECONDS', 60, 10),
+        'confirm' => health_watchdog_env_int('HEALTH_WATCHDOG_CONFIRM_FAILURES', 2, 1),
+        'disabled' => health_watchdog_env_list('HEALTH_WATCHDOG_DISABLED_CHECKS'),
+        'repeat' => [
+            'warning' => health_watchdog_env_int('ALERT_REPEAT_SECONDS_WARNING', 1800),
+            'critical' => health_watchdog_env_int('ALERT_REPEAT_SECONDS_CRITICAL', 300),
+            'emergency' => health_watchdog_env_int('ALERT_REPEAT_SECONDS_EMERGENCY', 120),
+        ],
+        'db_connect_timeout' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_TIMEOUT_SECONDS', 5, 1),
+        'db_slow_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_SLOW_MS', 2000, 1),
+        'db_connections_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_CONNECTIONS_WARN_PERCENT', 80, 1),
+        'db_connections_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_CONNECTIONS_CRITICAL_PERCENT', 95, 1),
+        'disk_warn' => min($warn, $crit),
+        'disk_critical' => max($warn, $crit),
+        'disk_paths' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_DISK_PATHS', 'app=/var/www/html,server=/hostfs')),
+        'node_exporters' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_NODE_EXPORTERS', '')),
+        'tcp_targets' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_TCP_TARGETS', '')),
+        'http_targets' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_HTTP_TARGETS', 'app=http://app/health,smpp-bridge=http://smpp-bridge:8090/health')),
+        'network_timeout' => health_watchdog_env_int('HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS', 5, 1),
+        'scheduler_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES', 10, 2),
+        'queue_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_QUEUE_STALE_MINUTES', 15, 1),
+        'heartbeat_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES', 10, 2),
+    ];
+}
+
+function health_watchdog_storage_dir(): string {
+    return (string)env('HEALTH_WATCHDOG_STATE_DIR', APP_ROOT . '/storage/health-watchdog');
+}
+
+/* ---------------------------------------------------------------- result rows */
+
+/** A failing check. $key is stable (it is the incident's identity); $title is the Persian headline. */
+function health_watchdog_fail(string $key, string $severity, string $title, string $detail): array {
+    return ['key' => $key, 'ok' => false, 'severity' => $severity, 'title' => $title, 'detail' => $detail];
+}
+
+function health_watchdog_ok(string $key, string $title, string $detail = ''): array {
+    return ['key' => $key, 'ok' => true, 'severity' => null, 'title' => $title, 'detail' => $detail];
+}
+
+/* ---------------------------------------------------------------- database */
+
+/**
+ * Opens a fresh connection with a short timeout (db() has none and caches its connection forever).
+ * Throws PDOException.
+ */
+function health_watchdog_db_connect(int $timeout): PDO {
+    $host = (string)env('BACKEND_DB_HOST', 'localhost');
+    $port = (string)env('BACKEND_DB_PORT', '3306');
+    $name = (string)env('BACKEND_DB_NAME', '');
+    $options = [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_TIMEOUT => $timeout,
+    ];
+    if ((env('BACKEND_DB_SSL_VERIFY', '0') ?? '0') === '1') {
+        $options[Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = true;
+        if (($ca = (string)env('BACKEND_DB_SSL_CA', '')) !== '') {
+            $options[Pdo\Mysql::ATTR_SSL_CA] = $ca;
+        }
+    } else {
+        $options[Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = false;
+    }
+    $pdo = new PDO("mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4", (string)env('BACKEND_DB_USER', ''), (string)env('BACKEND_DB_PASS', ''), $options);
+    // A query must never hang the watchdog: MySQL 5.7+/MariaDB ignore the variable they do not know.
+    foreach (['SET SESSION max_execution_time = 10000', 'SET SESSION max_statement_time = 10'] as $sql) {
+        try { $pdo->exec($sql); } catch (Throwable) {}
+    }
+    return $pdo;
+}
+
+/**
+ * What kind of database failure an error message is. 'disk_full' covers MySQL's 1114 (table is
+ * full), 1021 (disk full), 3/28 (error writing / no space left) and InnoDB's own wording.
+ */
+function health_watchdog_db_error_kind(string $message): string {
+    $m = strtolower($message);
+    return match (true) {
+        str_contains($m, 'no space left') || str_contains($m, 'disk full') || str_contains($m, 'disk is full')
+            || (bool)preg_match('/\b(1114|1021)\b/', $m) || str_contains($m, 'is full') || str_contains($m, 'errcode: 28')
+            || str_contains($m, 'error writing file') => 'disk_full',
+        str_contains($m, 'read-only') || str_contains($m, 'read only') || (bool)preg_match('/\b(1290|1836)\b/', $m) => 'read_only',
+        str_contains($m, 'too many connections') || (bool)preg_match('/\b1040\b/', $m) => 'too_many_connections',
+        str_contains($m, 'access denied') || (bool)preg_match('/\b1045\b/', $m) => 'access_denied',
+        str_contains($m, 'getaddrinfo') || str_contains($m, 'name or service not known') || str_contains($m, 'name resolution') => 'dns',
+        str_contains($m, 'connection refused') => 'refused',
+        str_contains($m, 'timed out') || str_contains($m, 'timeout') || str_contains($m, 'gone away') || str_contains($m, 'lost connection') => 'timeout',
+        default => 'other',
+    };
+}
+
+function health_watchdog_db_error_label(string $kind): string {
+    return match ($kind) {
+        'disk_full' => 'دیسک سرور دیتابیس پر است و MySQL نمی‌تواند بنویسد',
+        'read_only' => 'دیتابیس فقط‌خواندنی (read-only) شده است',
+        'too_many_connections' => 'ظرفیت اتصال‌های MySQL پر است (Too many connections)',
+        'access_denied' => 'نام کاربری یا رمز دیتابیس پذیرفته نشد',
+        'dns' => 'نام سرور دیتابیس پیدا نشد (DNS)',
+        'refused' => 'سرور دیتابیس اتصال را رد کرد (MySQL بالا نیست یا پورت بسته است)',
+        'timeout' => 'سرور دیتابیس در زمان مقرر پاسخ نداد (شبکه یا بار زیاد)',
+        default => 'خطای دیتابیس',
+    };
+}
+
+/** Plain TCP reachability, to tell "the network to the DB server is down" from "MySQL itself is". */
+function health_watchdog_tcp_open(string $host, int $port, int $timeout): array {
+    $started = microtime(true);
+    $errno = 0;
+    $errstr = '';
+    $fp = @fsockopen($host, $port, $errno, $errstr, $timeout);
+    $ms = (int)round((microtime(true) - $started) * 1000);
+    if ($fp === false) {
+        return [false, $ms, trim($errstr) !== '' ? trim($errstr) : "errno {$errno}"];
+    }
+    fclose($fp);
+    return [true, $ms, ''];
+}
+
+/** Keeps passwords and long stack text out of a Telegram message. */
+function health_watchdog_short_error(string $message): string {
+    $message = preg_replace('/password[^\s,)]*\s*[:=]\s*\S+/i', 'password=***', $message) ?? $message;
+    $message = trim(preg_replace('/\s+/', ' ', $message) ?? $message);
+    return mb_substr($message, 0, 220);
+}
+
+/**
+ * Every database check. Returns [results, ?PDO]: the connection is handed to the later checks
+ * (settings, scheduler, queues) so a pass opens one connection, not five.
+ *
+ * @return array{0: list<array>, 1: ?PDO}
+ */
+function health_watchdog_check_database(array $cfg): array {
+    $results = [];
+    $host = (string)env('BACKEND_DB_HOST', 'localhost');
+    $port = (int)env('BACKEND_DB_PORT', '3306');
+    try {
+        $pdo = health_watchdog_db_connect((int)$cfg['db_connect_timeout']);
+    } catch (Throwable $e) {
+        $kind = health_watchdog_db_error_kind($e->getMessage());
+        $detail = health_watchdog_db_error_label($kind) . ".\nخطا: " . health_watchdog_short_error($e->getMessage());
+        if (!in_array($kind, ['dns', 'access_denied'], true)) {
+            [$tcpOk, , $tcpErr] = health_watchdog_tcp_open($host, $port, (int)$cfg['db_connect_timeout']);
+            $detail .= $tcpOk
+                ? "\nپورت {$port} سرور دیتابیس باز است؛ پس شبکه برقرار است و مشکل از خود MySQL است."
+                : "\nپورت {$port} سرور دیتابیس هم در دسترس نیست ({$tcpErr}): مشکل شبکه یا خاموش بودن سرور دیتابیس.";
+        }
+        $severity = $kind === 'disk_full' ? 'emergency' : 'critical';
+        $results[] = health_watchdog_fail('db_connect', $severity, 'اتصال به دیتابیس برقرار نیست', $detail);
+        return [$results, null];
+    }
+    $results[] = health_watchdog_ok('db_connect', 'اتصال به دیتابیس');
+
+    // Latency.
+    $started = microtime(true);
+    try {
+        $pdo->query('SELECT 1')->fetchColumn();
+        $ms = (int)round((microtime(true) - $started) * 1000);
+        $results[] = $ms > (int)$cfg['db_slow_ms']
+            ? health_watchdog_fail('db_latency', 'warning', 'دیتابیس کند پاسخ می‌دهد', "پاسخ یک کوئری ساده {$ms} میلی‌ثانیه طول کشید (حد: {$cfg['db_slow_ms']}).")
+            : health_watchdog_ok('db_latency', 'سرعت پاسخ دیتابیس');
+    } catch (Throwable $e) {
+        $results[] = health_watchdog_fail('db_latency', 'critical', 'دیتابیس به کوئری پاسخ نمی‌دهد', health_watchdog_short_error($e->getMessage()));
+    }
+
+    // Write probe: the one check that sees a full disk on a database server we cannot log in to.
+    try {
+        $pdo->prepare('INSERT INTO ellsms_health_heartbeat (name, beat_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE beat_at = VALUES(beat_at)')
+            ->execute(['health-watchdog', date('Y-m-d H:i:s')]);
+        $results[] = health_watchdog_ok('db_write', 'نوشتن در دیتابیس');
+    } catch (Throwable $e) {
+        if (str_contains($e->getMessage(), '42S02') || str_contains($e->getMessage(), "doesn't exist")) {
+            Logger::warning('health_watchdog.heartbeat_table_missing', ['migration' => '2026_12_19_health_watchdog.sql']);
+        } else {
+            $kind = health_watchdog_db_error_kind($e->getMessage());
+            $results[] = health_watchdog_fail('db_write', in_array($kind, ['disk_full', 'read_only'], true) ? 'emergency' : 'critical',
+                'دیتابیس نمی‌تواند بنویسد', ($kind === 'other' ? 'نوشتن آزمایشی در دیتابیس شکست خورد' : health_watchdog_db_error_label($kind))
+                . ".\nارسال پیامک، پرداخت و ثبت گزارش‌ها کار نمی‌کند.\nخطا: " . health_watchdog_short_error($e->getMessage()));
+        }
+    }
+
+    // Connections in use vs max_connections.
+    try {
+        $connected = (int)($pdo->query("SHOW GLOBAL STATUS LIKE 'Threads_connected'")->fetch()['Value'] ?? 0);
+        $max = (int)($pdo->query("SHOW VARIABLES LIKE 'max_connections'")->fetch()['Value'] ?? 0);
+        if ($max > 0) {
+            $pct = (int)floor($connected * 100 / $max);
+            $sev = $pct >= (int)$cfg['db_connections_critical'] ? 'critical' : ($pct >= (int)$cfg['db_connections_warn'] ? 'warning' : null);
+            $results[] = $sev !== null
+                ? health_watchdog_fail('db_connections', $sev, 'اتصال‌های دیتابیس نزدیک سقف است', "{$connected} از {$max} اتصال در حال استفاده است ({$pct}٪).")
+                : health_watchdog_ok('db_connections', 'تعداد اتصال‌های دیتابیس');
+        }
+    } catch (Throwable $e) {
+        Logger::info('health_watchdog.db_connections_unavailable', ['message' => $e->getMessage()]);
+    }
+
+    // MySQL 8.0.22+: the server's own error log, readable over SQL when the user may read
+    // performance_schema. Best effort — a missing privilege only means this check is skipped.
+    try {
+        $rows = $pdo->query("SELECT DATA FROM performance_schema.error_log
+                              WHERE LOGGED >= NOW() - INTERVAL 10 MINUTE AND PRIO IN ('Error','Warning','System')
+                                AND (DATA LIKE '%No space left%' OR DATA LIKE '%Disk is full%' OR DATA LIKE '%disk full%' OR DATA LIKE '%is full%')
+                              ORDER BY LOGGED DESC LIMIT 3")->fetchAll(PDO::FETCH_COLUMN);
+        $results[] = $rows
+            ? health_watchdog_fail('db_error_log', 'emergency', 'MySQL در لاگ خود «دیسک پر است» ثبت کرده', 'در ۱۰ دقیقه‌ی گذشته: ' . health_watchdog_short_error((string)$rows[0]))
+            : health_watchdog_ok('db_error_log', 'لاگ خطای MySQL');
+    } catch (Throwable) {
+        // performance_schema.error_log absent (MySQL < 8.0.22, MariaDB) or not granted.
+    }
+
+    return [$results, $pdo];
+}
+
+/* ---------------------------------------------------------------- disk */
+
+/** Severity for a used percentage, or null when it is below the warning line. */
+function health_watchdog_disk_severity(float $usedPercent, array $cfg): ?string {
+    if ($usedPercent >= (float)$cfg['disk_critical']) {
+        return 'critical';
+    }
+    return $usedPercent >= (float)$cfg['disk_warn'] ? 'warning' : null;
+}
+
+function health_watchdog_bytes(float $bytes): string {
+    foreach (['TB' => 1e12, 'GB' => 1e9, 'MB' => 1e6] as $unit => $size) {
+        if ($bytes >= $size) {
+            return round($bytes / $size, 1) . ' ' . $unit;
+        }
+    }
+    return (int)$bytes . ' B';
+}
+
+function health_watchdog_disk_result(string $key, string $where, float $total, float $free, array $cfg): array {
+    $used = $total > 0 ? ($total - $free) * 100 / $total : 0.0;
+    $sev = health_watchdog_disk_severity($used, $cfg);
+    $title = "فضای دیسک {$where}";
+    if ($sev === null) {
+        return health_watchdog_ok($key, $title);
+    }
+    $detail = sprintf("%d٪ پر است؛ فقط %s از %s آزاد مانده (هشدار از %d٪، بحرانی از %d٪).",
+        (int)floor($used), health_watchdog_bytes($free), health_watchdog_bytes($total), $cfg['disk_warn'], $cfg['disk_critical']);
+    return health_watchdog_fail($key, $sev, $title . ' رو به اتمام است', $detail);
+}
+
+/** This server's own disks: paths visible inside the container (the host root is mounted at /hostfs). */
+function health_watchdog_check_local_disks(array $cfg): array {
+    $results = [];
+    foreach ($cfg['disk_paths'] as $name => $path) {
+        if (!is_dir($path)) {
+            continue; // /hostfs is optional
+        }
+        $total = @disk_total_space($path);
+        $free = @disk_free_space($path);
+        if ($total === false || $free === false || $total <= 0) {
+            continue;
+        }
+        $results[] = health_watchdog_disk_result("disk:{$name}", "سرور ELLSMS ({$name}: {$path})", (float)$total, (float)$free, $cfg);
+    }
+    return $results;
+}
+
+/**
+ * node_filesystem_size_bytes / node_filesystem_avail_bytes per real mount point, from node-exporter's
+ * text format. Pseudo and container filesystems are skipped.
+ *
+ * @return array<string, array{total: float, free: float, fstype: string}>
+ */
+function health_watchdog_parse_node_filesystems(string $metrics): array {
+    $skipTypes = ['tmpfs', 'devtmpfs', 'overlay', 'squashfs', 'nsfs', 'ramfs', 'autofs', 'proc', 'sysfs', 'fuse.lxcfs', 'aufs'];
+    $out = [];
+    foreach (preg_split('/\R/', $metrics) ?: [] as $line) {
+        if (!preg_match('/^node_filesystem_(size|avail)_bytes\{([^}]*)\}\s+([0-9.eE+-]+)/', $line, $m)) {
+            continue;
+        }
+        preg_match_all('/(\w+)="((?:[^"\\\\]|\\\\.)*)"/', $m[2], $labels, PREG_SET_ORDER);
+        $l = [];
+        foreach ($labels as $pair) {
+            $l[$pair[1]] = stripcslashes($pair[2]);
+        }
+        $mount = $l['mountpoint'] ?? '';
+        $fstype = $l['fstype'] ?? '';
+        if ($mount === '' || in_array($fstype, $skipTypes, true) || preg_match('#^/(run|var/lib/docker|snap|sys|proc|dev)(/|$)#', $mount)) {
+            continue;
+        }
+        $out[$mount] ??= ['total' => 0.0, 'free' => 0.0, 'fstype' => $fstype];
+        $out[$mount][$m[1] === 'size' ? 'total' : 'free'] = (float)$m[3];
+    }
+    return array_filter($out, static fn($fs) => $fs['total'] > 0);
+}
+
+/** Simple HTTP GET. @return array{status: int, body: string, error: string} */
+function health_watchdog_http_get(string $url, int $timeout): array {
+    if (isset($GLOBALS['__health_watchdog_http'])) {
+        return ($GLOBALS['__health_watchdog_http'])($url, $timeout);
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => $timeout, CURLOPT_TIMEOUT => $timeout * 2,
+        CURLOPT_FOLLOWLOCATION => false]);
+    $body = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $error = curl_error($ch);
+    return ['status' => $status, 'body' => is_string($body) ? $body : '', 'error' => $error];
+}
+
+/** Other servers' disks (the database server first of all), read from their node-exporter. */
+function health_watchdog_check_remote_disks(array $cfg): array {
+    $results = [];
+    foreach ($cfg['node_exporters'] as $name => $url) {
+        $r = health_watchdog_http_get($url, (int)$cfg['network_timeout']);
+        if ($r['status'] !== 200) {
+            $results[] = health_watchdog_fail("node_exporter:{$name}", 'critical', "سرور «{$name}» در دسترس نیست",
+                "node-exporter روی {$url} پاسخ نداد (" . ($r['error'] !== '' ? health_watchdog_short_error($r['error']) : "HTTP {$r['status']}")
+                . "). یا سرور/شبکه قطع است یا node-exporter روی آن متوقف شده؛ فضای دیسکش دیگر پایش نمی‌شود.");
+            continue;
+        }
+        $results[] = health_watchdog_ok("node_exporter:{$name}", "دسترسی به سرور «{$name}»");
+        foreach (health_watchdog_parse_node_filesystems($r['body']) as $mount => $fs) {
+            $results[] = health_watchdog_disk_result("disk:{$name}:{$mount}", "سرور «{$name}» ({$mount})", $fs['total'], $fs['free'], $cfg);
+        }
+    }
+    return $results;
+}
+
+/* ---------------------------------------------------------------- network */
+
+/** Telegram's API, through the same bot. When it fails nothing can be posted; the outbox keeps the message. */
+function health_watchdog_check_telegram(string $token, array $cfg): array {
+    if ($token === '') {
+        return [];
+    }
+    $r = health_watchdog_http_get("https://api.telegram.org/bot{$token}/getMe", (int)$cfg['network_timeout']);
+    if ($r['status'] === 200) {
+        return [health_watchdog_ok('net:telegram', 'دسترسی به تلگرام')];
+    }
+    $why = $r['status'] === 0 ? health_watchdog_short_error(str_replace($token, '***', $r['error'])) : "HTTP {$r['status']}";
+    return [health_watchdog_fail('net:telegram', 'critical', 'سرور به API تلگرام دسترسی ندارد',
+        "اتصال به api.telegram.org برقرار نشد ({$why}). تا وصل شدن دوباره، هیچ هشداری به تلگرام نمی‌رسد؛ این پیام پس از وصل شدن فرستاده شده است.")];
+}
+
+function health_watchdog_check_tcp_targets(array $cfg): array {
+    $results = [];
+    foreach ($cfg['tcp_targets'] as $name => $target) {
+        if (!preg_match('/^(.+):(\d+)$/', $target, $m)) {
+            continue;
+        }
+        [$ok, $ms, $err] = health_watchdog_tcp_open($m[1], (int)$m[2], (int)$cfg['network_timeout']);
+        $results[] = $ok
+            ? health_watchdog_ok("net:{$name}", "دسترسی به «{$name}»")
+            : health_watchdog_fail("net:{$name}", 'critical', "«{$name}» در دسترس نیست", "اتصال TCP به {$target} برقرار نشد: " . health_watchdog_short_error($err));
+    }
+    return $results;
+}
+
+function health_watchdog_check_http_targets(array $cfg): array {
+    $results = [];
+    foreach ($cfg['http_targets'] as $name => $url) {
+        $r = health_watchdog_http_get($url, (int)$cfg['network_timeout']);
+        // The app's /health answers 503 with its JSON when only the database is down: the app is
+        // up, and the database already has its own alert.
+        $alive = ($r['status'] >= 200 && $r['status'] < 300)
+            || ($r['status'] === 503 && is_array($json = json_decode($r['body'], true)) && isset($json['checks']));
+        $results[] = $alive
+            ? health_watchdog_ok("http:{$name}", "سرویس «{$name}»")
+            : health_watchdog_fail("http:{$name}", 'critical', "سرویس «{$name}» پاسخ نمی‌دهد",
+                "{$url} → " . ($r['status'] === 0 ? health_watchdog_short_error($r['error']) : "HTTP {$r['status']}")
+                . ($name === 'app' ? "\nپنل و API مشتری‌ها احتمالاً از دسترس خارج است." : ''));
+    }
+    return $results;
+}
+
+/* ---------------------------------------------------------------- scheduler and queues */
+
+function health_watchdog_check_workers(PDO $pdo, array $cfg): array {
+    $results = [];
+    try {
+        $last = $pdo->query('SELECT MAX(last_started_at) FROM ellsms_scheduler_runs')->fetchColumn();
+        if ($last !== false && $last !== null) {
+            $age = time() - (int)strtotime((string)$last);
+            $results[] = $age > (int)$cfg['scheduler_stale_minutes'] * 60
+                ? health_watchdog_fail('scheduler', 'critical', 'زمان‌بند (scheduler) متوقف شده است',
+                    'آخرین کار زمان‌بندی‌شده ' . (int)floor($age / 60) . " دقیقه پیش شروع شده؛ بکاپ، تطبیق پرداخت‌ها و کارهای دوره‌ای اجرا نمی‌شوند.\nبررسی: docker compose ps scheduler")
+                : health_watchdog_ok('scheduler', 'زمان‌بند (scheduler)');
+        }
+    } catch (Throwable $e) {
+        Logger::info('health_watchdog.scheduler_check_skipped', ['message' => $e->getMessage()]);
+    }
+
+    $queues = [
+        'queue:bulk' => ['صف ارسال انبوه', "SELECT TIMESTAMPDIFF(SECOND, MIN(IFNULL(next_attempt_at, created_at)), NOW()) FROM ellsms_bulk_items
+                                              WHERE status = 'pending' AND IFNULL(next_attempt_at, created_at) <= NOW()"],
+        'queue:schedule' => ['صف ارسال‌های زمان‌بندی‌شده', "SELECT TIMESTAMPDIFF(SECOND, MIN(IFNULL(next_attempt_at, run_at)), NOW()) FROM ellsms_schedule
+                                              WHERE status = 'active' AND IFNULL(next_attempt_at, run_at) <= NOW()"],
+    ];
+    foreach ($queues as $key => [$label, $sql]) {
+        try {
+            $age = $pdo->query($sql)->fetchColumn();
+            $age = $age === null || $age === false ? 0 : (int)$age;
+            $results[] = $age > (int)$cfg['queue_stale_minutes'] * 60
+                ? health_watchdog_fail($key, 'critical', "{$label} جلو نمی‌رود",
+                    'قدیمی‌ترین مورد آماده‌ی ارسال ' . (int)floor($age / 60) . " دقیقه است که منتظر مانده؛ ورکر ارسال (worker) متوقف یا گیر کرده است.\nبررسی: docker compose ps worker و make jobs-status")
+                : health_watchdog_ok($key, $label);
+        } catch (Throwable $e) {
+            Logger::info('health_watchdog.queue_check_skipped', ['queue' => $key, 'message' => $e->getMessage()]);
+        }
+    }
+    return $results;
+}
+
+/* ---------------------------------------------------------------- Telegram */
+
+/**
+ * The bot token and chat to alert on: ellsms_settings (what /admin/alerts edits) while the database
+ * answers, otherwise the last values read from it, otherwise TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID.
+ * HEALTH_WATCHDOG_TELEGRAM_CHAT_ID overrides the chat.
+ *
+ * @return array{token: string, chat: string}
+ */
+function health_watchdog_telegram_target(?PDO $pdo, array $cached): array {
+    $token = (string)($cached['token'] ?? '');
+    $chat = (string)($cached['chat'] ?? '');
+    if ($pdo !== null) {
+        try {
+            $st = $pdo->query("SELECT skey, svalue FROM ellsms_settings WHERE skey IN ('telegram_bot_token', 'telegram_chat_id')");
+            foreach ($st->fetchAll() as $row) {
+                if ((string)$row['svalue'] === '') {
+                    continue;
+                }
+                $row['skey'] === 'telegram_bot_token' ? $token = (string)$row['svalue'] : $chat = (string)$row['svalue'];
+            }
+        } catch (Throwable) {
+        }
+    }
+    $token = $token !== '' ? $token : (string)env('TELEGRAM_BOT_TOKEN', '');
+    $chat = $chat !== '' ? $chat : (string)env('TELEGRAM_CHAT_ID', '');
+    $override = (string)env('HEALTH_WATCHDOG_TELEGRAM_CHAT_ID', '');
+    return ['token' => $token, 'chat' => $override !== '' ? $override : $chat];
+}
+
+/** @return array{0: bool, 1: string} */
+function health_watchdog_telegram_send(string $token, string $chat, string $text): array {
+    if (isset($GLOBALS['__health_watchdog_telegram'])) {
+        return ($GLOBALS['__health_watchdog_telegram'])($chat, $text);
+    }
+    if ($token === '' || $chat === '') {
+        return [false, 'telegram not configured'];
+    }
+    $ch = curl_init("https://api.telegram.org/bot{$token}/sendMessage");
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query(['chat_id' => $chat, 'text' => $text]),
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 15]);
+    $body = curl_exec($ch);
+    if ($body === false) {
+        return [false, str_replace($token, '***', curl_error($ch))];
+    }
+    $decoded = json_decode((string)$body, true);
+    return is_array($decoded) && !empty($decoded['ok']) ? [true, 'ok'] : [false, (string)($decoded['description'] ?? 'bad response')];
+}
+
+/* ---------------------------------------------------------------- state machine */
+
+function health_watchdog_severity_icon(string $severity): string {
+    return match ($severity) { 'emergency' => '🚨', 'critical' => '⛔', default => '⚠️' };
+}
+
+function health_watchdog_duration(int $seconds): string {
+    if ($seconds < 90) {
+        return max(1, $seconds) . ' ثانیه';
+    }
+    if ($seconds < 5400) {
+        return (int)round($seconds / 60) . ' دقیقه';
+    }
+    $h = intdiv($seconds, 3600);
+    $m = (int)round(($seconds % 3600) / 60);
+    return $h . ' ساعت' . ($m > 0 ? " و {$m} دقیقه" : '');
+}
+
+function health_watchdog_server_label(): string {
+    $name = (string)env('HEALTH_WATCHDOG_SERVER_NAME', '');
+    return $name !== '' ? $name : (gethostname() ?: 'ELLSMS');
+}
+
+/**
+ * The pure core. Folds one pass of check results into the incident state and returns the messages
+ * to send. Per key:
+ *   - a failure is only announced after `confirm` consecutive failing passes (one network blip is
+ *     not an incident), except emergencies, which are announced at once;
+ *   - an announced failure repeats every `repeat[severity]` seconds while it lasts, and is
+ *     re-announced at once when its severity rises;
+ *   - the first passing result after an announced failure sends one ✅ recovery with how long it
+ *     lasted; a failure that never reached `confirm` recovers silently.
+ * Keys absent from $results (a check skipped because the database is down) keep their state.
+ *
+ * @param array<string,array> $state  key => {failures, since, severity, alerted, last_sent, title}
+ * @return array{0: array<string,array>, 1: list<string>}
+ */
+function health_watchdog_evaluate(array $state, array $results, int $now, array $cfg): array {
+    $messages = [];
+    $server = $cfg['server'] ?? 'ELLSMS';
+    foreach ($results as $r) {
+        $key = (string)$r['key'];
+        $s = $state[$key] ?? null;
+        if ($r['ok']) {
+            if ($s !== null && !empty($s['alerted'])) {
+                $messages[] = "✅ برطرف شد: {$s['title']}\n" . 'مدت مشکل: ' . health_watchdog_duration($now - (int)$s['since']) . "\nسرور: {$server}";
+            }
+            unset($state[$key]);
+            continue;
+        }
+        $severity = (string)$r['severity'];
+        $s ??= ['failures' => 0, 'since' => $now, 'severity' => $severity, 'alerted' => false, 'last_sent' => 0, 'title' => $r['title']];
+        $s['failures']++;
+        $escalated = !empty($s['alerted']) && HEALTH_WATCHDOG_SEVERITIES[$severity] > HEALTH_WATCHDOG_SEVERITIES[$s['severity']];
+        if (empty($s['alerted']) || HEALTH_WATCHDOG_SEVERITIES[$severity] > HEALTH_WATCHDOG_SEVERITIES[$s['severity']]) {
+            $s['severity'] = $severity;
+        }
+        $s['title'] = (string)$r['title'];
+        $send = false;
+        $repeat = false;
+        if (empty($s['alerted'])) {
+            $send = $s['failures'] >= (int)$cfg['confirm'] || $severity === 'emergency';
+        } elseif ($escalated) {
+            $send = true;
+        } elseif ($now - (int)$s['last_sent'] >= (int)($cfg['repeat'][$s['severity']] ?? 1800)) {
+            $send = $repeat = true;
+        }
+        if ($send) {
+            $head = health_watchdog_severity_icon($s['severity']) . ' ' . ($repeat ? 'هنوز برقرار است: ' : '') . $r['title'];
+            $tail = "\nسرور: {$server}" . ($repeat || $escalated ? "\nاز " . health_watchdog_duration($now - (int)$s['since']) . ' پیش' : '');
+            $messages[] = $head . "\n" . trim((string)$r['detail']) . $tail;
+            $s['alerted'] = true;
+            $s['last_sent'] = $now;
+        }
+        $state[$key] = $s;
+    }
+    return [$state, $messages];
+}
+
+/* ---------------------------------------------------------------- one pass */
+
+/**
+ * Runs every enabled check once, updates $runtime (incidents, outbox, cached Telegram target) and
+ * sends what is due. Returns the results for the CLI output.
+ *
+ * @param array{incidents: array, outbox: list<string>, telegram: array} $runtime
+ */
+function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false): array {
+    $enabled = static fn(string $check) => !in_array($check, $cfg['disabled'], true);
+    $results = [];
+    $pdo = null;
+    if ($enabled('database')) {
+        [$dbResults, $pdo] = health_watchdog_check_database($cfg);
+        $results = array_merge($results, $dbResults);
+    }
+    $runtime['telegram'] = health_watchdog_telegram_target($pdo, $runtime['telegram'] ?? []);
+    // Repeat intervals saved on /admin/alerts win over the env defaults, as in AlertManager; the
+    // last values read are kept for passes without a database.
+    if ($pdo !== null) {
+        try {
+            foreach ($pdo->query("SELECT skey, svalue FROM ellsms_settings WHERE skey LIKE 'ALERT\\_REPEAT\\_SECONDS\\_%'")->fetchAll() as $row) {
+                $sev = strtolower(substr((string)$row['skey'], strlen('ALERT_REPEAT_SECONDS_')));
+                if (isset(HEALTH_WATCHDOG_SEVERITIES[$sev]) && preg_match('/^\d+$/', trim((string)$row['svalue']))) {
+                    $runtime['repeat'][$sev] = (int)$row['svalue'];
+                }
+            }
+        } catch (Throwable) {
+        }
+    }
+    $cfg['repeat'] = array_replace($cfg['repeat'], $runtime['repeat'] ?? []);
+    if ($enabled('disk')) {
+        $results = array_merge($results, health_watchdog_check_local_disks($cfg), health_watchdog_check_remote_disks($cfg));
+    }
+    if ($enabled('network')) {
+        $results = array_merge($results, health_watchdog_check_telegram($runtime['telegram']['token'], $cfg),
+            health_watchdog_check_tcp_targets($cfg), health_watchdog_check_http_targets($cfg));
+    }
+    if ($enabled('workers') && $pdo !== null) {
+        $results = array_merge($results, health_watchdog_check_workers($pdo, $cfg));
+    }
+    $pdo = null;
+
+    $cfg['server'] = health_watchdog_server_label();
+    [$runtime['incidents'], $messages] = health_watchdog_evaluate($runtime['incidents'] ?? [], $results, time(), $cfg);
+    if ($dryRun) {
+        foreach ($messages as $m) {
+            echo "---- would send ----\n{$m}\n";
+        }
+        return $results;
+    }
+    $outbox = array_merge($runtime['outbox'] ?? [], array_map(
+        static fn(string $m) => $m . "\nزمان: " . date('Y-m-d H:i'), $messages));
+    $outbox = array_slice($outbox, -HEALTH_WATCHDOG_OUTBOX_MAX);
+    $left = [];
+    foreach ($outbox as $i => $text) {
+        [$ok, $why] = health_watchdog_telegram_send($runtime['telegram']['token'], $runtime['telegram']['chat'], $text);
+        if (!$ok) {
+            Logger::warning('health_watchdog.telegram_failed', ['detail' => $why, 'pending' => count($outbox) - $i]);
+            $left = array_slice($outbox, $i); // keep order; the rest are retried next pass
+            break;
+        }
+    }
+    $runtime['outbox'] = $left;
+    foreach ($results as $r) {
+        if (!$r['ok']) {
+            Logger::warning('health_watchdog.check_failed', ['check' => $r['key'], 'severity' => $r['severity']]);
+        }
+    }
+    return $results;
+}
+
+/** Restart persistence. Best effort: on a full local disk the in-memory state carries on. */
+function health_watchdog_load_runtime(): array {
+    $file = health_watchdog_storage_dir() . '/state.json';
+    $data = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
+    return is_array($data) ? $data + ['incidents' => [], 'outbox' => [], 'telegram' => []] : ['incidents' => [], 'outbox' => [], 'telegram' => []];
+}
+
+function health_watchdog_save_runtime(array $runtime): void {
+    $dir = health_watchdog_storage_dir();
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true)) {
+        return;
+    }
+    $file = $dir . '/state.json';
+    // Holds the bot token (as .env does): owner-only.
+    if (@file_put_contents($file . '.tmp', json_encode($runtime, JSON_UNESCAPED_UNICODE)) !== false) {
+        @chmod($file . '.tmp', 0600);
+        @rename($file . '.tmp', $file);
+    }
+}
+
+/**
+ * For the scheduler (job `health-watchdog-heartbeat`): fails when the watchdog itself stopped
+ * writing its heartbeat, so a dead watchdog is reported through AlertManager. Returns [ok, message].
+ */
+function health_watchdog_heartbeat_status(PDO $pdo, int $staleMinutes): array {
+    try {
+        $beat = $pdo->query("SELECT beat_at FROM ellsms_health_heartbeat WHERE name = 'health-watchdog'")->fetchColumn();
+    } catch (Throwable $e) {
+        return [true, 'heartbeat table not available (migration 2026_12_19_health_watchdog.sql): skipped'];
+    }
+    if ($beat === false || $beat === null) {
+        return [true, 'the watchdog has not run yet'];
+    }
+    $age = time() - (int)strtotime((string)$beat);
+    return $age > $staleMinutes * 60
+        ? [false, "health-watchdog last wrote its heartbeat {$age}s ago: the container is stopped or stuck (docker compose ps health-watchdog)"]
+        : [true, "health-watchdog alive ({$age}s ago)"];
+}

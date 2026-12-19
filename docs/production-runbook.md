@@ -380,6 +380,7 @@ blocks, another:
 | `export-worker` | (separate from `worker`) | Off-request-path CSV report export generation — a multi-million-row export must never delay a scheduled send or a delivery-status poll, and a wedged export must not take the send pipeline down with it |
 | `report-summary-worker` | `cron/report-summary-worker.php` | Issue #7/#12's report-summary and daily-dimension aggregation, plus the send-dimension-log sidecar fold-in — added 2026-09-02 (existed and was tested well before, but had no compose service, so these aggregates never populated in a real `docker compose up` deployment) |
 | `provider-health-checker` | `cron/provider-health-check.php --loop` | Issue #16's active health probing (bounded-timeout TCP connect per configured gateway) — added 2026-09-02, same reason: the script and its tests predate this, but nothing ran it continuously |
+| `health-watchdog` | `cron/health-watchdog.php --loop` | Infrastructure watchdog: database (connection, writes — a full disk on the DB server —, connections), disks, network, scheduler and queue progress; alerts Telegram directly, also while the database is down (`docs/health-watchdog.md`). Exactly one; never scaled |
 | `mock-sms-gateway` | `mock/Dockerfile` | **Development/load-testing only — see §13.** Not part of the production send path |
 
 All workers (except the mock gateway) rely on the same atomic per-row claim/lease pattern

@@ -10,6 +10,11 @@ already-tested Telegram sender (`app/telegram.php`'s `telegram_send_message()`),
 existing email sender (`app/NotificationCenter.php`'s `notification_send_email()`), rather than
 adding a third implementation of either.
 
+**Infrastructure failures are not here.** The database, disk space, network, the scheduler and the
+send queues are watched by the separate `health-watchdog` container, which alerts the same Telegram
+chat without going through AlertManager, because AlertManager itself needs the database
+(`docs/health-watchdog.md`).
+
 ## Model
 
 `ellsms_alert_incidents` — one row per incident. `alert_key` is a bounded, code-defined identifier

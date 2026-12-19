@@ -1,0 +1,156 @@
+# Infrastructure watchdog (پایش زیرساخت) — `health-watchdog`
+
+A separate, always-on container that watches the infrastructure everything else depends on — the
+database, disk space, the network, the scheduler and the send queues — and sends a Telegram alert
+to the **same chat as every other alert** (`telegram_chat_id`, set on «هشدارها» `/admin/alerts` or
+`TELEGRAM_CHAT_ID`) when something breaks, then a ✅ message with how long it lasted when it is
+fixed.
+
+It exists because of a real incident: the database server's disk filled up and nothing said so. The
+other alerts (`docs/alerting.md`) all go through `AlertManager`, which stores its incidents in MySQL
+and reads the bot token from `ellsms_settings` — so they go silent exactly when the database is the
+problem.
+
+- Code: `app/HealthWatchdog.php` (checks + the pure state machine), `cron/health-watchdog.php` (CLI / loop).
+- Container: `health-watchdog` in `docker-compose.yml`, `php cron/health-watchdog.php --loop`.
+- Migration: `db/migrations/2026_12_19_health_watchdog.sql` (`ellsms_health_heartbeat`). Without it the
+  watchdog still runs, but the write probe and its own heartbeat are skipped.
+- Scheduler job: `health-watchdog-heartbeat` (every 5 min) — see [Who watches the watchdog](#who-watches-the-watchdog).
+- No API route, no customer-facing page (admin/operations only, so nothing in `public/guide.php`).
+
+## Independent of what it checks
+
+- **Own database connection** with a short timeout (`HEALTH_WATCHDOG_DB_TIMEOUT_SECONDS`, 5 s) and
+  a 10 s statement limit, opened fresh every pass — never `db()`, which has neither.
+- **Own incident state** in memory, mirrored to `storage/health-watchdog/state.json` (mode 0600, it
+  holds the bot token) so a restart neither re-sends nor forgets open incidents. If this server's own
+  disk is full the file write fails silently and the in-memory state carries on.
+- **Own Telegram sender.** The bot token and chat are read from `ellsms_settings`
+  (`telegram_bot_token`, `telegram_chat_id` — what `/admin/alerts` edits) whenever the database
+  answers; while it does not, the last values read are used, then `TELEGRAM_BOT_TOKEN` /
+  `TELEGRAM_CHAT_ID`. `HEALTH_WATCHDOG_TELEGRAM_CHAT_ID` sends these alerts to another chat.
+- **Outbox.** A message Telegram did not take (no network, Telegram blocked) is kept — up to 30,
+  oldest dropped first — and retried every pass, in order. A network outage is therefore reported as
+  soon as the network is back, with its start time and duration.
+- Repeat intervals are the alert system's: `ALERT_REPEAT_SECONDS_WARNING` / `_CRITICAL` /
+  `_EMERGENCY` (1800 / 300 / 120 s), with the values saved on `/admin/alerts` winning.
+
+Its alerts are not `ellsms_alert_incidents` rows: they do not appear in the «هشدارها» incident list
+and cannot be acknowledged there. A problem lasts until it is fixed; the repeat interval is the only
+throttle.
+
+## What it checks (every `HEALTH_WATCHDOG_INTERVAL_SECONDS`, 60 s)
+
+| Key | Group | Fails when | Severity |
+|---|---|---|---|
+| `db_connect` | database | no connection. The message says why (refused, timeout, DNS, access denied, too many connections, disk full) and whether the DB server's port answers TCP — i.e. network/server down vs MySQL down | critical (emergency if the error is «disk full») |
+| `db_latency` | database | `SELECT 1` takes longer than `HEALTH_WATCHDOG_DB_SLOW_MS` (2000) | warning |
+| `db_write` | database | the heartbeat write fails. **This is what catches a full disk on a database server we cannot log in to**: MySQL 1114 «table is full», 1021 «disk full», errno 28 «No space left on device», or a read-only server (1290) | emergency (disk full / read-only), otherwise critical |
+| `db_connections` | database | `Threads_connected` ≥ 80% / ≥ 95% of `max_connections` | warning / critical |
+| `db_error_log` | database | MySQL ≥ 8.0.22 logged «No space left» / «Disk is full» / «is full» in `performance_schema.error_log` in the last 10 minutes. Skipped silently when the server or the DB user cannot read it | emergency |
+| `disk:<name>` | disk | a path visible in the container is ≥ 80% / ≥ 90% full: `app=/var/www/html` (where `storage/`, backups and exports live) and `server=/hostfs` (this server's root, mounted read-only) | warning / critical |
+| `node_exporter:<name>` | disk | a configured node-exporter (another server) does not answer — the server or the network to it is down, and its disk is no longer watched | critical |
+| `disk:<name>:<mount>` | disk | a real filesystem on that server is ≥ 80% / ≥ 90% full (tmpfs, overlay, `/run`, Docker layers skipped) | warning / critical |
+| `net:telegram` | network | `getMe` on api.telegram.org fails (sent once the connection is back) | critical |
+| `net:<name>` | network | a `HEALTH_WATCHDOG_TCP_TARGETS` host:port does not accept a TCP connection | critical |
+| `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the app's `/health` and smpp-bridge's `/health`. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical |
+| `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
+| `queue:bulk`, `queue:schedule` | workers | the oldest due item of the bulk queue / scheduled sends has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck | critical |
+
+The `workers` checks need the database and are skipped while it is down; a skipped check keeps its
+state (it neither recovers nor re-alerts). SMS gateways themselves are watched by
+`provider-health-checker` (`docs/provider-health-model.md`), failing scheduler jobs by the scheduler
+(`docs/scheduler.md`), so neither is repeated here.
+
+Turn a whole group off with `HEALTH_WATCHDOG_DISABLED_CHECKS` (comma-separated: `database`, `disk`,
+`network`, `workers`).
+
+## Alert rules
+
+- A failure is announced after `HEALTH_WATCHDOG_CONFIRM_FAILURES` (2) consecutive failing passes,
+  so a single blip is not an incident; **emergencies are announced on the first pass**.
+- While it lasts it repeats every repeat interval of its severity («هنوز برقرار است», with how long).
+- If it gets worse (warning → critical) it is re-announced at once; it is never downgraded.
+- The first passing check after an announced failure sends one ✅ «برطرف شد» with the duration. A
+  failure that was never announced recovers silently.
+
+Example:
+
+```
+🚨 دیتابیس نمی‌تواند بنویسد
+دیسک سرور دیتابیس پر است و MySQL نمی‌تواند بنویسد.
+ارسال پیامک، پرداخت و ثبت گزارش‌ها کار نمی‌کند.
+خطا: SQLSTATE[HY000]: General error: 1114 The table 'ellsms_health_heartbeat' is full
+سرور: ellsms-prod
+زمان: 2026-12-19 14:02
+```
+
+## The database server's disk (separate server)
+
+The database runs on its own server, so its disk cannot be read from here. Two layers cover it:
+
+1. **Always on, nothing to install:** `db_write` and `db_error_log` see the moment MySQL can no
+   longer write — which is when the disk is already full.
+2. **Early warning (recommended):** run Prometheus' standard `node-exporter` on the database server
+   and point the watchdog at it; it then warns at 80% and 90%, long before MySQL fails:
+
+   ```bash
+   docker run -d --name node-exporter --restart unless-stopped --net host --pid host \
+     -v /:/host:ro,rslave prom/node-exporter:v1.8.2 --path.rootfs=/host
+   ```
+
+   Open port 9100 on the database server to the ELLSMS server only (firewall), then in ELLSMS's `.env`:
+
+   ```
+   HEALTH_WATCHDOG_NODE_EXPORTERS=db=http://<db-server-ip>:9100/metrics
+   ```
+
+   Several servers: `db=http://…/metrics,backup=http://…/metrics`. This also gives a «server
+   unreachable» alert when the database server or the network to it goes down.
+
+## Who watches the watchdog
+
+The watchdog writes `ellsms_health_heartbeat` (`name = 'health-watchdog'`) every pass. The scheduler
+job `health-watchdog-heartbeat` runs `php cron/health-watchdog.php --check-heartbeat` every 5 minutes
+and fails when the heartbeat is older than `HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES` (10); a failing
+scheduler job raises the usual `scheduler_job_failed:health-watchdog-heartbeat` alert. In the other
+direction, the watchdog alerts when the scheduler stops (`scheduler` check).
+
+## Operating it
+
+```bash
+docker compose up -d health-watchdog
+make health-watchdog-test-alert   # a 🧪 test message to the alert chat
+make health-watchdog-check        # one pass, every result printed, nothing sent (the heartbeat is still written)
+make health-watchdog-logs
+```
+
+Log lines: `health_watchdog.started`, `health_watchdog.check_failed` (per failing check and pass),
+`health_watchdog.telegram_failed`, `health_watchdog.pass_failed`,
+`health_watchdog.heartbeat_table_missing`.
+
+## Settings (`.env`)
+
+| Variable | Default | |
+|---|---|---|
+| `HEALTH_WATCHDOG_INTERVAL_SECONDS` | 60 | time between passes (min 10) |
+| `HEALTH_WATCHDOG_CONFIRM_FAILURES` | 2 | failing passes before a non-emergency is announced |
+| `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers` |
+| `HEALTH_WATCHDOG_SERVER_NAME` | container hostname | the «سرور:» line of every message |
+| `HEALTH_WATCHDOG_TELEGRAM_CHAT_ID` | — | another chat for these alerts (default: the alert chat) |
+| `HEALTH_WATCHDOG_DB_TIMEOUT_SECONDS` | 5 | connect timeout |
+| `HEALTH_WATCHDOG_DB_SLOW_MS` | 2000 | `db_latency` limit |
+| `HEALTH_WATCHDOG_DB_CONNECTIONS_WARN_PERCENT` / `_CRITICAL_PERCENT` | 80 / 95 | of `max_connections` |
+| `HEALTH_WATCHDOG_DISK_WARN_PERCENT` / `_CRITICAL_PERCENT` | 80 / 90 | disk used |
+| `HEALTH_WATCHDOG_DISK_PATHS` | `app=/var/www/html,server=/hostfs` | `name=path` inside the container |
+| `HEALTH_WATCHDOG_NODE_EXPORTERS` | — | `name=http://host:9100/metrics` of other servers |
+| `HEALTH_WATCHDOG_TCP_TARGETS` | — | `name=host:port`, e.g. a gateway's SMPP port or an internal service |
+| `HEALTH_WATCHDOG_HTTP_TARGETS` | app and smpp-bridge `/health` | `name=url`, 2xx expected |
+| `HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS` | 5 | TCP / HTTP timeout |
+| `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` | 10 | `scheduler` check |
+| `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` | 15 | `queue:*` checks |
+| `HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES` | 10 | the scheduler's `health-watchdog-heartbeat` job |
+| `HEALTH_WATCHDOG_STATE_DIR` | `storage/health-watchdog` | state file location |
+
+Tests: `tests/Unit/HealthWatchdogTest.php` (state machine, MySQL error classification, node-exporter
+parsing, disk thresholds, outbox retry).
