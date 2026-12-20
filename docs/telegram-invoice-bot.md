@@ -78,3 +78,12 @@ the admin panel's PNG button on the result, or ask for Imagick+Ghostscript to be
 - The webhook has no ELLSMS session and performs no `audit()` calls tied to an admin user;
   failures are logged via `Logger::warning('telegram.webhook.*', ...)` instead
   (`storage/logs/ellsms-YYYY-MM-DD.log`).
+
+## 5. The infrastructure alerts' «دیدم» button
+
+The same webhook also receives presses of the «✋ دیدم» button on infrastructure-watchdog alerts
+(`callback_query` with data `hwack:<id>`). `public/telegram-webhook.php` handles those first, before
+reading the database, checking the secret header and the chat against the watchdog's cache
+(`storage/health-watchdog/webhook.json`); everything else goes on to the `/invoice` handling above.
+Register the webhook without an `allowed_updates` list, or include `callback_query` in it. See
+`docs/health-watchdog.md` §The «دیدم» button.

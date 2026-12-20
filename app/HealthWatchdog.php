@@ -87,6 +87,8 @@ function health_watchdog_config(): array {
         'network_timeout' => health_watchdog_env_int('HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS', 5, 1),
         'scheduler_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES', 10, 2),
         'queue_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_QUEUE_STALE_MINUTES', 15, 1),
+        // Fetch «دیدم» presses with getUpdates when the bot has no webhook (0 = never poll).
+        'telegram_poll' => health_watchdog_env_int('HEALTH_WATCHDOG_TELEGRAM_POLL', 1) === 1,
         'heartbeat_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES', 10, 2),
     ];
 }
@@ -489,19 +491,24 @@ function health_watchdog_check_workers(PDO $pdo, array $cfg): array {
  * answers, otherwise the last values read from it, otherwise TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID.
  * HEALTH_WATCHDOG_TELEGRAM_CHAT_ID overrides the chat.
  *
- * @return array{token: string, chat: string}
+ * @return array{token: string, chat: string, webhook_secret: string}
  */
 function health_watchdog_telegram_target(?PDO $pdo, array $cached): array {
     $token = (string)($cached['token'] ?? '');
     $chat = (string)($cached['chat'] ?? '');
+    $webhookSecret = (string)($cached['webhook_secret'] ?? '');
     if ($pdo !== null) {
         try {
-            $st = $pdo->query("SELECT skey, svalue FROM ellsms_settings WHERE skey IN ('telegram_bot_token', 'telegram_chat_id')");
+            $st = $pdo->query("SELECT skey, svalue FROM ellsms_settings WHERE skey IN ('telegram_bot_token', 'telegram_chat_id', 'telegram_webhook_secret')");
             foreach ($st->fetchAll() as $row) {
                 if ((string)$row['svalue'] === '') {
                     continue;
                 }
-                $row['skey'] === 'telegram_bot_token' ? $token = (string)$row['svalue'] : $chat = (string)$row['svalue'];
+                match ((string)$row['skey']) {
+                    'telegram_bot_token' => $token = (string)$row['svalue'],
+                    'telegram_chat_id' => $chat = (string)$row['svalue'],
+                    default => $webhookSecret = (string)$row['svalue'],
+                };
             }
         } catch (Throwable) {
         }
@@ -509,19 +516,23 @@ function health_watchdog_telegram_target(?PDO $pdo, array $cached): array {
     $token = $token !== '' ? $token : (string)env('TELEGRAM_BOT_TOKEN', '');
     $chat = $chat !== '' ? $chat : (string)env('TELEGRAM_CHAT_ID', '');
     $override = (string)env('HEALTH_WATCHDOG_TELEGRAM_CHAT_ID', '');
-    return ['token' => $token, 'chat' => $override !== '' ? $override : $chat];
+    return ['token' => $token, 'chat' => $override !== '' ? $override : $chat, 'webhook_secret' => $webhookSecret];
 }
 
 /** @return array{0: bool, 1: string} */
-function health_watchdog_telegram_send(string $token, string $chat, string $text): array {
+function health_watchdog_telegram_send(string $token, string $chat, string $text, ?string $ackId = null): array {
     if (isset($GLOBALS['__health_watchdog_telegram'])) {
-        return ($GLOBALS['__health_watchdog_telegram'])($chat, $text);
+        return ($GLOBALS['__health_watchdog_telegram'])($chat, $text, $ackId);
     }
     if ($token === '' || $chat === '') {
         return [false, 'telegram not configured'];
     }
+    $fields = ['chat_id' => $chat, 'text' => $text];
+    if ($ackId !== null) {
+        $fields['reply_markup'] = json_encode(['inline_keyboard' => [[['text' => '✋ دیدم، دیگر تکرار نکن', 'callback_data' => 'hwack:' . $ackId]]]], JSON_UNESCAPED_UNICODE);
+    }
     $ch = curl_init("https://api.telegram.org/bot{$token}/sendMessage");
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query(['chat_id' => $chat, 'text' => $text]),
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($fields),
         CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 15]);
     $body = curl_exec($ch);
     if ($body === false) {
@@ -554,19 +565,26 @@ function health_watchdog_server_label(): string {
     return $name !== '' ? $name : (gethostname() ?: 'ELLSMS');
 }
 
+/** Short, stable id of one incident (one key, one start time): what the «دیدم» button carries. */
+function health_watchdog_incident_id(string $key, int $since): string {
+    return substr(hash('sha256', $key . '|' . $since), 0, 12);
+}
+
 /**
  * The pure core. Folds one pass of check results into the incident state and returns the messages
  * to send. Per key:
  *   - a failure is only announced after `confirm` consecutive failing passes (one network blip is
  *     not an incident), except emergencies, which are announced at once;
- *   - an announced failure repeats every `repeat[severity]` seconds while it lasts, and is
- *     re-announced at once when its severity rises;
+ *   - an announced failure repeats every `repeat[severity]` seconds while it lasts — unless someone
+ *     pressed «دیدم» (acknowledged) on it — and is re-announced at once when its severity rises,
+ *     which also lifts the acknowledgement;
  *   - the first passing result after an announced failure sends one ✅ recovery with how long it
  *     lasted; a failure that never reached `confirm` recovers silently.
  * Keys absent from $results (a check skipped because the database is down) keep their state.
+ * Every alert message carries its incident id (`ack`) for the button; a recovery carries none.
  *
- * @param array<string,array> $state  key => {failures, since, severity, alerted, last_sent, title}
- * @return array{0: array<string,array>, 1: list<string>}
+ * @param array<string,array> $state  key => {id, failures, since, severity, alerted, acked, last_sent, title}
+ * @return array{0: array<string,array>, 1: list<array{text: string, ack: ?string}>}
  */
 function health_watchdog_evaluate(array $state, array $results, int $now, array $cfg): array {
     $messages = [];
@@ -576,13 +594,14 @@ function health_watchdog_evaluate(array $state, array $results, int $now, array 
         $s = $state[$key] ?? null;
         if ($r['ok']) {
             if ($s !== null && !empty($s['alerted'])) {
-                $messages[] = "✅ برطرف شد: {$s['title']}\n" . 'مدت مشکل: ' . health_watchdog_duration($now - (int)$s['since']) . "\nسرور: {$server}";
+                $messages[] = ['text' => "✅ برطرف شد: {$s['title']}\n" . 'مدت مشکل: ' . health_watchdog_duration($now - (int)$s['since']) . "\nسرور: {$server}", 'ack' => null];
             }
             unset($state[$key]);
             continue;
         }
         $severity = (string)$r['severity'];
-        $s ??= ['failures' => 0, 'since' => $now, 'severity' => $severity, 'alerted' => false, 'last_sent' => 0, 'title' => $r['title']];
+        $s ??= ['failures' => 0, 'since' => $now, 'severity' => $severity, 'alerted' => false, 'acked' => false, 'last_sent' => 0, 'title' => $r['title']];
+        $s['id'] ??= health_watchdog_incident_id($key, (int)$s['since']);
         $s['failures']++;
         $escalated = !empty($s['alerted']) && HEALTH_WATCHDOG_SEVERITIES[$severity] > HEALTH_WATCHDOG_SEVERITIES[$s['severity']];
         if (empty($s['alerted']) || HEALTH_WATCHDOG_SEVERITIES[$severity] > HEALTH_WATCHDOG_SEVERITIES[$s['severity']]) {
@@ -595,19 +614,177 @@ function health_watchdog_evaluate(array $state, array $results, int $now, array 
             $send = $s['failures'] >= (int)$cfg['confirm'] || $severity === 'emergency';
         } elseif ($escalated) {
             $send = true;
-        } elseif ($now - (int)$s['last_sent'] >= (int)($cfg['repeat'][$s['severity']] ?? 1800)) {
+            $s['acked'] = false; // acknowledging a warning must not silence the critical it became
+        } elseif (empty($s['acked']) && $now - (int)$s['last_sent'] >= (int)($cfg['repeat'][$s['severity']] ?? 1800)) {
             $send = $repeat = true;
         }
         if ($send) {
             $head = health_watchdog_severity_icon($s['severity']) . ' ' . ($repeat ? 'هنوز برقرار است: ' : '') . $r['title'];
             $tail = "\nسرور: {$server}" . ($repeat || $escalated ? "\nاز " . health_watchdog_duration($now - (int)$s['since']) . ' پیش' : '');
-            $messages[] = $head . "\n" . trim((string)$r['detail']) . $tail;
+            $messages[] = ['text' => $head . "\n" . trim((string)$r['detail']) . $tail, 'ack' => (string)$s['id']];
             $s['alerted'] = true;
             $s['last_sent'] = $now;
         }
         $state[$key] = $s;
     }
     return [$state, $messages];
+}
+
+/**
+ * Marks the incident with $id acknowledged. Returns its title, or null when no open incident has that
+ * id (already recovered, or a button on an old message).
+ */
+function health_watchdog_apply_ack(array &$state, string $id): ?string {
+    foreach ($state as $key => $s) {
+        if (($s['id'] ?? null) === $id && !empty($s['alerted'])) {
+            $state[$key]['acked'] = true;
+            return (string)$s['title'];
+        }
+    }
+    return null;
+}
+
+/* ---------------------------------------------------------------- the «دیدم» button */
+
+/**
+ * A press of the button reaches us one of two ways:
+ *   - the bot has a webhook (the invoice bot, docs/telegram-invoice-bot.md): Telegram posts the
+ *     press to public/telegram-webhook.php, which checks it against webhook.json below (so it works
+ *     while the database is down), answers it, and drops a file in storage/health-watchdog/acks/;
+ *   - no webhook: the watchdog fetches presses itself with getUpdates (callback_query only).
+ * Either way the watchdog applies the acks at its next pass.
+ */
+function health_watchdog_acks_dir(): string {
+    return health_watchdog_storage_dir() . '/acks';
+}
+
+/** What telegram-webhook.php needs to accept a press without the database: written every pass. */
+function health_watchdog_save_webhook_cache(array $telegram): void {
+    $dir = health_watchdog_storage_dir();
+    foreach ([$dir, health_watchdog_acks_dir()] as $d) {
+        if (!is_dir($d)) {
+            @mkdir($d, 0700, true);
+        }
+        @chown($d, 'www-data'); // the web server writes acks; root (this process) can always read
+    }
+    $file = $dir . '/webhook.json';
+    $data = json_encode(['secret' => (string)($telegram['webhook_secret'] ?? ''), 'chat' => (string)($telegram['chat'] ?? ''),
+        'token' => (string)($telegram['token'] ?? '')]);
+    if (@file_get_contents($file) !== $data && @file_put_contents($file . '.tmp', $data) !== false) {
+        @chmod($file . '.tmp', 0600);
+        @chown($file . '.tmp', 'www-data');
+        @rename($file . '.tmp', $file);
+    }
+}
+
+/** Calls a Bot API method. @return array|null the decoded `result`, null on failure. */
+function health_watchdog_telegram_call(string $token, string $method, array $fields, int $timeout = 10): mixed {
+    if (isset($GLOBALS['__health_watchdog_telegram_call'])) {
+        return ($GLOBALS['__health_watchdog_telegram_call'])($method, $fields);
+    }
+    if ($token === '') {
+        return null;
+    }
+    $ch = curl_init("https://api.telegram.org/bot{$token}/{$method}");
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($fields), CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => $timeout]);
+    $body = curl_exec($ch);
+    $decoded = is_string($body) ? json_decode($body, true) : null;
+    return is_array($decoded) && !empty($decoded['ok']) ? ($decoded['result'] ?? true) : null;
+}
+
+function health_watchdog_person(array $from): string {
+    $name = trim((string)($from['first_name'] ?? '') . ' ' . (string)($from['last_name'] ?? ''));
+    if (!empty($from['username'])) {
+        $name .= ($name !== '' ? ' ' : '') . '@' . $from['username'];
+    }
+    return $name !== '' ? $name : 'یک نفر';
+}
+
+/**
+ * Handles one callback_query (from getUpdates or the webhook): only «hwack:<id>» presses made in the
+ * alert chat count. Answers the press, replaces the button with who pressed it, and returns
+ * [id, who] — or null when the press is not ours / not allowed.
+ *
+ * @return array{0: string, 1: string}|null
+ */
+function health_watchdog_handle_callback(array $cb, string $token, string $alertChat): ?array {
+    $data = (string)($cb['data'] ?? '');
+    if (!preg_match('/^hwack:([0-9a-f]{12})$/', $data, $m)) {
+        return null;
+    }
+    $chat = (string)($cb['message']['chat']['id'] ?? '');
+    if ($alertChat === '' || $chat !== $alertChat) {
+        health_watchdog_telegram_call($token, 'answerCallbackQuery', ['callback_query_id' => (string)($cb['id'] ?? ''), 'text' => 'مجاز نیست.']);
+        return null;
+    }
+    $who = health_watchdog_person((array)($cb['from'] ?? []));
+    health_watchdog_telegram_call($token, 'answerCallbackQuery', ['callback_query_id' => (string)($cb['id'] ?? ''),
+        'text' => 'ثبت شد؛ تا برطرف شدن یا بدتر شدن مشکل تکرار نمی‌شود.']);
+    if (isset($cb['message']['message_id'])) {
+        health_watchdog_telegram_call($token, 'editMessageReplyMarkup', ['chat_id' => $chat, 'message_id' => (int)$cb['message']['message_id'],
+            'reply_markup' => json_encode(['inline_keyboard' => [[['text' => "✅ دیده شد: {$who}", 'callback_data' => 'hwack:seen']]]], JSON_UNESCAPED_UNICODE)]);
+    }
+    return [$m[1], $who];
+}
+
+/**
+ * The webhook side (public/telegram-webhook.php): runs before anything that needs the database.
+ * Returns true when $update was a «دیدم» press (handled or rejected), false to let the page go on.
+ */
+function health_watchdog_webhook_callback(array $update, string $givenSecret): bool {
+    $cb = $update['callback_query'] ?? null;
+    if (!is_array($cb) || !str_starts_with((string)($cb['data'] ?? ''), 'hwack:')) {
+        return false;
+    }
+    $cache = json_decode((string)@file_get_contents(health_watchdog_storage_dir() . '/webhook.json'), true);
+    if (!is_array($cache) || (string)($cache['secret'] ?? '') === '' || !hash_equals((string)$cache['secret'], $givenSecret)) {
+        return true; // not verifiable: ignored (the normal secret check would reject it anyway)
+    }
+    $result = health_watchdog_handle_callback($cb, (string)($cache['token'] ?? ''), (string)($cache['chat'] ?? ''));
+    if ($result !== null) {
+        @file_put_contents(health_watchdog_acks_dir() . '/' . $result[0], json_encode(['by' => $result[1], 'at' => time()], JSON_UNESCAPED_UNICODE));
+    }
+    return true;
+}
+
+/**
+ * Collects presses for this pass: ack files the webhook left, plus — when the bot has no webhook —
+ * callback_query updates from getUpdates. @return list<array{0: string, 1: string}> [id, who]
+ */
+function health_watchdog_collect_acks(array &$runtime, array $cfg): array {
+    $acks = [];
+    foreach (glob(health_watchdog_acks_dir() . '/*') ?: [] as $file) {
+        $data = json_decode((string)@file_get_contents($file), true);
+        $acks[] = [basename($file), (string)($data['by'] ?? 'یک نفر')];
+        @unlink($file);
+    }
+    $token = (string)($runtime['telegram']['token'] ?? '');
+    if ($token === '' || !$cfg['telegram_poll']) {
+        return $acks;
+    }
+    // Whether the bot has a webhook, re-checked every 10 minutes: with one, getUpdates is refused
+    // and presses come through the webhook instead.
+    if (time() - (int)($runtime['tg_webhook_checked_at'] ?? 0) >= 600) {
+        $info = health_watchdog_telegram_call($token, 'getWebhookInfo', [], 5);
+        if (is_array($info)) {
+            $runtime['tg_webhook'] = (string)($info['url'] ?? '') !== '';
+            $runtime['tg_webhook_checked_at'] = time();
+        }
+    }
+    if (!empty($runtime['tg_webhook']) || !isset($runtime['tg_webhook'])) {
+        return $acks;
+    }
+    $updates = health_watchdog_telegram_call($token, 'getUpdates', ['offset' => (int)($runtime['tg_offset'] ?? 0), 'timeout' => 0,
+        'allowed_updates' => json_encode(['callback_query'])], 10);
+    foreach (is_array($updates) ? $updates : [] as $u) {
+        $runtime['tg_offset'] = max((int)($runtime['tg_offset'] ?? 0), (int)($u['update_id'] ?? 0) + 1);
+        if (is_array($u['callback_query'] ?? null)
+            && ($r = health_watchdog_handle_callback($u['callback_query'], $token, (string)($runtime['telegram']['chat'] ?? ''))) !== null) {
+            $acks[] = $r;
+        }
+    }
+    return $acks;
 }
 
 /* ---------------------------------------------------------------- one pass */
@@ -654,19 +831,37 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
     $pdo = null;
 
     $cfg['server'] = health_watchdog_server_label();
-    [$runtime['incidents'], $messages] = health_watchdog_evaluate($runtime['incidents'] ?? [], $results, time(), $cfg);
+    $incidents = $runtime['incidents'] ?? [];
+    $ackNotes = [];
+    if (!$dryRun) {
+        health_watchdog_save_webhook_cache($runtime['telegram']);
+        foreach (health_watchdog_collect_acks($runtime, $cfg) as [$id, $who]) {
+            if (($title = health_watchdog_apply_ack($incidents, $id)) !== null) {
+                Logger::info('health_watchdog.acknowledged', ['incident' => $id]);
+                $ackNotes[] = ['text' => "✋ {$who} هشدار «{$title}» را دید؛ تا برطرف شدن (یا بدتر شدن) تکرار نمی‌شود.", 'ack' => null];
+            }
+        }
+    }
+    [$runtime['incidents'], $messages] = health_watchdog_evaluate($incidents, $results, time(), $cfg);
     if ($dryRun) {
         foreach ($messages as $m) {
-            echo "---- would send ----\n{$m}\n";
+            echo "---- would send ----\n{$m['text']}\n";
         }
         return $results;
     }
-    $outbox = array_merge($runtime['outbox'] ?? [], array_map(
-        static fn(string $m) => $m . "\nزمان: " . date('Y-m-d H:i'), $messages));
+    $stamp = "\nزمان: " . date('Y-m-d H:i');
+    $outbox = array_merge(
+        // Entries kept by an older version were plain strings.
+        array_map(static fn($m) => is_array($m) ? $m : ['text' => (string)$m, 'ack' => null], $runtime['outbox'] ?? []),
+        $ackNotes,
+        array_map(static fn(array $m) => ['text' => $m['text'] . $stamp, 'ack' => $m['ack']], $messages));
     $outbox = array_slice($outbox, -HEALTH_WATCHDOG_OUTBOX_MAX);
     $left = [];
-    foreach ($outbox as $i => $text) {
-        [$ok, $why] = health_watchdog_telegram_send($runtime['telegram']['token'], $runtime['telegram']['chat'], $text);
+    foreach ($outbox as $i => $item) {
+        // A held alert whose incident has since been acknowledged or resolved still goes out, but
+        // without a button nobody needs any more.
+        $ack = $item['ack'] !== null && in_array($item['ack'], array_column($runtime['incidents'], 'id'), true) ? $item['ack'] : null;
+        [$ok, $why] = health_watchdog_telegram_send($runtime['telegram']['token'], $runtime['telegram']['chat'], $item['text'], $ack);
         if (!$ok) {
             Logger::warning('health_watchdog.telegram_failed', ['detail' => $why, 'pending' => count($outbox) - $i]);
             $left = array_slice($outbox, $i); // keep order; the rest are retried next pass

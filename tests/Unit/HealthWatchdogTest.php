@@ -24,7 +24,8 @@ final class HealthWatchdogTest extends TestCase
     }
 
     protected function tearDown(): void {
-        unset($GLOBALS['__health_watchdog_http'], $GLOBALS['__health_watchdog_telegram']);
+        unset($GLOBALS['__health_watchdog_http'], $GLOBALS['__health_watchdog_telegram'], $GLOBALS['__health_watchdog_telegram_call']);
+        putenv('HEALTH_WATCHDOG_STATE_DIR');
     }
 
     public function testFailureIsAnnouncedAfterConfirmationThenRepeatsThenRecovers(): void
@@ -35,15 +36,15 @@ final class HealthWatchdogTest extends TestCase
 
         [$s, $m] = \health_watchdog_evaluate($s, [$fail], 1060, $this->cfg());
         $this->assertCount(1, $m);
-        $this->assertStringContainsString('⛔ اتصال به دیتابیس برقرار نیست', $m[0]);
-        $this->assertStringContainsString('srv', $m[0]);
+        $this->assertStringContainsString('⛔ اتصال به دیتابیس برقرار نیست', $m[0]['text']);
+        $this->assertStringContainsString('srv', $m[0]['text']);
 
         [$s, $m] = \health_watchdog_evaluate($s, [$fail], 1200, $this->cfg());
         $this->assertSame([], $m, 'no repeat before the critical interval');
 
         [$s, $m] = \health_watchdog_evaluate($s, [$fail], 1361, $this->cfg());
         $this->assertCount(1, $m);
-        $this->assertStringContainsString('هنوز برقرار است', $m[0]);
+        $this->assertStringContainsString('هنوز برقرار است', $m[0]['text']);
 
         // A check that did not run (database down) keeps its state.
         [$s, $m] = \health_watchdog_evaluate($s, [], 1400, $this->cfg());
@@ -51,8 +52,8 @@ final class HealthWatchdogTest extends TestCase
 
         [$s, $m] = \health_watchdog_evaluate($s, [\health_watchdog_ok('db_connect', 'x')], 1600, $this->cfg());
         $this->assertCount(1, $m);
-        $this->assertStringContainsString('✅ برطرف شد: اتصال به دیتابیس برقرار نیست', $m[0]);
-        $this->assertStringContainsString('10 دقیقه', $m[0]);
+        $this->assertStringContainsString('✅ برطرف شد: اتصال به دیتابیس برقرار نیست', $m[0]['text']);
+        $this->assertStringContainsString('10 دقیقه', $m[0]['text']);
         $this->assertSame([], $s);
     }
 
@@ -65,7 +66,7 @@ final class HealthWatchdogTest extends TestCase
 
         [, $m] = \health_watchdog_evaluate([], [\health_watchdog_fail('db_write', 'emergency', 'دیتابیس نمی‌تواند بنویسد', 'full')], 1, $this->cfg());
         $this->assertCount(1, $m);
-        $this->assertStringStartsWith('🚨', $m[0]);
+        $this->assertStringStartsWith('🚨', $m[0]['text']);
     }
 
     public function testEscalationIsSentAtOnce(): void
@@ -76,7 +77,7 @@ final class HealthWatchdogTest extends TestCase
         $this->assertCount(1, $m);
         [$s, $m] = \health_watchdog_evaluate($s, [\health_watchdog_fail('disk:db:/', 'critical', 'دیسک رو به اتمام', '93%')], 3, $this->cfg());
         $this->assertCount(1, $m);
-        $this->assertStringStartsWith('⛔', $m[0]);
+        $this->assertStringStartsWith('⛔', $m[0]['text']);
         // Back to warning: no downgrade, no new message.
         [$s, $m] = \health_watchdog_evaluate($s, [$warn], 4, $this->cfg());
         $this->assertSame([], $m);
@@ -156,7 +157,9 @@ TXT;
             $sent[] = $text;
             return [true, 'ok'];
         };
+        putenv('HEALTH_WATCHDOG_STATE_DIR=' . sys_get_temp_dir() . '/hw-test-' . bin2hex(random_bytes(4)));
         $cfg = \health_watchdog_config();
+        $cfg['telegram_poll'] = false;
         $cfg['disabled'] = ['database', 'disk', 'workers'];
         $cfg['tcp_targets'] = [];
         $cfg['http_targets'] = ['app' => 'http://app/health'];
@@ -174,6 +177,58 @@ TXT;
         $this->assertCount(4, $sent, 'the two held alerts, then their two recoveries');
         $this->assertStringContainsString('تلگرام', $sent[0]);
         $this->assertStringContainsString('✅', $sent[3]);
+    }
+
+    public function testAcknowledgedIncidentStopsRepeatingUntilItEscalatesOrRecovers(): void
+    {
+        $fail = \health_watchdog_fail('queue:bulk', 'warning', 'صف ارسال انبوه جلو نمی‌رود', 'd');
+        [$s, $m] = \health_watchdog_evaluate([], [$fail], 0, $this->cfg());
+        [$s, $m] = \health_watchdog_evaluate($s, [$fail], 60, $this->cfg());
+        $id = $m[0]['ack'];
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{12}$/', $id);
+
+        $this->assertNull(\health_watchdog_apply_ack($s, 'aaaaaaaaaaaa'));
+        $this->assertSame('صف ارسال انبوه جلو نمی‌رود', \health_watchdog_apply_ack($s, $id));
+
+        [$s, $m] = \health_watchdog_evaluate($s, [$fail], 60 + 5000, $this->cfg());
+        $this->assertSame([], $m, 'acknowledged: no repeat');
+
+        [$s, $m] = \health_watchdog_evaluate($s, [\health_watchdog_fail('queue:bulk', 'critical', 'صف ارسال انبوه جلو نمی‌رود', 'd')], 5100, $this->cfg());
+        $this->assertCount(1, $m, 'escalation is announced despite the acknowledgement');
+        $this->assertSame($id, $m[0]['ack']);
+        $this->assertFalse($s['queue:bulk']['acked']);
+
+        [, $m] = \health_watchdog_evaluate($s, [\health_watchdog_ok('queue:bulk', 'x')], 5200, $this->cfg());
+        $this->assertStringStartsWith('✅', $m[0]['text']);
+        $this->assertNull($m[0]['ack']);
+    }
+
+    public function testButtonPressesAreAcceptedOnlyFromTheAlertChatAndThroughTheWebhookSecret(): void
+    {
+        $calls = [];
+        $GLOBALS['__health_watchdog_telegram_call'] = static function (string $method, array $fields) use (&$calls) {
+            $calls[] = $method;
+            return true;
+        };
+        $cb = ['id' => '1', 'data' => 'hwack:0123456789ab', 'from' => ['first_name' => 'Ali', 'username' => 'ali'],
+            'message' => ['message_id' => 7, 'chat' => ['id' => -100]]];
+        $this->assertSame(['0123456789ab', 'Ali @ali'], \health_watchdog_handle_callback($cb, 't', '-100'));
+        $this->assertSame(['answerCallbackQuery', 'editMessageReplyMarkup'], $calls);
+        $this->assertNull(\health_watchdog_handle_callback($cb, 't', '-999'), 'another chat');
+        $this->assertNull(\health_watchdog_handle_callback(['data' => 'hwack:seen'] + $cb, 't', '-100'));
+
+        $dir = sys_get_temp_dir() . '/hw-test-' . bin2hex(random_bytes(4));
+        putenv('HEALTH_WATCHDOG_STATE_DIR=' . $dir);
+        \health_watchdog_save_webhook_cache(['token' => 't', 'chat' => '-100', 'webhook_secret' => 's3cret']);
+        $this->assertFalse(\health_watchdog_webhook_callback(['message' => ['text' => '/invoice']], 's3cret'), 'not ours: the page goes on');
+        $this->assertTrue(\health_watchdog_webhook_callback(['callback_query' => $cb], 'wrong'));
+        $this->assertSame([], glob($dir . '/acks/*'));
+        $this->assertTrue(\health_watchdog_webhook_callback(['callback_query' => $cb], 's3cret'));
+        $this->assertFileExists($dir . '/acks/0123456789ab');
+
+        $runtime = ['telegram' => ['token' => '', 'chat' => '-100']];
+        $this->assertSame([['0123456789ab', 'Ali @ali']], \health_watchdog_collect_acks($runtime, ['telegram_poll' => false]));
+        $this->assertSame([], glob($dir . '/acks/*'), 'consumed');
     }
 
     public function testNamedLists(): void

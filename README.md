@@ -495,7 +495,7 @@ through its node-exporter: `HEALTH_WATCHDOG_NODE_EXPORTERS`) are below 80% / 90%
 app, smpp-bridge and any extra host:port answer; and that the scheduler and the send queues are
 moving. A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
 other alert**, repeats at the alert repeat interval while it lasts, and a ✅ message follows when it
-is fixed. It is independent of `AlertManager` and keeps alerting while the database is down; messages
+is fixed; a «✋ دیدم» button on each alert stops its repeats (until it gets worse or is fixed). It is independent of `AlertManager` and keeps alerting while the database is down; messages
 Telegram did not take are retried. The scheduler job `health-watchdog-heartbeat` alerts if the
 watchdog itself stops. Migration `db/migrations/2026_12_19_health_watchdog.sql`; `make
 health-watchdog-test-alert`, `make health-watchdog-check`; settings `HEALTH_WATCHDOG_*`. No API

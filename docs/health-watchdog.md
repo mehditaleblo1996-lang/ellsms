@@ -35,9 +35,8 @@ problem.
 - Repeat intervals are the alert system's: `ALERT_REPEAT_SECONDS_WARNING` / `_CRITICAL` /
   `_EMERGENCY` (1800 / 300 / 120 s), with the values saved on `/admin/alerts` winning.
 
-Its alerts are not `ellsms_alert_incidents` rows: they do not appear in the «هشدارها» incident list
-and cannot be acknowledged there. A problem lasts until it is fixed; the repeat interval is the only
-throttle.
+Its alerts are not `ellsms_alert_incidents` rows: they do not appear in the «هشدارها» incident list.
+They are acknowledged in Telegram instead — see [The «دیدم» button](#the-دیدم-button).
 
 ## What it checks (every `HEALTH_WATCHDOG_INTERVAL_SECONDS`, 60 s)
 
@@ -73,6 +72,34 @@ Turn a whole group off with `HEALTH_WATCHDOG_DISABLED_CHECKS` (comma-separated: 
 - If it gets worse (warning → critical) it is re-announced at once; it is never downgraded.
 - The first passing check after an announced failure sends one ✅ «برطرف شد» with the duration. A
   failure that was never announced recovers silently.
+
+## The «دیدم» button
+
+Every alert message carries a button «✋ دیدم، دیگر تکرار نکن». Pressing it:
+
+- stops the repeats of that incident; it stays open, and its ✅ recovery is still sent;
+- replaces the button with «✅ دیده شد: <name>» and posts «✋ <name> هشدار «…» را دید» to the chat, so
+  everyone in a group sees who took it;
+- is lifted when the problem gets worse (warning → critical, critical → emergency): that is announced
+  again, with a new button. A new incident of the same check after a recovery starts unacknowledged.
+
+Only presses made in the alert chat count. How a press reaches the watchdog depends on the bot:
+
+- **The bot has a webhook** (the invoice bot, `docs/telegram-invoice-bot.md`): Telegram posts the
+  press to `public/telegram-webhook.php`. That page handles it **before reading the database** — it
+  checks the `X-Telegram-Bot-Api-Secret-Token` header and the chat against
+  `storage/health-watchdog/webhook.json`, which the watchdog rewrites every pass from
+  `telegram_webhook_secret` / the alert chat / the bot token — answers it and leaves a file in
+  `storage/health-watchdog/acks/`. The button therefore works during a database outage, as long as
+  the app answers. If the webhook was registered with an `allowed_updates` list, it must include
+  `callback_query`.
+- **No webhook:** the watchdog fetches presses itself every pass with `getUpdates`
+  (`allowed_updates=["callback_query"]`). This confirms (drops) any other pending update of the bot,
+  which nothing else reads without a webhook. Set `HEALTH_WATCHDOG_TELEGRAM_POLL=0` if another
+  program polls this bot.
+
+Either way the acknowledgement takes effect at the next pass (within `HEALTH_WATCHDOG_INTERVAL_SECONDS`).
+Acknowledgements live in the watchdog's state (`state.json`), like the incidents.
 
 Example:
 
@@ -125,7 +152,7 @@ make health-watchdog-check        # one pass, every result printed, nothing sent
 make health-watchdog-logs
 ```
 
-Log lines: `health_watchdog.started`, `health_watchdog.check_failed` (per failing check and pass),
+Log lines: `health_watchdog.started`, `health_watchdog.acknowledged`, `health_watchdog.check_failed` (per failing check and pass),
 `health_watchdog.telegram_failed`, `health_watchdog.pass_failed`,
 `health_watchdog.heartbeat_table_missing`.
 
@@ -138,6 +165,7 @@ Log lines: `health_watchdog.started`, `health_watchdog.check_failed` (per failin
 | `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers` |
 | `HEALTH_WATCHDOG_SERVER_NAME` | container hostname | the «سرور:» line of every message |
 | `HEALTH_WATCHDOG_TELEGRAM_CHAT_ID` | — | another chat for these alerts (default: the alert chat) |
+| `HEALTH_WATCHDOG_TELEGRAM_POLL` | 1 | fetch «دیدم» presses with `getUpdates` when the bot has no webhook; 0 = never |
 | `HEALTH_WATCHDOG_DB_TIMEOUT_SECONDS` | 5 | connect timeout |
 | `HEALTH_WATCHDOG_DB_SLOW_MS` | 2000 | `db_latency` limit |
 | `HEALTH_WATCHDOG_DB_CONNECTIONS_WARN_PERCENT` / `_CRITICAL_PERCENT` | 80 / 95 | of `max_connections` |
@@ -152,5 +180,5 @@ Log lines: `health_watchdog.started`, `health_watchdog.check_failed` (per failin
 | `HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES` | 10 | the scheduler's `health-watchdog-heartbeat` job |
 | `HEALTH_WATCHDOG_STATE_DIR` | `storage/health-watchdog` | state file location |
 
-Tests: `tests/Unit/HealthWatchdogTest.php` (state machine, MySQL error classification, node-exporter
-parsing, disk thresholds, outbox retry).
+Tests: `tests/Unit/HealthWatchdogTest.php` (state machine, acknowledgement, button presses through the
+webhook and its secret, MySQL error classification, node-exporter parsing, disk thresholds, outbox retry).

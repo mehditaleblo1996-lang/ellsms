@@ -27,6 +27,16 @@ function telegram_webhook_ack(): never {
     exit;
 }
 
+// «دیدم» on an infrastructure alert (app/HealthWatchdog.php, docs/health-watchdog.md): checked against
+// the watchdog's own cache of the secret and chat, BEFORE anything below reads the database — the
+// button must work during the very database outage it is announcing.
+$raw = file_get_contents('php://input');
+$update = json_decode((string)$raw, true);
+require_once __DIR__ . '/../app/HealthWatchdog.php';
+if (is_array($update) && health_watchdog_webhook_callback($update, (string)($_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? ''))) {
+    telegram_webhook_ack();
+}
+
 $configuredSecret = telegram_webhook_secret();
 $givenSecret = $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? '';
 if ($configuredSecret === '' || !hash_equals($configuredSecret, $givenSecret)) {
@@ -36,8 +46,6 @@ if ($configuredSecret === '' || !hash_equals($configuredSecret, $givenSecret)) {
     exit;
 }
 
-$raw = file_get_contents('php://input');
-$update = json_decode((string)$raw, true);
 $message = (is_array($update) ? ($update['message'] ?? $update['channel_post'] ?? null) : null);
 if (!is_array($message)) telegram_webhook_ack();
 
