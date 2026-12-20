@@ -454,8 +454,16 @@ function health_watchdog_check_workers(PDO $pdo, array $cfg): array {
     }
 
     $queues = [
-        'queue:bulk' => ['صف ارسال انبوه', "SELECT TIMESTAMPDIFF(SECOND, MIN(IFNULL(next_attempt_at, created_at)), NOW()) FROM ellsms_bulk_items
-                                              WHERE status = 'pending' AND IFNULL(next_attempt_at, created_at) <= NOW()"],
+        // Only what the worker would actually claim now (run_bulk_send_pass()): items of a job that is
+        // waiting to start or running — never the leftover 'pending' rows of a job that is already
+        // done or cancelled, which nothing will ever send — and, for a gradual («ارسال تدریجی») job,
+        // counted from when its next batch window opened, not from when the row was created.
+        'queue:bulk' => ['صف ارسال انبوه', "SELECT MAX(TIMESTAMPDIFF(SECOND, GREATEST(IFNULL(i.next_attempt_at, i.created_at),
+                                                  IFNULL(DATE_ADD(j.last_throttle_at, INTERVAL j.throttle_minutes MINUTE), '1970-01-01')), NOW()))
+                                              FROM ellsms_bulk_jobs j
+                                              JOIN ellsms_bulk_items i ON i.job_id = j.id AND i.status = 'pending'
+                                              WHERE j.status IN ('pending', 'processing')
+                                                AND IFNULL(i.next_attempt_at, i.created_at) <= NOW()"],
         'queue:schedule' => ['صف ارسال‌های زمان‌بندی‌شده', "SELECT TIMESTAMPDIFF(SECOND, MIN(IFNULL(next_attempt_at, run_at)), NOW()) FROM ellsms_schedule
                                               WHERE status = 'active' AND IFNULL(next_attempt_at, run_at) <= NOW()"],
     ];

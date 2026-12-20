@@ -55,7 +55,7 @@ throttle.
 | `net:<name>` | network | a `HEALTH_WATCHDOG_TCP_TARGETS` host:port does not accept a TCP connection | critical |
 | `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the app's `/health` and smpp-bridge's `/health`. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical |
 | `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
-| `queue:bulk`, `queue:schedule` | workers | the oldest due item of the bulk queue / scheduled sends has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck | critical |
+| `queue:bulk`, `queue:schedule` | workers | an item the worker would claim right now has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck. Bulk: only items of jobs that are waiting to start or running (`pending` / `processing`); leftover `pending` rows of a `done` / `cancelled` job are ignored (the worker never sends them), and a gradual job's items count from when its next batch window opened. Scheduled sends: `active` rows past their due time | critical |
 
 The `workers` checks need the database and are skipped while it is down; a skipped check keeps its
 state (it neither recovers nor re-alerts). SMS gateways themselves are watched by
