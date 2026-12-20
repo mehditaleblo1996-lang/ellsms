@@ -168,15 +168,16 @@ TXT;
 
         \health_watchdog_pass($runtime, $cfg);
         $this->assertSame([], $sent);
-        $this->assertCount(2, $runtime['outbox'], 'telegram + app alerts kept for later');
+        $this->assertCount(1, $runtime['outbox'], 'the app alert is kept for later; Telegram being unreachable is not an alert of its own');
 
         $up = true;
         $GLOBALS['__health_watchdog_http'] = static fn(): array => ['status' => 200, 'error' => '', 'body' => '{}'];
         \health_watchdog_pass($runtime, $cfg);
         $this->assertSame([], $runtime['outbox']);
-        $this->assertCount(4, $sent, 'the two held alerts, then their two recoveries');
-        $this->assertStringContainsString('تلگرام', $sent[0]);
-        $this->assertStringContainsString('✅', $sent[3]);
+        $this->assertCount(2, $sent, 'the held alert, then its recovery');
+        $this->assertStringContainsString('«app»', $sent[0]);
+        $this->assertStringContainsString('✅', $sent[1]);
+        $this->assertStringNotContainsString('تلگرام', implode("\n", $sent));
     }
 
     public function testAcknowledgedIncidentStopsRepeatingUntilItEscalatesOrRecovers(): void

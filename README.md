@@ -491,7 +491,7 @@ The `health-watchdog` container (`cron/health-watchdog.php --loop`, `app/HealthW
 every minute that the database answers, is fast, can still **write** (a full disk on the separate
 database server shows up as MySQL «table is full» / «No space left» on its write probe), has free
 connections and has not logged «disk full»; that this server's disks (and the database server's,
-through its node-exporter: `HEALTH_WATCHDOG_NODE_EXPORTERS`) are below 80% / 90%; that Telegram, the
+through its node-exporter: `HEALTH_WATCHDOG_NODE_EXPORTERS`) are below 80% / 90%; that the
 app, smpp-bridge and any extra host:port answer; and that the scheduler and the send queues are
 moving. A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
 other alert**, repeats at the alert repeat interval while it lasts, and a ✅ message follows when it

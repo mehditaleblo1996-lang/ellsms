@@ -682,7 +682,7 @@ services:
   # Infrastructure watchdog (cron/health-watchdog.php, docs/health-watchdog.md): the database
   # (reachable, fast, still writable — a full disk on the DB server shows up here —, connections,
   # MySQL's own «disk full» log), disks (this server's through /hostfs, the DB server's through its
-  # node-exporter: HEALTH_WATCHDOG_NODE_EXPORTERS), the network (Telegram, app, smpp-bridge, extra
+  # node-exporter: HEALTH_WATCHDOG_NODE_EXPORTERS), the network (app, smpp-bridge, extra
   # targets) and whether the scheduler and send queues move. Alerts the admin Telegram chat when one
   # breaks and when it recovers. Its OWN container, deliberately independent of everything it checks:
   # it does not use AlertManager (which lives in the database) and keeps working, and alerting,

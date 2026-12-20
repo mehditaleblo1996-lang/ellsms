@@ -5,7 +5,7 @@
  * A separate, always-on process (cron/health-watchdog.php --loop, the `health-watchdog` container)
  * that checks the things everything else silently depends on — the database (reachable, answering,
  * still writable, not out of connections, not logging «disk full»), disk space (this server's and,
- * through node-exporter, the database server's), the network (Telegram's API, the app, smpp-bridge,
+ * through node-exporter, the database server's), the network (the app, smpp-bridge,
  * any extra host:port) and whether the scheduler and the send queues are still moving — and posts
  * a Telegram alert to the same chat as every other alert (telegram_chat_id) when one breaks, then a
  * ✅ recovery message when it is fixed.
@@ -392,20 +392,6 @@ function health_watchdog_check_remote_disks(array $cfg): array {
 }
 
 /* ---------------------------------------------------------------- network */
-
-/** Telegram's API, through the same bot. When it fails nothing can be posted; the outbox keeps the message. */
-function health_watchdog_check_telegram(string $token, array $cfg): array {
-    if ($token === '') {
-        return [];
-    }
-    $r = health_watchdog_http_get("https://api.telegram.org/bot{$token}/getMe", (int)$cfg['network_timeout']);
-    if ($r['status'] === 200) {
-        return [health_watchdog_ok('net:telegram', 'دسترسی به تلگرام')];
-    }
-    $why = $r['status'] === 0 ? health_watchdog_short_error(str_replace($token, '***', $r['error'])) : "HTTP {$r['status']}";
-    return [health_watchdog_fail('net:telegram', 'critical', 'سرور به API تلگرام دسترسی ندارد',
-        "اتصال به api.telegram.org برقرار نشد ({$why}). تا وصل شدن دوباره، هیچ هشداری به تلگرام نمی‌رسد؛ این پیام پس از وصل شدن فرستاده شده است.")];
-}
 
 function health_watchdog_check_tcp_targets(array $cfg): array {
     $results = [];
@@ -822,8 +808,10 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
         $results = array_merge($results, health_watchdog_check_local_disks($cfg), health_watchdog_check_remote_disks($cfg));
     }
     if ($enabled('network')) {
-        $results = array_merge($results, health_watchdog_check_telegram($runtime['telegram']['token'], $cfg),
-            health_watchdog_check_tcp_targets($cfg), health_watchdog_check_http_targets($cfg));
+        // Telegram's own reachability is deliberately not an alert: a timeout to api.telegram.org is
+        // common and passes by itself, and anything that could not be posted meanwhile waits in the
+        // outbox anyway.
+        $results = array_merge($results, health_watchdog_check_tcp_targets($cfg), health_watchdog_check_http_targets($cfg));
     }
     if ($enabled('workers') && $pdo !== null) {
         $results = array_merge($results, health_watchdog_check_workers($pdo, $cfg));
@@ -881,7 +869,13 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
 function health_watchdog_load_runtime(): array {
     $file = health_watchdog_storage_dir() . '/state.json';
     $data = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
-    return is_array($data) ? $data + ['incidents' => [], 'outbox' => [], 'telegram' => []] : ['incidents' => [], 'outbox' => [], 'telegram' => []];
+    $runtime = is_array($data) ? $data + ['incidents' => [], 'outbox' => [], 'telegram' => []] : ['incidents' => [], 'outbox' => [], 'telegram' => []];
+    // The Telegram-reachability check was removed: drop its open incident and any of its messages
+    // still waiting, so neither is sent after an upgrade.
+    unset($runtime['incidents']['net:telegram']);
+    $runtime['outbox'] = array_values(array_filter((array)$runtime['outbox'],
+        static fn($m) => !str_contains(is_array($m) ? (string)($m['text'] ?? '') : (string)$m, 'سرور به API تلگرام دسترسی ندارد')));
+    return $runtime;
 }
 
 function health_watchdog_save_runtime(array $runtime): void {

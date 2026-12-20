@@ -3,8 +3,8 @@
  * ELLSMS — infrastructure watchdog (app/HealthWatchdog.php, docs/health-watchdog.md).
  *
  * Checks the database (connection, latency, writes, connections, MySQL's own «disk full» log), the
- * disks (this server's and, through node-exporter, the database server's), the network (Telegram,
- * the app, smpp-bridge, extra host:port targets) and whether the scheduler and send queues move,
+ * disks (this server's and, through node-exporter, the database server's), the network (the app,
+ * smpp-bridge, extra host:port targets) and whether the scheduler and send queues move,
  * and alerts the admin Telegram chat when one breaks and again when it recovers. Runs as the
  * `health-watchdog` container; works while the database is down.
  *

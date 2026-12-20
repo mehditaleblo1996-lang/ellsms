@@ -30,8 +30,9 @@ problem.
   answers; while it does not, the last values read are used, then `TELEGRAM_BOT_TOKEN` /
   `TELEGRAM_CHAT_ID`. `HEALTH_WATCHDOG_TELEGRAM_CHAT_ID` sends these alerts to another chat.
 - **Outbox.** A message Telegram did not take (no network, Telegram blocked) is kept — up to 30,
-  oldest dropped first — and retried every pass, in order. A network outage is therefore reported as
-  soon as the network is back, with its start time and duration.
+  oldest dropped first — and retried every pass, in order, so alerts raised while Telegram was unreachable arrive once it is
+  reachable again. Telegram being unreachable is not itself an alert (such timeouts are common and
+  pass by themselves); it is only logged (`health_watchdog.telegram_failed`).
 - Repeat intervals are the alert system's: `ALERT_REPEAT_SECONDS_WARNING` / `_CRITICAL` /
   `_EMERGENCY` (1800 / 300 / 120 s), with the values saved on `/admin/alerts` winning.
 
@@ -50,7 +51,6 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `disk:<name>` | disk | a path visible in the container is ≥ 80% / ≥ 90% full: `app=/var/www/html` (where `storage/`, backups and exports live) and `server=/hostfs` (this server's root, mounted read-only) | warning / critical |
 | `node_exporter:<name>` | disk | a configured node-exporter (another server) does not answer — the server or the network to it is down, and its disk is no longer watched | critical |
 | `disk:<name>:<mount>` | disk | a real filesystem on that server is ≥ 80% / ≥ 90% full (tmpfs, overlay, `/run`, Docker layers skipped) | warning / critical |
-| `net:telegram` | network | `getMe` on api.telegram.org fails (sent once the connection is back) | critical |
 | `net:<name>` | network | a `HEALTH_WATCHDOG_TCP_TARGETS` host:port does not accept a TCP connection | critical |
 | `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the app's `/health` and smpp-bridge's `/health`. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical |
 | `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
