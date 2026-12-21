@@ -80,7 +80,7 @@ $operator = sms_resolve_operator((string)$destinations[0]);
 $operatorId = $operator['operator_id'] !== null ? (int)$operator['operator_id'] : null;
 
 $context = gateway_send_context([
-    'sender' => $sender, 'recipients' => $destinations, 'message' => (string)$options['text'],
+    'sender' => gateway_source_number($sender, (string)($connector['source_98'] ?? 'as_is')), 'recipients' => $destinations, 'message' => (string)$options['text'],
     'message_type' => $messageType, 'sender_user_id' => 0,
     'operator_code' => (string)($operator['operator_code'] ?? ''), 'gateway_code' => $connector['gateway_code'],
 ]);

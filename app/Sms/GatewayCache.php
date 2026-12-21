@@ -168,6 +168,32 @@ function gateway_compiled(int $gatewayId): ?array {
 }
 
 /**
+ * «شماره‌ی فرستنده (سورس)»: 'as_is' (default, also before 2026_12_24_gateway_source_98.sql), 'add' or 'strip'.
+ */
+function gateway_source_98_mode(array $gateway): string {
+    $mode = (string)($gateway['source_98'] ?? 'as_is');
+    return in_array($mode, ['add', 'strip'], true) ? $mode : 'as_is';
+}
+
+/**
+ * The sender line as the provider gets it, after the gateway's «افزودن 98» / «حذف 98». Only an all-digit
+ * line is touched (an alphanumeric sender name never is); a line already in the wanted form is left as is.
+ * Applied at the wire only: routing, pins, pricing, records and the panel keep the line as entered.
+ */
+function gateway_source_number(string $sender, string $mode): string {
+    if ($sender === '' || preg_match('/^\d+$/', $sender) !== 1) {
+        return $sender;
+    }
+    if ($mode === 'add' && !str_starts_with($sender, '98')) {
+        return '98' . $sender;
+    }
+    if ($mode === 'strip' && str_starts_with($sender, '98') && strlen($sender) > 2) {
+        return substr($sender, 2);
+    }
+    return $sender;
+}
+
+/**
  * Reads every configuration table for one gateway and compiles an immutable runtime structure.
  *
  * The ONLY place that queries gateway configuration, decrypts secrets, or validates mappings. If this
@@ -187,7 +213,11 @@ function gateway_compile(int $gatewayId): ?array {
         }
         // #46 — an SMPP gateway has no HTTP connectors; its sessions live in the smpp-bridge container.
         if (($gateway['protocol'] ?? 'http') === 'smpp') {
-            return smpp_gateway_compile($gateway);
+            $connector = smpp_gateway_compile($gateway);
+            if ($connector !== null) {
+                $connector['source_98'] = gateway_source_98_mode($gateway);
+            }
+            return $connector;
         }
 
         $st = $db->prepare('SELECT * FROM ellsms_sms_gateway_send_connectors WHERE gateway_id = ?');
@@ -335,6 +365,7 @@ function gateway_compile(int $gatewayId): ?array {
             ],
         ];
 
+        $connector['source_98'] = gateway_source_98_mode($gateway);
         Metrics::increment('gateway_config_load_total', 1, ['gateway' => $connector['gateway_code']]);
         Logger::info('gateway.compiled', [
             'gateway_id' => $gatewayId, 'config_version' => $connector['config_version'],

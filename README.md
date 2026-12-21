@@ -84,6 +84,17 @@ and password in the panel, then assign it to a route or lines.
 TLS, transceiver not supported) and says what to change. No API route or setting changes. See
 [`docs/smpp-gateway.md`](docs/smpp-gateway.md).
 
+## Sender number format per gateway (شماره‌ی فرستنده: افزودن / حذف 98)
+
+Each gateway, HTTP or SMPP, has a card «شماره‌ی فرستنده (سورس)» with two checkboxes, both off by default.
+«افزودن 98» sends the sender line as `98…`; «حذف 98» sends it without the leading `98`. Only one can be on,
+alphanumeric sender names are never changed, and only what goes to the provider changes.
+
+- Column: `ellsms_sms_gateways.source_98`, migration `db/migrations/2026_12_24_gateway_source_98.sql`.
+- No API route, setting or periodic job.
+
+See [`docs/sms-gateway-connectors.md`](docs/sms-gateway-connectors.md) §Sender number format.
+
 ## Dedicated gateway per operator (درگاه اختصاصی هر اپراتور)
 
 An operator can have its own sending gateway, for every line or for one sending line. Its recipients then

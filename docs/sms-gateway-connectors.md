@@ -423,6 +423,33 @@ closed: `./deploy.sh` does it once by itself, on a deploy that applies migration
 recorded in setting `gateway_status_reopen_done.pishgamrayan`, then skipped on later deploys); by hand:
 `docker compose exec app php cron/gateway-status-reopen.php --gateway=pishgamrayan --apply --once`.
 
+## Sender number format (شماره‌ی فرستنده: افزودن / حذف 98)
+
+Some providers want the sender line with the country code (`98500040957831`), others without it
+(`500040957831`). Each gateway has a card **«شماره‌ی فرستنده (سورس)»** on its connector tab with two
+checkboxes. **Both are off by default**, which sends the line exactly as it is stored:
+
+| Setting | Line `500040957831` | Line `98500040957831` |
+|---|---|---|
+| both off (default, `as_is`) | `500040957831` | `98500040957831` |
+| «افزودن 98 به اول شماره‌ی فرستنده» (`add`) | `98500040957831` | `98500040957831` (not doubled) |
+| «حذف 98 از اول شماره‌ی فرستنده» (`strip`) | `500040957831` | `500040957831` |
+
+Rules:
+
+- Only one of the two can be on; saving both is refused.
+- Only an all-digit line is changed. An alphanumeric sender name is always sent as it is.
+- It applies to HTTP and SMPP gateways alike, at the wire only (`gateway_send()` → `gateway_source_number()`):
+  routing, line pins, dedicated operator gateways, pricing, message records and reports keep the line as entered.
+  «پیش‌نمایش درخواست» and `make sms-gateway-simulate` show the converted sender.
+- The recipient's number is not affected. For SMPP its format is «فرمت شماره‌ی مقصد» on the SMPP settings card.
+
+Stored in `ellsms_sms_gateways.source_98` (`ENUM('as_is','add','strip')`, default `as_is`), added by
+`db/migrations/2026_12_24_gateway_source_98.sql`. Until the migration is applied, the card is hidden and every
+gateway sends the line as it is. A change bumps the gateway's `config_version` and is audited
+(`gateway.source_98`). Tests: `tests/Unit/GatewaySourceNumberTest.php`,
+`tests/Integration/OperatorGatewayTest.php::testTheGatewaySendsTheSenderLineWith98AddedOrRemoved`.
+
 ## Secrets
 
 A gateway credential can send messages at the customer's expense, so:

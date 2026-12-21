@@ -235,6 +235,29 @@ final class OperatorGatewayTest extends IntegrationTestCase
         $this->assertSame(1, (int)db()->query('SELECT COUNT(*) FROM ellsms_sms_operator_gateways')->fetchColumn(), 'clearing a line keeps the every-line row');
     }
 
+    /** «شماره‌ی فرستنده (سورس)»: the provider gets the line with 98 added / removed; the default sends it as is. */
+    public function testTheGatewaySendsTheSenderLineWith98AddedOrRemoved(): void
+    {
+        $db = db();
+        $db->prepare("INSERT INTO ellsms_sms_gateway_parameters
+                        (gateway_id, connector, location, scope, scope_id, param_key, value_type, value, data_type, status, sort_order, active_slot)
+                      VALUES (?, 'send', 'body', 'gateway', NULL, 'from', 'variable', 'sender', 'string', 'active', 10, ?)")
+           ->execute([$this->routeGateway, "{$this->routeGateway}:send:body:gateway::from"]);
+        $from = function (string $mode): string {
+            db()->prepare('UPDATE ellsms_sms_gateways SET source_98 = ?, config_version = config_version + 1 WHERE id = ?')->execute([$mode, $this->routeGateway]);
+            $this->resetCaches();
+            @file_put_contents(self::$recordFile, '');
+            $r = $this->send(['989121290010']);
+            $this->assertTrue($r[0], (string)$r[1]);
+            $hit = json_decode((string)strtok((string)file_get_contents(self::$recordFile), "\n"), true);
+            return (string)(json_decode((string)$hit['body'], true)['from'] ?? '');
+        };
+        $this->assertSame('as_is', (string)$db->query("SELECT source_98 FROM ellsms_sms_gateways WHERE id = {$this->routeGateway}")->fetchColumn(), 'off by default');
+        $this->assertSame($this->line, $from('as_is'));
+        $this->assertSame('98' . $this->line, $from('add'));
+        $this->assertSame($this->line, $from('strip'));
+    }
+
     public function testADedicatedGatewayThatCannotSendIsNotUsed(): void
     {
         $this->dedicate($this->mtnId, $this->mtnGateway);

@@ -100,6 +100,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
 
+            case 'source_98_save': {
+                $id = (int)$_POST['gateway_id'];
+                $add = !empty($_POST['source_add_98']);
+                $strip = !empty($_POST['source_strip_98']);
+                if ($add && $strip) {
+                    flash('error', '«افزودن 98» و «حذف 98» را نمی‌توان با هم فعال کرد؛ فقط یکی را انتخاب کنید.');
+                    break;
+                }
+                $mode = $add ? 'add' : ($strip ? 'strip' : 'as_is');
+                try {
+                    $db->prepare('UPDATE ellsms_sms_gateways SET source_98 = ? WHERE id = ?')->execute([$mode, $id]);
+                } catch (PDOException) {
+                    flash('error', 'ابتدا مایگریشن 2026_12_24_gateway_source_98.sql را اجرا کنید.');
+                    break;
+                }
+                gateway_admin_audit($me, $id, 'gateway.source_98', ['source_98' => $mode]);
+                flash('success', 'تنظیم شماره‌ی فرستنده ذخیره شد.');
+                break;
+            }
+
             case 'part_limits_save': {
                 // «تعداد کاراکتر هر پارت» (app/SmsPartLimits.php, docs/gateway-part-limits.md).
                 $id = (int)$_POST['gateway_id'];
@@ -520,7 +540,7 @@ if ($gateway !== null) {
         if ($to !== '') {
             $operator = sms_resolve_operator($to);
             $context = gateway_send_context([
-                'sender' => $senderLine, 'recipients' => [$to], 'message' => (string)($_GET['text'] ?? 'نمونه'),
+                'sender' => gateway_source_number($senderLine, (string)($compiled['source_98'] ?? 'as_is')), 'recipients' => [$to], 'message' => (string)($_GET['text'] ?? 'نمونه'),
                 'sender_user_id' => (int)$me['id'], 'gateway_code' => $compiled['gateway_code'],
                 'operator_code' => (string)($operator['operator_code'] ?? ''),
             ]);
@@ -722,6 +742,23 @@ require __DIR__ . '/../app/views/header.php';
     <button class="btn btn-primary">ذخیره</button>
   </form>
 </div>
+
+<?php if (array_key_exists('source_98', $gateway)): $source98 = gateway_source_98_mode($gateway); ?>
+<div class="card">
+  <h2>شماره‌ی فرستنده (سورس)</h2>
+  <p class="muted">
+    شماره‌ی خط فرستنده هنگام ارسال از این درگاه چطور فرستاده شود. پیش‌فرض: هر دو خاموش (همان‌طور که خط ثبت شده).
+    فقط روی شماره‌های عددی اعمال می‌شود و فقط آنچه به اپراتور می‌رود تغییر می‌کند؛ خط در پنل، گزارش‌ها و تعرفه همان می‌ماند.
+  </p>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="source_98_save">
+    <input type="hidden" name="gateway_id" value="<?= $gatewayId ?>"><input type="hidden" name="tab" value="connector">
+    <label><input type="checkbox" name="source_add_98" value="1"<?= $source98 === 'add' ? ' checked' : '' ?>> افزودن 98 به اول شماره‌ی فرستنده <span class="hint ltr">500040957831 → 98500040957831</span></label>
+    <label><input type="checkbox" name="source_strip_98" value="1"<?= $source98 === 'strip' ? ' checked' : '' ?>> حذف 98 از اول شماره‌ی فرستنده <span class="hint ltr">98500040957831 → 500040957831</span></label>
+    <button class="btn btn-primary">ذخیره</button>
+  </form>
+</div>
+<?php endif; ?>
 
 <div class="card">
   <h2>تعداد کاراکتر هر پارت</h2>

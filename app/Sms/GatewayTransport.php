@@ -436,6 +436,8 @@ function gateway_extract_batch_result(array $section,mixed $decoded):array{
 }
 
 function gateway_send(array $connector,array $input,?int $routeId,?int $operatorId=null):array{
+    // «افزودن / حذف 98» of the sender line, for this gateway's wire format only (gateway_source_number()).
+    if(isset($input['sender']))$input['sender']=gateway_source_number((string)$input['sender'],(string)($connector['source_98']??'as_is'));
     if(($connector['protocol']??'http')==='smpp')return smpp_gateway_send($connector,$input,$routeId,$operatorId); // #46
     $destinations=array_values(array_map('strval',$input['recipients']??[])); if($destinations===[])return gateway_send_failure('no destinations',BackendError::REJECTED);
     $input['gateway_code']=$connector['gateway_code']; $perMessage=$connector['send_mode']!=='batch'; $groups=[];$unsupported=[];$resolvedOperators=[];

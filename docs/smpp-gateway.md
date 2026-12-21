@@ -29,6 +29,8 @@ Everything is configured and monitored from **Admin → درگاه‌های پی
      an SMPP limit), plus bind type, number of sessions, TPS and TON/NPI as the operator specifies. In
      TX + RX mode with receivers on their own port, also set «پورت RX» (below).
      A migration-created gateway can get its password from `php cron/smpp-set-password.php <code>`.
+   - If the SMSC wants the sender line with or without `98`, tick «افزودن 98» or «حذف 98» on the card
+     «شماره‌ی فرستنده (سورس)» (both off by default; `docs/sms-gateway-connectors.md` §Sender number format).
    - Check **نگاشت وضعیت رسید تحویل** (below).
    - Press **اتصال آزمایشی** to test the bind.
    - Pick the operators the gateway carries, then assign it to a route or to lines, exactly as for an HTTP gateway,
