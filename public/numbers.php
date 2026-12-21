@@ -301,6 +301,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // Gateway per recipient operator for this line only (docs/operator-gateways.md): one select per operator.
+    if ($do === 'operator_gateways' && operator_gateways_per_line()) {
+        $id = (int)($_POST['id'] ?? 0);
+        $st = db()->prepare('SELECT number FROM ellsms_numbers WHERE id = ?');
+        $st->execute([$id]);
+        $line = (string)($st->fetchColumn() ?: '');
+        $current = $line !== '' ? operator_gateway_choices_for_line($line) : [];
+        $errors = [];
+        $changed = 0;
+        foreach ($line !== '' ? (array)($_POST['operator_gateway'] ?? []) : [] as $operatorId => $chosen) {
+            $operatorId = (int)$operatorId;
+            $chosen = (int)$chosen;
+            $previous = (int)($current[$operatorId] ?? 0);
+            if ($operatorId <= 0 || $chosen === $previous) continue;
+            $error = operator_gateway_set_for_line($line, $operatorId, $chosen);
+            if ($error !== null) { $errors[] = $error; continue; }
+            $changed++;
+            audit((int)$me['id'], 'gateway.operator_gateway', "line={$line} operator={$operatorId} gateway={$previous}->{$chosen}");
+            foreach (array_filter([$previous, $chosen]) as $affected) {
+                gateway_bump_version((int)$affected, 'operator_gateway', (int)$me['id'], json_encode(['sender' => $line, 'operator_id' => $operatorId, 'gateway_id' => $chosen]) ?: '');
+            }
+        }
+        gateway_cache_reset();
+        if ($errors !== []) flash('error', implode(' ', array_unique($errors)));
+        elseif ($changed > 0) flash('success', 'درگاه اپراتورهای این شماره ذخیره شد.');
+        else flash('info', 'تغییری نبود.');
+    }
+
     // LBA (docs/lba.md): the LBA gateway this number's location-based sends go through, apart from its
     // ordinary gateway above. Empty = the number cannot send LBA.
     if ($do === 'lba_gateway') {
@@ -763,6 +791,42 @@ if ($editId > 0) {
         </p>
       </td>
     </tr>
+    <?php if (operator_gateways_per_line()):
+        $lineChoices = operator_gateway_choices_for_line((string)$n['number']);
+        $usableOperatorGateways = operator_gateway_map();
+        $lineKeys = operator_gateway_sender_keys((string)$n['number']); ?>
+    <tr>
+      <th>درگاه به تفکیک اپراتور</th>
+      <td>
+        <form method="post" class="toolbar" style="margin:0">
+          <?= $hidden() ?><input type="hidden" name="do" value="operator_gateways">
+          <?php foreach (operator_gateway_rows() as $og): $chosenGw = (int)($lineChoices[$og['operator_id']] ?? 0); ?>
+            <label><?= e($og['name']) ?>
+              <select name="operator_gateway[<?= (int)$og['operator_id'] ?>]">
+                <option value="0">— مثل بقیه (درگاه ارسال بالا / مسیر) —</option>
+                <?php foreach ($gateways as $g): if (!(int)$g['send_enabled'] && (int)$g['id'] !== $chosenGw) continue; ?>
+                  <option value="<?= (int)$g['id'] ?>" <?= (int)$g['id'] === $chosenGw ? 'selected' : '' ?>><?= e($g['name']) ?> (<?= e($g['code']) ?>)</option>
+                <?php endforeach; ?>
+              </select>
+              <?php if ($chosenGw > 0):
+                  $inUse = false;
+                  foreach ($lineKeys as $k) if (($usableOperatorGateways[$k][$og['operator_id']] ?? 0) === $chosenGw) $inUse = true; ?>
+                <?php if (!$inUse): ?><span class="hint" style="color:var(--danger,#b00)">هنوز استفاده نمی‌شود (درگاه غیرفعال، ارسال خاموش یا رمز SMPP وارد نشده)</span><?php endif; ?>
+              <?php elseif ((int)($og['gateway_id'] ?? 0) > 0): ?>
+                <span class="hint">برای همه‌ی خطوط: <?= e($gatewaysById[(int)$og['gateway_id']]['name'] ?? ('#' . (int)$og['gateway_id'])) ?></span>
+              <?php endif; ?>
+            </label>
+          <?php endforeach; ?>
+          <button class="btn btn-sm">ذخیره</button>
+        </form>
+        <p class="hint">
+          گیرنده‌های هر اپراتور از درگاهی که اینجا انتخاب شود ارسال می‌شوند، فقط برای پیام‌هایی که از همین شماره فرستاده می‌شوند؛
+          این انتخاب بر «درگاه ارسال» بالا و مسیر مقدم است. اپراتوری که روی «مثل بقیه» بماند همان‌طور قبلی ارسال می‌شود.
+          درگاه باید آن اپراتور را پشتیبانی کند. همین تنظیم در «درگاه‌های پیامک ← درگاه اختصاصی هر اپراتور ← فقط برای یک خط» هم دیده می‌شود.
+        </p>
+      </td>
+    </tr>
+    <?php endif; ?>
     <tr>
       <th>درگاه LBA</th>
       <td>
@@ -1202,6 +1266,9 @@ document.querySelectorAll('.num-add').forEach(function (form) {
   </div>
   <?php endif; ?>
 
+  <?php // One-line operator gateways (docs/operator-gateways.md), grouped by line, for the «درگاه ارسال» column.
+  $lineOperatorGateways = [];
+  foreach (operator_gateway_line_rows() as $lr) $lineOperatorGateways[$lr['sender']][] = $lr; ?>
   <div class="table-wrap">
   <table class="num-table">
     <tr>
@@ -1212,7 +1279,9 @@ document.querySelectorAll('.num-add').forEach(function (form) {
         $state = $rowState($n);
         $editUrl = '/numbers.php?id=' . (int)$n['id'];
         $pinned = $n['gateway_id'] !== null ? (int)$n['gateway_id'] : 0;
-        $pinnedRow = $gatewaysById[$pinned] ?? null; ?>
+        $pinnedRow = $gatewaysById[$pinned] ?? null;
+        $perOperator = [];
+        foreach (operator_gateway_sender_keys((string)$n['number']) as $k) foreach ($lineOperatorGateways[$k] ?? [] as $lr) $perOperator[$lr['operator_id']] ??= $lr; ?>
       <tr class="num-row<?= $detailsReady ? ' num-st-' . $state : '' ?>">
         <td><?= to_persian_digits((string)($offset + $i + 1)) ?></td>
         <td><a class="num-link msisdn" href="<?= $editUrl ?>"><?= e($n['number']) ?></a></td>
@@ -1222,6 +1291,7 @@ document.querySelectorAll('.num-add').forEach(function (form) {
         <td>
           <?php if ($pinned === 0): ?><span class="muted">طبق مسیر</span>
           <?php else: ?><?= $pinnedRow ? e($pinnedRow['name']) : '#' . $pinned ?><?php if ($pinnedRow === null || !(int)$pinnedRow['send_enabled']): ?> <span style="color:var(--danger,#b00)" title="این درگاه اکنون قادر به ارسال نیست">⚠</span><?php endif; ?><?php endif; ?>
+          <?php foreach ($perOperator as $lr): ?><br><span class="muted"><?= e($lr['operator_name']) ?>: <?= e($lr['gateway_name']) ?></span><?php endforeach; ?>
         </td>
         <td><?= (int)($n['bypass_blacklist'] ?? 0) === 1 ? '<span class="badge badge-ok">بله</span>' : '<span class="muted">خیر</span>' ?></td>
         <td><?= e(jdate_from_utc($n['created_at'] ?? null)) ?></td>

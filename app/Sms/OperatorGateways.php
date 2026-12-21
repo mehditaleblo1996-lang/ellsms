@@ -279,3 +279,50 @@ function operator_gateway_set(int $operatorId, int $gatewayId, string $sender = 
     operator_gateway_cache_reset();
     return null;
 }
+
+/**
+ * The one-line choices of a line, whichever way it is written (with or without 98): operator_id => gateway_id.
+ * For the numbers page. The most specific spelling wins, as on the send path.
+ *
+ * @return array<int,int>
+ */
+function operator_gateway_choices_for_line(string $line): array {
+    $keys = operator_gateway_sender_keys($line);
+    if ($keys === [] || !operator_gateways_per_line()) {
+        return [];
+    }
+    $out = [];
+    try {
+        $st = db()->prepare('SELECT sender, operator_id, gateway_id FROM ellsms_sms_operator_gateways WHERE sender IN (?, ?)');
+        $st->execute([$keys[0], $keys[1]]);
+        $rows = $st->fetchAll();
+    } catch (Throwable) {
+        return [];
+    }
+    foreach (array_reverse($keys) as $key) { // the exact spelling last, so it wins
+        foreach ($rows as $r) {
+            if ((string)$r['sender'] === $key) $out[(int)$r['operator_id']] = (int)$r['gateway_id'];
+        }
+    }
+    return $out;
+}
+
+/**
+ * Sets (gateway_id > 0) or clears (0) one operator's gateway for one line, from the numbers page. A row the
+ * line already has under its other spelling (98… / without 98) is replaced, so the line never has two.
+ * Returns an error message, or null.
+ */
+function operator_gateway_set_for_line(string $line, int $operatorId, int $gatewayId): ?string {
+    $keys = operator_gateway_sender_keys($line);
+    if ($keys === []) {
+        return 'شماره‌ی خط معتبر نیست.';
+    }
+    if ($gatewayId > 0) {
+        $error = operator_gateway_set($operatorId, $gatewayId, $keys[0]);
+        if ($error !== null) return $error;
+    } else {
+        operator_gateway_set($operatorId, 0, $keys[0]);
+    }
+    operator_gateway_set($operatorId, 0, $keys[1]);
+    return null;
+}

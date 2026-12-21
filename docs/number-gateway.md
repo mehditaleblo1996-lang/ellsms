@@ -9,6 +9,13 @@ On the **Numbers** page (`/numbers.php`, platform admin), each number has a **Se
   operator has a dedicated gateway that can send, for this line or for every line (`docs/operator-gateways.md`),
   which goes through that one.
 
+**Gateway per operator** («درگاه به تفکیک اپراتور», the row under «درگاه ارسال» on a number's page):
+
+- One gateway per recipient operator, for this number only.
+- Example: Hamrah-e Avval through the pin above, Irancell and Rightel through their own SMPP gateways.
+- An operator left on «مثل بقیه» follows the pin / route.
+- The rules, the order and the gateways page equivalent are in `docs/operator-gateways.md`.
+
 ## Rules
 
 | Topic | Behaviour |

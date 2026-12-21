@@ -136,6 +136,35 @@ final class NumberGatewayHttpTest extends TestCase
         $this->assertNull($this->pinned());
     }
 
+    /** «درگاه به تفکیک اپراتور» on the number's page (docs/operator-gateways.md): one select per operator. */
+    public function testAnAdminSetsAGatewayPerOperatorForThisNumberOnly(): void
+    {
+        $number = (string)db()->query('SELECT number FROM ellsms_numbers WHERE id = ' . $this->numberId)->fetchColumn();
+        $mtn = (int)db()->query("SELECT id FROM ellsms_sms_operators WHERE code = 'mtn'")->fetchColumn();
+        $sid = $this->session($this->adminId);
+        $page = $this->request('GET', $sid, [], '?id=' . $this->numberId);
+        $this->assertSame(200, $page['code']);
+        $this->assertStringContainsString('درگاه به تفکیک اپراتور', $page['body']);
+        $this->assertStringContainsString('name="operator_gateway[' . $mtn . ']"', $page['body']);
+        preg_match('/name="_csrf" value="([^"]+)"/', $page['body'], $m);
+
+        try {
+            $this->request('POST', $sid, ['_csrf' => $m[1], 'do' => 'operator_gateways', 'id' => (string)$this->numberId,
+                'operator_gateway' => [$mtn => (string)$this->gatewayIds['on']]]);
+            $this->assertSame([$mtn => $this->gatewayIds['on']], operator_gateway_choices_for_line($number));
+            $this->assertSame([$mtn => $this->gatewayIds['on']], operator_gateway_choices_for_line('98' . $number), 'found under either spelling');
+
+            $list = $this->request('GET', $sid);
+            $this->assertStringContainsString('ایرانسل: GW ', $list['body'], 'the list shows it in the «درگاه ارسال» column');
+
+            $this->request('POST', $sid, ['_csrf' => $m[1], 'do' => 'operator_gateways', 'id' => (string)$this->numberId,
+                'operator_gateway' => [$mtn => '0']]);
+            $this->assertSame([], operator_gateway_choices_for_line($number));
+        } finally {
+            db()->prepare('DELETE FROM ellsms_sms_operator_gateways WHERE sender IN (?, ?)')->execute([$number, '98' . $number]);
+        }
+    }
+
     public function testACustomerCannotChangeIt(): void
     {
         $sid = $this->session($this->makeUser(false));

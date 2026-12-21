@@ -99,7 +99,8 @@ See [`docs/sms-gateway-connectors.md`](docs/sms-gateway-connectors.md) §Sender 
 
 An operator can have its own sending gateway, for every line or for one sending line. Its recipients then
 go through that gateway, whatever the line's route or pin, and recipients of other operators (and, for a
-one-line choice, other lines) are not affected. For example, Irancell
+one-line choice, other lines) are not affected. A line's choices are also on the numbers page: «ویرایش شماره» →
+«درگاه به تفکیک اپراتور». For example, Irancell
 and Rightel can go through their own SMPP gateways while Hamrah-e Avval stays on its gateway. It is set on
 **Platform Admin → درگاه‌های پیامک → «درگاه اختصاصی هر اپراتور»** and is used only while the gateway
 can send (active, sending on, SMPP password stored). Prices come from that gateway's price matrix row.

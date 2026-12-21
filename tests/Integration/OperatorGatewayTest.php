@@ -258,6 +258,21 @@ final class OperatorGatewayTest extends IntegrationTestCase
         $this->assertSame($this->line, $from('strip'));
     }
 
+    /** The numbers page's helpers: one row per line whatever its spelling, replaced across 98… / without 98. */
+    public function testSettingALineFromTheNumbersPageReplacesItsOtherSpelling(): void
+    {
+        $this->dedicate($this->mtnId, $this->routeGateway, '98' . $this->line);
+        $this->assertSame([$this->mtnId => $this->routeGateway], operator_gateway_choices_for_line($this->line));
+
+        $this->assertNull(operator_gateway_set_for_line($this->line, $this->mtnId, $this->mtnGateway));
+        $this->assertSame([$this->mtnId => $this->mtnGateway], operator_gateway_choices_for_line($this->line));
+        $this->assertSame(1, (int)db()->query('SELECT COUNT(*) FROM ellsms_sms_operator_gateways')->fetchColumn(), 'the 98… row was replaced, not kept beside it');
+
+        $this->assertNotNull(operator_gateway_set_for_line($this->line, $this->mtnId, $this->rightelGateway), 'a gateway that does not carry Irancell is refused');
+        $this->assertNull(operator_gateway_set_for_line($this->line, $this->mtnId, 0));
+        $this->assertSame([], operator_gateway_choices_for_line($this->line));
+    }
+
     public function testADedicatedGatewayThatCannotSendIsNotUsed(): void
     {
         $this->dedicate($this->mtnId, $this->mtnGateway);

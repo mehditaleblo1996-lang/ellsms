@@ -15,7 +15,16 @@ Irancell and Rightel as before. A bulk send to all three operators is split into
 **Platform Admin → درگاه‌های پیامک → «درگاه اختصاصی هر اپراتور»** (`/sms-gateways.php`, under the
 gateway list).
 
-**For one line**, use «فقط برای یک خط» at the bottom of the card. It lists the rows set per line, each with
+**For one line**, there are two places that edit the same rows:
+
+- **Numbers page** (`/numbers.php?id=…`, «ویرایش شماره» → **«درگاه به تفکیک اپراتور»**, under «درگاه ارسال»):
+  - One select per operator. «— مثل بقیه (درگاه ارسال بالا / مسیر) —» means no row for that operator.
+  - If an operator has an every-line choice, it is shown as a hint.
+  - A chosen gateway that cannot send now is marked «هنوز استفاده نمی‌شود».
+  - Saving replaces a row the line has under its other spelling (`98…` / without `98`), so a line never has two
+    (`operator_gateway_set_for_line()`).
+  - The list's «درگاه ارسال» column shows each operator row of a line under its pin, e.g. «ایرانسل: SMPP ایرانسل 192.168.111.80».
+- **Gateways page**: «فقط برای یک خط» at the bottom of the card. It lists the rows set per line, each with
 a «حذف» button. The add form takes the line, the operator and the gateway; saving an existing line and
 operator pair replaces its gateway. A row for `98…` also matches the line written without `98`, and the
 other way round. A line's row comes before the every-line choice.
@@ -58,8 +67,10 @@ Each change is audited (`gateway.operator_gateway`) and bumps the version of the
   - `operator_gateway_split_groups()`: splits route groups.
   - `operator_gateway_set()`: the panel's save (every line or one line), with its checks.
   - `operator_gateway_line_rows()`: the one-line rows for the panel.
+  - `operator_gateway_choices_for_line()` / `operator_gateway_set_for_line()`: the numbers page.
 - **Send path:** `gateway_send_for_dispatch()` splits the route groups and
   `gateway_send_for_dispatch_group()` sends a tagged group through its dedicated gateway. Direct sends,
   bulk, scheduled sends, the API and auto-reply all go through it.
 - **Pricing:** `sms_pricing_gateway_for()` (`app/GatewayPrices.php`).
-- **Tests:** `tests/Integration/OperatorGatewayTest.php`.
+- **Tests:** `tests/Integration/OperatorGatewayTest.php`, `tests/Integration/NumberGatewayHttpTest.php`
+  (the numbers page).
