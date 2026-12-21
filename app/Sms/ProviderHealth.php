@@ -229,6 +229,32 @@ function provider_health_record_success(string $providerKey, ?float $latencyMs =
  * incident model every other alert source in this codebase also uses, instead of a second parallel
  * notification path.
  */
+/**
+ * The provider as the admin knows it, for alert text: «نام درگاه (کد، #id)» for a gateway, read from
+ * ellsms_sms_gateways at alert time (alerts are rare, so no cache to go stale after a rename); the raw
+ * key when the gateway is gone or the database cannot be read.
+ */
+function provider_health_label(string $providerKey): string {
+    if ($providerKey === provider_health_key_legacy_backend()) {
+        return 'API بک‌اند قدیمی (legacy_backend)';
+    }
+    if (preg_match('/^gateway:(\d+)$/', $providerKey, $m)) {
+        try {
+            $st = db()->prepare('SELECT name, code FROM ellsms_sms_gateways WHERE id = ?');
+            $st->execute([(int)$m[1]]);
+            $row = $st->fetch();
+            if ($row) {
+                $name = trim((string)$row['name']);
+                $code = trim((string)$row['code']);
+                return ($name !== '' ? $name : $code) . ' (' . ($code !== '' && $name !== '' ? $code . '، ' : '') . '#' . $m[1] . ')';
+            }
+        } catch (Throwable) {
+            // keep the key
+        }
+    }
+    return $providerKey;
+}
+
 function provider_health_alert(string $providerKey, string $type, array $context): void {
     $event = $type === 'recovered' ? 'provider_health.recovered' : 'provider_health.down_detected';
     Logger::critical($event, array_merge(['provider_key' => $providerKey], $context));
@@ -239,15 +265,16 @@ function provider_health_alert(string $providerKey, string $type, array $context
     }
 
     $alertKey = 'provider_down:' . $providerKey;
+    $label = provider_health_label($providerKey);
     if ($type === 'recovered') {
-        \AlertManager::recover($alertKey, "ارائه‌دهنده پیامک {$providerKey} دوباره در دسترس است.");
+        \AlertManager::recover($alertKey, "درگاه پیامک {$label} دوباره در دسترس است.");
         return;
     }
 
     \AlertManager::fire(
         $alertKey,
         \AlertManager::SEVERITY_CRITICAL,
-        "قطعی ارائه‌دهنده پیامک: {$providerKey}",
+        "قطعی درگاه پیامک: {$label}",
         (int)($context['consecutive_failures'] ?? 0) . ' شکست پیاپی. پیام‌ها در صف باقی می‌مانند؛ سوییچ ارائه‌دهنده فقط دستی است.',
         ['provider_key' => $providerKey, 'consecutive_failures' => $context['consecutive_failures'] ?? null, 'reason' => $context['reason'] ?? null]
     );

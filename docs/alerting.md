@@ -29,6 +29,11 @@ accepted a batch but its charge could not be written (the rows are recorded as s
 Those rows are failed with their error code and never re-sent automatically
 (`docs/job-queue-architecture.md` «No automatic resend for bulk items»).
 
+A gateway outage detected by provider health raises `provider_down:<provider_key>` (critical), titled
+with the gateway's name, code and id — «قطعی درگاه پیامک: مگفا (magfa، #9)» — read from
+`ellsms_sms_gateways` when the alert fires (`provider_health_label()`, `app/Sms/ProviderHealth.php`);
+its recovery says «درگاه پیامک … دوباره در دسترس است».
+
 Every gateway send raises `gateway_rejected:<gateway_id>:<code>` (critical) as soon as the gateway
 rejects even one recipient, and resolves it on that gateway's next fully accepted send
 (`app/Sms/GatewayRejectionAlert.php`, `docs/gateway-rejection-alerts.md`).
