@@ -505,8 +505,11 @@ function gateway_extract_positional_result(array $section,mixed $decoded,array $
 function gateway_transport_enabled():bool{return (string)env('SMS_GATEWAY_TRANSPORT','0')==='1';}
 function gateway_connector_capability_for_sender(string $originator,?string $messageType):array{if(!gateway_transport_enabled())return ['ok'=>false,'per_recipient_content'=>false];$route=sms_pricing_route_for_sender($originator,sms_pricing_normalize_message_type($messageType));$resolved=gateway_for_sender($originator,$route);if(!$resolved['ok'])return ['ok'=>false,'per_recipient_content'=>false];return ['ok'=>true,'per_recipient_content'=>gateway_connector_supports_per_recipient_content($resolved['connector'])];}
 
-function gateway_send_for_dispatch_group(array $user, string $originator, array $destinations, string $content, string $normalizedType, ?array $perDestinationContent, ?array $perDestinationIdempotencyKeys, ?array $route): ?array {
-    $resolved = gateway_for_sender($originator, $route);
+function gateway_send_for_dispatch_group(array $user, string $originator, array $destinations, string $content, string $normalizedType, ?array $perDestinationContent, ?array $perDestinationIdempotencyKeys, ?array $route, int $dedicatedGatewayId = 0): ?array {
+    // A group of recipients whose operator has a dedicated gateway (app/Sms/OperatorGateways.php) goes
+    // through it; operator_gateway_split_groups() only tags a group with a gateway that can send.
+    $dedicated = $dedicatedGatewayId > 0 ? gateway_compiled($dedicatedGatewayId) : null;
+    $resolved = $dedicated !== null ? ['ok' => true, 'connector' => $dedicated, 'dedicated' => true] : gateway_for_sender($originator, $route);
     if (!$resolved['ok'] && !empty($resolved['pinned'])) {
         // The number is pinned to a gateway that cannot send right now: never fall back to another
         // gateway or the legacy path. A retryable failure lets bulk retry later and tells a direct send.
@@ -558,9 +561,11 @@ function gateway_send_for_dispatch(array $user,string $originator,array $destina
     $destinations = array_values(array_map('strval', $destinations));
 
     $groups = sms_pricing_route_groups_for_destinations($originator, $normalizedType, $destinations);
+    // Recipients whose operator has a dedicated gateway get groups of their own (docs/operator-gateways.md).
+    $groups = operator_gateway_split_groups($groups);
     if (count($groups) <= 1) {
         $route = $groups[0]['route'] ?? null;
-        return gateway_send_for_dispatch_group($user, $originator, $destinations, $content, $normalizedType, $perDestinationContent, $perDestinationIdempotencyKeys, $route);
+        return gateway_send_for_dispatch_group($user, $originator, $destinations, $content, $normalizedType, $perDestinationContent, $perDestinationIdempotencyKeys, $route, (int)($groups[0]['gateway_id'] ?? 0));
     }
 
     $groupResults = [];
@@ -568,7 +573,7 @@ function gateway_send_for_dispatch(array $user,string $originator,array $destina
         $groupSet = array_flip($group['destinations']);
         $groupContent = $perDestinationContent !== null ? array_intersect_key($perDestinationContent, $groupSet) : null;
         $groupKeys = $perDestinationIdempotencyKeys !== null ? array_intersect_key($perDestinationIdempotencyKeys, $groupSet) : null;
-        $result = gateway_send_for_dispatch_group($user, $originator, $group['destinations'], $content, $normalizedType, $groupContent, $groupKeys, $group['route']);
+        $result = gateway_send_for_dispatch_group($user, $originator, $group['destinations'], $content, $normalizedType, $groupContent, $groupKeys, $group['route'], (int)($group['gateway_id'] ?? 0));
         if ($result === null) return null;
         $groupResults[] = ['destinations' => $group['destinations'], 'result' => $result];
     }

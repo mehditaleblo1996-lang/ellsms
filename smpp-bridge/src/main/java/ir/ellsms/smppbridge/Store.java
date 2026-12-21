@@ -50,14 +50,16 @@ public final class Store implements AutoCloseable {
             ? "COALESCE(g.part_fa_single, 0) part_fa_single, COALESCE(g.part_fa_multi, 0) part_fa_multi, "
               + "COALESCE(g.part_en_single, 0) part_en_single, COALESCE(g.part_en_multi, 0) part_en_multi"
             : "0 part_fa_single, 0 part_fa_multi, 0 part_en_single, 0 part_en_multi";
+        // The receiver port (db/migrations/2026_12_21_smpp_rx_port_operator_gateways.sql); 0 before that migration.
+        String rxCol = hasColumn("ellsms_sms_gateway_smpp_connectors", "rx_port") ? "COALESCE(c.rx_port, 0) rx_port_eff" : "0 rx_port_eff";
         String sql = """
-            SELECT g.id, g.code, g.config_version, g.send_enabled, %s, c.*,
+            SELECT g.id, g.code, g.config_version, g.send_enabled, %s, %s, c.*,
                    s.ciphertext, s.nonce, s.tag, s.key_fingerprint
               FROM ellsms_sms_gateways g
               JOIN ellsms_sms_gateway_smpp_connectors c ON c.gateway_id = g.id
               LEFT JOIN ellsms_sms_gateway_secrets s ON s.gateway_id = g.id AND s.secret_key = 'smpp_password'
              WHERE g.protocol = 'smpp' AND g.status = 'active'
-             ORDER BY g.id""".formatted(partCols);
+             ORDER BY g.id""".formatted(partCols, rxCol);
         List<GatewayConfig> out = new ArrayList<>();
         try (Connection c = ds.getConnection(); PreparedStatement st = c.prepareStatement(sql); ResultSet rs = st.executeQuery()) {
             while (rs.next()) {
@@ -82,18 +84,26 @@ public final class Store implements AutoCloseable {
                     rs.getInt("source_ton"), rs.getInt("source_npi"), rs.getInt("dest_ton"), rs.getInt("dest_npi"),
                     rs.getString("data_coding"), rs.getString("long_message"), rs.getInt("registered_delivery"), rs.getInt("validity_minutes"),
                     rs.getString("destination_format"), rs.getBoolean("receive_enabled"), passwordError,
-                    rs.getInt("part_fa_single"), rs.getInt("part_fa_multi"), rs.getInt("part_en_single"), rs.getInt("part_en_multi")));
+                    rs.getInt("part_fa_single"), rs.getInt("part_fa_multi"), rs.getInt("part_en_single"), rs.getInt("part_en_multi"),
+                    rs.getInt("rx_port_eff")));
             }
         }
         return out;
     }
 
     private boolean hasPartColumns() throws SQLException {
+        return hasColumn("ellsms_sms_gateways", "part_fa_single");
+    }
+
+    private boolean hasColumn(String table, String column) throws SQLException {
         try (Connection c = ds.getConnection(); PreparedStatement st = c.prepareStatement(
             "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
-            + "AND table_name = 'ellsms_sms_gateways' AND column_name = 'part_fa_single'");
-             ResultSet rs = st.executeQuery()) {
-            return rs.next() && rs.getInt(1) > 0;
+            + "AND table_name = ? AND column_name = ?")) {
+            st.setString(1, table);
+            st.setString(2, column);
+            try (ResultSet rs = st.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
         }
     }
 

@@ -80,6 +80,9 @@ function gateway_cache_reset(): void {
     $GLOBALS['__gateway_default_at'] = 0;
     $GLOBALS['__gateway_number_pins'] = null;
     $GLOBALS['__gateway_number_pins_at'] = 0;
+    // The dedicated gateway of each operator (app/Sms/OperatorGateways.php).
+    $GLOBALS['__operator_gateway_map'] = null;
+    $GLOBALS['__operator_gateway_map_at'] = 0;
     // Merged parameter sets are derived from compiled connectors, so they are only valid for as long
     // as the connectors that produced them.
     $GLOBALS['__gateway_param_sets'] = [];

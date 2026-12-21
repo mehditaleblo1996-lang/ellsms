@@ -73,6 +73,8 @@ $smppMappingJson = json_encode(smpp_dlr_mapping($smppRow['status_mapping_json'] 
     <div class="form-row">
       <label>آدرس SMSC (host/IP) <input type="text" name="host" class="ltr" required value="<?= e((string)$smppRow['host']) ?>"></label>
       <label>پورت <input type="number" name="port" class="ltr" min="1" max="65535" value="<?= (int)$smppRow['port'] ?>"></label>
+      <label>پورت RX (اختیاری) <input type="number" name="rx_port" class="ltr" min="0" max="65535" value="<?= (int)($smppRow['rx_port'] ?? 0) > 0 ? (int)$smppRow['rx_port'] : '' ?>">
+        <span class="hint">فقط در حالت TX + RX: اگر اپراتور نشست‌های دریافت (RX) را روی پورت دیگری می‌گیرد؛ خالی = همان پورت.</span></label>
       <label>system_id <input type="text" name="system_id" class="ltr" maxlength="15" required value="<?= e((string)$smppRow['system_id']) ?>"></label>
       <label>رمز (password) <input type="password" name="password" class="ltr" maxlength="8" autocomplete="new-password" placeholder="<?= $smppPasswordSet ? 'ذخیره شده — برای تغییر وارد کنید' : 'وارد نشده' ?>">
         <span class="hint">حداکثر ۸ نویسه؛ رمزنگاری‌شده ذخیره می‌شود.</span></label>

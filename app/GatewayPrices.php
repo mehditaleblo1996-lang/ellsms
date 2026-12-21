@@ -15,8 +15,9 @@
  *      the account's tariff percentage;
  *   3. else the route price, as before.
  *
- * The gateway is the one that will carry the message: the gateway pinned to the sending number,
- * else the gateway of the route chosen for that recipient, else the default gateway.
+ * The gateway is the one that will carry the message: the dedicated gateway of the recipient's operator
+ * (docs/operator-gateways.md), else the gateway pinned to the sending number, else the gateway of the
+ * route chosen for that recipient, else the default gateway.
  *
  * Account prices follow the same ownership rule as the tariff percentage: a sub-organization uses
  * its parent organization's, and an account under a reseller has none (its price is the reseller's
@@ -104,6 +105,11 @@ function gateway_price_column_for(string $normalizedPhone, ?int $operatorId): st
 /** The gateway that will carry a message from $sender to $phone (see this file's header), or 0. */
 function sms_pricing_gateway_for(string $sender, string $messageType, string $phone): int {
     try {
+        // A dedicated gateway of the recipient's operator carries it whatever the line or route says.
+        $dedicated = operator_gateway_id_for_destination($phone);
+        if ($dedicated > 0) {
+            return $dedicated;
+        }
         $pinned = gateway_number_pinned_id($sender);
         if ($pinned > 0) {
             return $pinned;

@@ -101,7 +101,7 @@ public final class SessionWorker implements Runnable {
                     state = "BOUND";
                     boundSince = Instant.now();
                     delay = cfg.reconnectDelayS();
-                    LOG.info("gateway {} session {} bound to {}:{}", cfg.code(), key, cfg.host(), cfg.port());
+                    LOG.info("gateway {} session {} bound to {}:{}", cfg.code(), key, cfg.host(), port());
                 }
                 Thread.sleep(1000);
             } catch (InterruptedException e) {
@@ -150,8 +150,13 @@ public final class SessionWorker implements Runnable {
         InterfaceVersion iv = "5.0".equals(cfg.interfaceVersion()) ? InterfaceVersion.IF_50 : InterfaceVersion.IF_34;
         BindParameter bp = new BindParameter(bindType, cfg.systemId(), cfg.password(), cfg.systemType(),
             TypeOfNumber.UNKNOWN, NumberingPlanIndicator.UNKNOWN, null, iv);
-        s.connectAndBind(cfg.host(), cfg.port(), bp, 15_000);
+        s.connectAndBind(cfg.host(), port(), bp, 15_000);
         session = s;
+    }
+
+    /** RX sessions use the gateway's receiver port when one is set (TX + RX on separate ports). */
+    private int port() {
+        return cfg.portFor(bindType == BindType.BIND_RX);
     }
 
     public void stop() {

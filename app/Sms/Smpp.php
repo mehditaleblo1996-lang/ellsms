@@ -680,7 +680,7 @@ function smpp_apply_receipt(int $gatewayId, string $messageId, string $stat, ?st
 /** Defaults for a new SMPP gateway (also the form's initial values). */
 function smpp_connector_defaults(): array {
     return [
-        'host' => '', 'port' => 2775, 'use_tls' => 0, 'system_id' => '', 'system_type' => '', 'interface_version' => '3.4',
+        'host' => '', 'port' => 2775, 'rx_port' => 0, 'use_tls' => 0, 'system_id' => '', 'system_type' => '', 'interface_version' => '3.4',
         'bind_mode' => 'trx', 'session_count' => 1, 'tps' => 50, 'window_size' => 10, 'enquire_link_s' => 30,
         'reconnect_delay_s' => 5, 'submit_timeout_ms' => 10000, 'source_ton' => 5, 'source_npi' => 0, 'dest_ton' => 1,
         'dest_npi' => 1, 'data_coding' => 'auto', 'long_message' => 'udh', 'registered_delivery' => 1,
@@ -712,6 +712,12 @@ function smpp_connector_validate(array $in): array {
         $row[$key] = $v;
     };
     $int('port', 1, 65535);
+    // TX + RX on separate ports: the receivers' port; empty / 0 = the same port.
+    if (trim((string)($in['rx_port'] ?? '')) === '') {
+        $row['rx_port'] = 0;
+    } else {
+        $int('rx_port', 0, 65535);
+    }
     $int('session_count', 1, 10);
     $int('tps', 1, 5000);
     $int('window_size', 1, 500);

@@ -26,10 +26,13 @@ Everything is configured and monitored from **Admin → درگاه‌های پی
 4. Create the gateway in the panel:
    - **درگاه جدید**: choose protocol **SMPP**.
    - On **تنظیمات SMPP و مانیتورینگ**, enter host, port, `system_id` and password (≤ 8 characters,
-     an SMPP limit), plus bind type, number of sessions, TPS and TON/NPI as the operator specifies.
+     an SMPP limit), plus bind type, number of sessions, TPS and TON/NPI as the operator specifies. In
+     TX + RX mode with receivers on their own port, also set «پورت RX» (below).
+     A migration-created gateway can get its password from `php cron/smpp-set-password.php <code>`.
    - Check **نگاشت وضعیت رسید تحویل** (below).
    - Press **اتصال آزمایشی** to test the bind.
-   - Pick the operators the gateway carries, then assign it to a route or to lines, exactly as for an HTTP gateway.
+   - Pick the operators the gateway carries, then assign it to a route or to lines, exactly as for an HTTP gateway,
+     or make it an operator's dedicated gateway (`docs/operator-gateways.md`).
    - Optionally give it its own prices on **تعرفه‌ی پیامک → تعرفه‌ی درگاه‌ها** (`docs/gateway-price-matrix.md`);
      without them the default row prices it.
 5. Sending through gateways requires `SMS_GATEWAY_TRANSPORT=1`, as for every gateway.
@@ -59,6 +62,57 @@ enters `system_id` and the password on its «تنظیمات SMPP», the panel (a
 
 To remove it, archive it in the panel; the migration does not recreate an archived gateway (it checks
 the code, whatever the status).
+
+## The Irancell and Rightel gateways (192.168.111.80)
+
+The gateway above carries only Hamrah-e Avval. `db/migrations/2026_12_22_smpp_armaghan_mtn_rightel.sql`
+adds two more SMPP gateways on the same SMSC address. Each carries only its own operator and is that
+operator's dedicated gateway (`docs/operator-gateways.md`):
+
+| Gateway | Name | Operator | Bind | Ports | `system_id` |
+|---|---|---|---|---|---|
+| `smpp_armaghan_mtn` | «SMPP ایرانسل 192.168.111.80» | Irancell (`mtn`) | TX + RX | TX `6663`, RX `15019` | `ArmaghanCo` |
+| `smpp_armaghan_rightel` | «SMPP رایتل 192.168.111.80» | Rightel (`rightel`) | TRX | `5048` | `armaghan` |
+
+The other settings are the panel defaults, as for `smpp_192_168_111_80`.
+
+The migration changes no existing gateway, route, line or price. Hamrah-e Avval recipients are not affected.
+
+**Passwords are not in the migration** (a secret cannot be encrypted from SQL). Until a gateway's password
+is stored, its dedicated choice is not used: Irancell / Rightel recipients go exactly where they went
+before. Store the passwords with the CLI (it reads the password from stdin and never prints it):
+
+```bash
+docker compose exec -T app php cron/smpp-set-password.php smpp_armaghan_mtn
+docker compose exec -T app php cron/smpp-set-password.php smpp_armaghan_rightel
+```
+
+Or enter them on Admin → درگاه‌های پیامک → the gateway → «تنظیمات SMPP» → رمز. Then:
+
+1. «اتصال آزمایشی» on each gateway, and check that its sessions are «متصل» in the session table
+   (`tx-1` and `rx-1` for Irancell, `trx-1` for Rightel).
+2. Send a test message to an Irancell number and a Rightel number. On «لیست پیام‌های ارسالی» each shows
+   its gateway, and the receipt arrives on that gateway's RX/TRX session.
+
+From then on Irancell and Rightel recipients go through these gateways, whatever the line's route or pin.
+To stop that, set the operator to «— بر اساس مسیر (پیش‌فرض) —» under «درگاه اختصاصی هر اپراتور», or
+archive the gateway. The migration is idempotent and never overwrites panel changes. It does not recreate
+an archived gateway or a dedicated choice that was changed in the panel.
+
+## TX + RX on separate ports («پورت RX»)
+
+Some SMSCs take the transmitter and receiver binds of one account on different ports. For example, Irancell
+uses TX `6663` and RX `15019`. With «نوع اتصال» = Transmitter + Receiver جدا, set «پورت RX» on the SMPP
+settings card:
+
+- The receiver sessions (`rx-1`…) connect to that port; the transmitters stay on «پورت».
+- Empty or `0` means the same port, which was the only behaviour before.
+- The other bind types ignore it.
+
+The setting is stored in the column `ellsms_sms_gateway_smpp_connectors.rx_port`, added by
+`db/migrations/2026_12_21_smpp_rx_port_operator_gateways.sql`. The bridge reads it if the column exists
+(`GatewayConfig.portFor()`), and changing it rebuilds the gateway's sessions. «اتصال آزمایشی» tests the
+transmitter bind on «پورت»; whether the RX session is up shows in the session table.
 
 ## «اتصال آزمایشی» and its diagnosis
 
@@ -108,7 +162,8 @@ shows the gateway's own sessions and their last error; they retry on their own w
 
 ## What the bridge does
 
-- **Sessions.** It keeps 1–10 sessions per gateway bound: TRX, TX + RX pairs, or TX only.
+- **Sessions.** It keeps 1–10 sessions per gateway bound: TRX, TX + RX pairs (RX optionally on
+  `rx_port`), or TX only.
   - `enquire_link` is sent at the configured interval.
   - After a disconnect it reconnects with backoff (from `reconnect_delay_s`, doubling up to 60 s).
   - A panel change bumps `config_version`. The bridge picks it up within `SMPP_BRIDGE_RELOAD_SECONDS`
@@ -249,6 +304,9 @@ The raw `stat` is kept in `provider_status` and shown to admins with its meaning
   mapping, only refunded states refunded, the SMSC's refusal code on the row, and rows that never
   reached the SMSC (gateway not running, bridge down) back to pending and sent once it answers.
   Same environment as above.
+- `tests/Integration/OperatorGatewayTest.php`: dedicated gateways per operator and what
+  `2026_12_22_smpp_armaghan_mtn_rightel.sql` creates.
+- `smpp-bridge` `GatewayConfigTest`: receivers on `rx_port`.
 - `tests/Unit/SmppGatewayTest.php`: receipt mapping and its validation, id variants, settings
   validation, timeout/deadline budget, error codes, the test-bind advice text.
 - `smpp-bridge` `BindTesterTest` (no database): refused port, silent port, session limit, an SMSC

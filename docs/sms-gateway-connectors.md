@@ -46,7 +46,9 @@ counters: 1000 sends produce exactly **1** compile, **1** config load, **1** sec
 `ellsms_sms_routes.gateway_id` is what connects the two halves: pricing already decides which
 **route** a sender uses, and the route now also names which gateway carries it. There is deliberately
 no automatic selection — no cheapest-gateway, no health-based switching, no failover. Route selection
-is explicit and so is gateway selection.
+is explicit and so is gateway selection. Two explicit overrides sit on top of the route: a gateway
+pinned to the sending line (`docs/number-gateway.md`), and — above that — a dedicated gateway for the
+recipient's operator (`docs/operator-gateways.md`).
 
 **No generated columns anywhere.** `default_slot` and `active_slot` are ordinary application-maintained
 columns behind a UNIQUE index, for the reason documented in

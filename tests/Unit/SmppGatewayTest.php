@@ -149,4 +149,26 @@ final class SmppGatewayTest extends TestCase
         $this->assertSame('trx', $row['bind_mode']);
         $this->assertSame('auto', $row['data_coding']);
     }
+
+    public function testReceiverPortIsOptional(): void
+    {
+        $base = smpp_connector_defaults();
+        $base['host'] = '192.168.111.80';
+        $base['system_id'] = 'ArmaghanCo';
+        $base['bind_mode'] = 'tx_rx';
+        $in = array_map('strval', $base);
+
+        [$errors, $row] = smpp_connector_validate(['port' => '6663', 'rx_port' => '15019'] + $in);
+        $this->assertSame([], $errors);
+        $this->assertSame(6663, $row['port']);
+        $this->assertSame(15019, $row['rx_port']);
+        $this->assertSame('tx_rx', $row['bind_mode']);
+
+        [$errors, $row] = smpp_connector_validate(['rx_port' => ''] + $in);
+        $this->assertSame([], $errors);
+        $this->assertSame(0, $row['rx_port'], 'empty = the same port');
+
+        [$errors] = smpp_connector_validate(['rx_port' => '70000'] + $in);
+        $this->assertArrayHasKey('rx_port', $errors);
+    }
 }

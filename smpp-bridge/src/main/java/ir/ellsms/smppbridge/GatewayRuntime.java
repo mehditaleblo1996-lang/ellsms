@@ -446,6 +446,7 @@ public final class GatewayRuntime implements MessageReceiverListener {
         m.put("code", cfg.code());
         m.put("config_version", cfg.configVersion());
         m.put("bind_mode", cfg.bindMode());
+        m.put("rx_port", cfg.rxPort());
         m.put("bound_senders", boundSenders());
         m.put("password_error", cfg.passwordError());
         m.put("sessions", snapshots());

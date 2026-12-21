@@ -2,7 +2,8 @@
 
 The price of one SMS segment depends on three things:
 
-- **the sending gateway** (عامل ارسال): the gateway pinned to the sending number, else the gateway of
+- **the sending gateway** (عامل ارسال): the dedicated gateway of the recipient's operator
+  (`docs/operator-gateways.md`), else the gateway pinned to the sending number, else the gateway of
   the route chosen for that recipient, else the default gateway;
 - **the destination column**: each active operator, **سایر** (an Iranian number whose operator is
   unknown) or **بین‌الملل** (a number outside Iran, i.e. not starting with 98);

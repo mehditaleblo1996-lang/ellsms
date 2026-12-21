@@ -138,6 +138,8 @@ require_once __DIR__ . '/Sms/GatewayCallbacks.php';
 require_once __DIR__ . '/Sms/GatewayRejectionAlert.php';
 // #46 — SMPP gateways (compile/send through the smpp-bridge container, receipts and MOs from its events).
 require_once __DIR__ . '/Sms/Smpp.php';
+// A dedicated sending gateway per operator (docs/operator-gateways.md).
+require_once __DIR__ . '/Sms/OperatorGateways.php';
 // AI engines (docs/ai-engines.md): the AI vault, the provider adapters (pure + one network entry
 // point, which reuses number forwarding's address check), then the database layer.
 require_once __DIR__ . '/Ai/AiSecrets.php';

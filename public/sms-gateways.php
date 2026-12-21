@@ -329,6 +329,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
 
+            /* ---------------- Dedicated gateway per operator (docs/operator-gateways.md) ---------------- */
+            case 'operator_gateways_save': {
+                $current = [];
+                foreach (operator_gateway_rows() as $r) $current[$r['operator_id']] = (int)($r['gateway_id'] ?? 0);
+                $errors = [];
+                foreach ((array)($_POST['operator_gateway'] ?? []) as $operatorId => $chosen) {
+                    $operatorId = (int)$operatorId;
+                    $chosen = (int)$chosen;
+                    if (!array_key_exists($operatorId, $current) || $current[$operatorId] === $chosen) continue;
+                    $error = operator_gateway_set($operatorId, $chosen);
+                    if ($error !== null) { $errors[] = $error; continue; }
+                    audit((int)$me['id'], 'gateway.operator_gateway', "operator={$operatorId} gateway={$current[$operatorId]}->{$chosen}");
+                    foreach (array_filter([$current[$operatorId], $chosen]) as $affected) {
+                        gateway_bump_version((int)$affected, 'operator_gateway', (int)$me['id'], json_encode(['operator_id' => $operatorId, 'gateway_id' => $chosen]) ?: '');
+                    }
+                }
+                flash($errors === [] ? 'success' : 'error', $errors === [] ? 'درگاه اختصاصی اپراتورها ذخیره شد.' : implode(' ', array_unique($errors)));
+                break;
+            }
+
             /* ---------------- Secrets ---------------- */
             case 'secret_save': {
                 $id = (int)$_POST['gateway_id'];
@@ -573,6 +593,34 @@ require __DIR__ . '/../app/views/header.php';
     <button class="btn btn-primary">ساخت</button>
   </form>
 </div>
+
+<?php if (operator_gateways_available()): $operatorGatewayRows = operator_gateway_rows(); $usableDedicated = operator_gateway_map(); ?>
+<div class="card">
+  <h2>درگاه اختصاصی هر اپراتور</h2>
+  <p class="muted">
+    اگر برای اپراتوری درگاه اختصاصی انتخاب شود، همه‌ی گیرنده‌های آن اپراتور از همین درگاه ارسال می‌شوند — هر مسیر یا
+    درگاهی که خط فرستنده دارد. گیرنده‌های اپراتورهای دیگر تغییری نمی‌کنند. درگاه اختصاصی فقط وقتی به کار می‌رود که
+    بتواند ارسال کند (فعال، ارسال روشن، و در SMPP رمز ذخیره شده)؛ تا آن موقع ارسال‌ها مثل قبل انجام می‌شود.
+  </p>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="operator_gateways_save">
+    <?php foreach ($operatorGatewayRows as $og): ?>
+      <label><?= e($og['name']) ?>
+        <select name="operator_gateway[<?= (int)$og['operator_id'] ?>]">
+          <option value="0">— بر اساس مسیر (پیش‌فرض) —</option>
+          <?php foreach ($gateways as $g): if ($g['status'] !== 'active' && (int)$g['id'] !== (int)$og['gateway_id']) continue; ?>
+            <option value="<?= (int)$g['id'] ?>"<?= (int)$g['id'] === (int)$og['gateway_id'] ? ' selected' : '' ?>><?= e($g['name']) ?> (<?= e($g['code']) ?>)</option>
+          <?php endforeach; ?>
+        </select>
+        <?php if ($og['gateway_id'] !== null && !isset($usableDedicated[$og['operator_id']])): ?>
+          <span class="hint error">هنوز استفاده نمی‌شود: درگاه غیرفعال است، ارسالش خاموش است یا رمز SMPP آن وارد نشده.</span>
+        <?php endif; ?>
+      </label>
+    <?php endforeach; ?>
+    <button class="btn btn-primary">ذخیره</button>
+  </form>
+</div>
+<?php endif; ?>
 
 <?php if ($gateway !== null): ?>
 <div class="card">
