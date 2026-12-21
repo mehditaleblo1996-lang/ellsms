@@ -51,6 +51,7 @@ Each change is audited (`gateway.operator_gateway`) and bumps the version of the
 | Inbound / receipts | Not affected. Receipts are matched by the gateway that sent the message. |
 | Gateway mode | Needs `SMS_GATEWAY_TRANSPORT=1`, as for every gateway. |
 | Propagation | The map is loaded in one query and cached for `gateway_version_check_seconds()`; running workers pick up a change within that interval. |
+| Cost | Sends from a line with no dedicated row (and no every-line row) skip the check entirely (`operator_gateway_applies_to_sender()`). For other lines the operator of each recipient is resolved from the cached prefix rules, in memory — no per-message query. |
 
 ## Code
 

@@ -100,14 +100,32 @@ function operator_gateway_sender_keys(string $sender): array {
 }
 
 /**
+ * Whether any dedicated choice can apply to a send from $sender: an every-line row, or a row for this line.
+ * False for every other line, so their sends skip the per-recipient operator check entirely (no cost).
+ */
+function operator_gateway_applies_to_sender(string $sender): bool {
+    $map = operator_gateway_map();
+    if ($map === []) {
+        return false;
+    }
+    if (isset($map[''])) {
+        return true;
+    }
+    foreach (operator_gateway_sender_keys($sender) as $key) {
+        if (isset($map[$key])) return true;
+    }
+    return false;
+}
+
+/**
  * The compiled dedicated gateway for a recipient of a send from $sender, or null when there is none that
  * can send now. $msisdn may be in any accepted format; $sender '' looks at the every-line choices only.
  */
 function operator_gateway_for_destination(string $msisdn, string $sender = ''): ?array {
-    $map = operator_gateway_map();
-    if ($map === []) {
+    if (!operator_gateway_applies_to_sender($sender)) {
         return null;
     }
+    $map = operator_gateway_map();
     $normalized = normalize_msisdn($msisdn);
     if ($normalized === null) {
         return null;
@@ -147,7 +165,7 @@ function operator_gateway_id_for_destination(string $msisdn, string $sender = ''
  * @return list<array{route:?array,destinations:list<string>,gateway_id?:int}>
  */
 function operator_gateway_split_groups(array $groups, string $sender = ''): array {
-    if (operator_gateway_map() === []) {
+    if (!operator_gateway_applies_to_sender($sender)) {
         return $groups;
     }
     $out = [];
