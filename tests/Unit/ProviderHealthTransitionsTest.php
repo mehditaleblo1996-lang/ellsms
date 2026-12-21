@@ -125,4 +125,10 @@ final class ProviderHealthTransitionsTest extends TestCase
         }
         $this->assertSame(PROVIDER_HEALTH_UP, $s['status'], 'alternating noise must never flap the state away from UP');
     }
+
+    public function testAlertLabelNamesTheProvider(): void
+    {
+        $this->assertSame('API بک‌اند قدیمی (legacy_backend)', \provider_health_label('legacy_backend'));
+        $this->assertSame('something-else', \provider_health_label('something-else'));
+    }
 }
