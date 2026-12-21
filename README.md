@@ -78,21 +78,24 @@ creates the gateway **`smpp_192_168_111_80`** (SMSC `192.168.111.80:40112`); ent
 and password in the panel, then assign it to a route or lines.
 `db/migrations/2026_12_22_smpp_armaghan_mtn_rightel.sql` adds **`smpp_armaghan_mtn`** (Irancell, TX
 `6663` / RX `15019`, which uses the new «پورت RX» setting, column `rx_port`) and **`smpp_armaghan_rightel`**
-(Rightel, TRX `5048`) on `192.168.111.80`. Each becomes its operator's dedicated gateway once its password
-is stored (`php cron/smpp-set-password.php <code>`, password on stdin). «اتصال آزمایشی» diagnoses a failed bind
+(Rightel, TRX `5048`) on `192.168.111.80`. Each becomes its operator's dedicated gateway for the line
+`98500040957831` only once its password is stored (`php cron/smpp-set-password.php <code>`, password on stdin). «اتصال آزمایشی» diagnoses a failed bind
 (port closed, no network path, wrong credentials, source IP not allowed / SMSC silent, session limit,
 TLS, transceiver not supported) and says what to change. No API route or setting changes. See
 [`docs/smpp-gateway.md`](docs/smpp-gateway.md).
 
 ## Dedicated gateway per operator (درگاه اختصاصی هر اپراتور)
 
-An operator can have its own sending gateway. All of its recipients then go through that gateway,
-whatever the line's route or pin, and recipients of other operators are not affected. For example, Irancell
+An operator can have its own sending gateway, for every line or for one sending line. Its recipients then
+go through that gateway, whatever the line's route or pin, and recipients of other operators (and, for a
+one-line choice, other lines) are not affected. For example, Irancell
 and Rightel can go through their own SMPP gateways while Hamrah-e Avval stays on its gateway. It is set on
 **Platform Admin → درگاه‌های پیامک → «درگاه اختصاصی هر اپراتور»** and is used only while the gateway
 can send (active, sending on, SMPP password stored). Prices come from that gateway's price matrix row.
 
-- Table: `ellsms_sms_operator_gateways`, migration `db/migrations/2026_12_21_smpp_rx_port_operator_gateways.sql`.
+- Table: `ellsms_sms_operator_gateways`.
+- Migrations: `db/migrations/2026_12_21_smpp_rx_port_operator_gateways.sql`, then
+  `2026_12_23_operator_gateways_per_line.sql` (adds the line).
 - No API route, setting or periodic job.
 
 See [`docs/operator-gateways.md`](docs/operator-gateways.md).

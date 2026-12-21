@@ -6,7 +6,8 @@ On the **Numbers** page (`/numbers.php`, platform admin), each number has a **Se
   then operator route, then default route). If the route names no gateway, it uses the default gateway.
 - **A chosen gateway** means everything this number sends goes through that gateway only. This covers
   direct sends, bulk, scheduled sends, the API and auto-reply. The one exception is a recipient whose
-  operator has a dedicated gateway that can send (`docs/operator-gateways.md`), which goes through that one.
+  operator has a dedicated gateway that can send, for this line or for every line (`docs/operator-gateways.md`),
+  which goes through that one.
 
 ## Rules
 

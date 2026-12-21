@@ -17,13 +17,14 @@ final class OperatorGatewayTest extends IntegrationTestCase
     private static string $recordFile = '';
 
     private string $line = '5000900944';
+    private string $otherLine = '5000900945';
     private int $userId;
     private int $routeGateway;
     private int $mtnGateway;
     private int $rightelGateway;
     private int $mtnId;
     private int $rightelId;
-    /** @var list<array{operator_id:int,gateway_id:int}> */
+    /** @var list<array{sender:string,operator_id:int,gateway_id:int}> */
     private array $savedChoices = [];
 
     public static function setUpBeforeClass(): void
@@ -70,7 +71,7 @@ final class OperatorGatewayTest extends IntegrationTestCase
         putenv('SMS_GATEWAY_TRANSPORT=1');
         @file_put_contents(self::$recordFile, '');
         $db = db();
-        $this->savedChoices = $db->query('SELECT operator_id, gateway_id FROM ellsms_sms_operator_gateways')->fetchAll();
+        $this->savedChoices = $db->query('SELECT sender, operator_id, gateway_id FROM ellsms_sms_operator_gateways')->fetchAll();
         $db->exec('DELETE FROM ellsms_sms_operator_gateways');
 
         $this->mtnId = (int)$db->query("SELECT id FROM ellsms_sms_operators WHERE code = 'mtn'")->fetchColumn();
@@ -89,7 +90,10 @@ final class OperatorGatewayTest extends IntegrationTestCase
            ->execute([$providerId, 'r_' . $suffix, 'r', 'default', 'active', $this->routeGateway]);
         $db->prepare('INSERT INTO ellsms_sender_routes (sender, message_type, route_id, status, active_slot) VALUES (?,?,?,?,?)')
            ->execute([$this->line, 'default', (int)$db->lastInsertId(), 'active', $this->line . ':default']);
+        $db->prepare('INSERT INTO ellsms_sender_routes (sender, message_type, route_id, status, active_slot) SELECT ?, message_type, route_id, status, ? FROM ellsms_sender_routes WHERE sender = ?')
+           ->execute([$this->otherLine, $this->otherLine . ':default', $this->line]);
         $db->prepare('INSERT INTO ellsms_numbers (number, label, assigned_user_id) VALUES (?,?,?)')->execute([$this->line, 'test', $this->userId]);
+        $db->prepare('INSERT INTO ellsms_numbers (number, label, assigned_user_id) VALUES (?,?,?)')->execute([$this->otherLine, 'test', $this->userId]);
         $this->resetCaches();
     }
 
@@ -99,7 +103,7 @@ final class OperatorGatewayTest extends IntegrationTestCase
         $db = db();
         $db->exec('DELETE FROM ellsms_sms_operator_gateways');
         foreach ($this->savedChoices as $row) {
-            $db->prepare('INSERT INTO ellsms_sms_operator_gateways (operator_id, gateway_id) VALUES (?,?)')->execute([(int)$row['operator_id'], (int)$row['gateway_id']]);
+            $db->prepare('INSERT INTO ellsms_sms_operator_gateways (sender, operator_id, gateway_id) VALUES (?,?,?)')->execute([(string)$row['sender'], (int)$row['operator_id'], (int)$row['gateway_id']]);
         }
         $this->resetCaches();
         parent::tearDown();
@@ -137,9 +141,9 @@ final class OperatorGatewayTest extends IntegrationTestCase
         return $gatewayId;
     }
 
-    private function dedicate(int $operatorId, int $gatewayId): void
+    private function dedicate(int $operatorId, int $gatewayId, string $sender = ''): void
     {
-        $this->assertNull(operator_gateway_set($operatorId, $gatewayId));
+        $this->assertNull(operator_gateway_set($operatorId, $gatewayId, $sender));
         $this->resetCaches();
     }
 
@@ -161,9 +165,9 @@ final class OperatorGatewayTest extends IntegrationTestCase
         return backend_find_user_by_id($this->userId) + ['role' => 'user', 'organization_id' => null];
     }
 
-    private function send(array $to): array
+    private function send(array $to, ?string $line = null): array
     {
-        return dispatch_message($this->user(), $this->line, $to, 'سلام', null, 'direct_send', 'opgw-' . bin2hex(random_bytes(6)));
+        return dispatch_message($this->user(), $line ?? $this->line, $to, 'سلام', null, 'direct_send', 'opgw-' . bin2hex(random_bytes(6)));
     }
 
     public function testWithoutADedicatedGatewayEverythingGoesThroughTheRoute(): void
@@ -198,6 +202,37 @@ final class OperatorGatewayTest extends IntegrationTestCase
         $this->assertTrue($r[0], (string)$r[1]);
         $this->assertSame(['989121290003'], $this->sentTo('/vesal/opgw-route'));
         $this->assertSame(['989351290003'], $this->sentTo('/vesal/opgw-mtn'));
+    }
+
+    public function testALineChoiceAppliesOnlyToThatLine(): void
+    {
+        $this->dedicate($this->mtnId, $this->mtnGateway, '98' . $this->line);
+        $this->dedicate($this->rightelId, $this->rightelGateway, '98' . $this->line);
+
+        $r = $this->send(['989121290006', '989351290006', '989211290006']);
+        $this->assertTrue($r[0], (string)$r[1]);
+        $this->assertSame(['989121290006'], $this->sentTo('/vesal/opgw-route'));
+        $this->assertSame(['989351290006'], $this->sentTo('/vesal/opgw-mtn'), 'the row for 98<line> also matches <line>');
+        $this->assertSame(['989211290006'], $this->sentTo('/vesal/opgw-rightel'));
+
+        @file_put_contents(self::$recordFile, '');
+        $r = $this->send(['989351290007', '989211290007'], $this->otherLine);
+        $this->assertTrue($r[0], (string)$r[1]);
+        $this->assertSame(['989211290007', '989351290007'], $this->sentTo('/vesal/opgw-route'), 'another line is not affected');
+        $this->assertSame([], $this->sentTo('/vesal/opgw-mtn'));
+
+        $this->assertSame($this->mtnGateway, sms_pricing_gateway_for($this->line, 'default', '09351290008'));
+        $this->assertSame($this->routeGateway, sms_pricing_gateway_for($this->otherLine, 'default', '09351290008'));
+    }
+
+    public function testALineChoiceWinsOverTheEveryLineChoice(): void
+    {
+        $this->dedicate($this->mtnId, $this->routeGateway);
+        $this->dedicate($this->mtnId, $this->mtnGateway, $this->line);
+        $this->assertSame($this->mtnGateway, operator_gateway_id_for_destination('09351290009', $this->line));
+        $this->assertSame($this->routeGateway, operator_gateway_id_for_destination('09351290009', $this->otherLine));
+        $this->assertNull(operator_gateway_set($this->mtnId, 0, $this->line));
+        $this->assertSame(1, (int)db()->query('SELECT COUNT(*) FROM ellsms_sms_operator_gateways')->fetchColumn(), 'clearing a line keeps the every-line row');
     }
 
     public function testADedicatedGatewayThatCannotSendIsNotUsed(): void
@@ -235,17 +270,20 @@ final class OperatorGatewayTest extends IntegrationTestCase
         $this->assertSame([$this->mtnId], $carried((int)$mtn['id']));
         $this->assertSame([$this->rightelId], $carried((int)$rtl['id']));
         $choices = [];
-        foreach ($this->savedChoices as $row) $choices[(int)$row['operator_id']] = (int)$row['gateway_id'];
-        $this->assertSame((int)$mtn['id'], $choices[$this->mtnId] ?? null);
-        $this->assertSame((int)$rtl['id'], $choices[$this->rightelId] ?? null);
+        foreach ($this->savedChoices as $row) $choices[(string)$row['sender'] . '|' . (int)$row['operator_id']] = (int)$row['gateway_id'];
+        // 2026_12_23 narrowed them to the line 98500040957831: no every-line choice is left.
+        $this->assertSame((int)$mtn['id'], $choices['98500040957831|' . $this->mtnId] ?? null);
+        $this->assertSame((int)$rtl['id'], $choices['98500040957831|' . $this->rightelId] ?? null);
+        $this->assertArrayNotHasKey('|' . $this->mtnId, $choices);
+        $this->assertArrayNotHasKey('|' . $this->rightelId, $choices);
 
         // Without a stored password they are not used: Irancell still goes through the route.
         foreach ($this->savedChoices as $row) {
-            $db->prepare('INSERT INTO ellsms_sms_operator_gateways (operator_id, gateway_id) VALUES (?,?)')->execute([(int)$row['operator_id'], (int)$row['gateway_id']]);
+            $db->prepare('INSERT INTO ellsms_sms_operator_gateways (sender, operator_id, gateway_id) VALUES (?,?,?)')->execute([(string)$row['sender'], (int)$row['operator_id'], (int)$row['gateway_id']]);
         }
         $db->prepare("DELETE FROM ellsms_sms_gateway_secrets WHERE gateway_id IN (?, ?) AND secret_key = 'smpp_password'")->execute([(int)$mtn['id'], (int)$rtl['id']]);
         $this->resetCaches();
         $this->assertSame([], operator_gateway_map());
-        $this->assertSame(0, operator_gateway_id_for_destination('09351290005'));
+        $this->assertSame(0, operator_gateway_id_for_destination('09351290005', '98500040957831'));
     }
 }

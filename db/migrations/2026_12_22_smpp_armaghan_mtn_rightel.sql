@@ -17,6 +17,8 @@
 --   php cron/smpp-set-password.php smpp_armaghan_rightel
 -- or on Admin → درگاه‌های پیامک → the gateway → «تنظیمات SMPP».
 --
+-- 2026_12_23_operator_gateways_per_line.sql then narrows the dedicated choice to the line 98500040957831.
+--
 -- Idempotent: an existing gateway, connector, operator assignment or dedicated-gateway choice is never
 -- overwritten, so what is changed in the panel survives a re-run. Archiving a gateway in the panel is final for
 -- this migration (it checks the code, whatever the status).
@@ -45,7 +47,8 @@ INSERT IGNORE INTO ellsms_sms_gateway_operators (gateway_id, operator_id, status
 SELECT @mtn_gw, o.id, 'active' FROM ellsms_sms_operators o WHERE o.code = 'mtn' AND @mtn_gw IS NOT NULL;
 
 INSERT IGNORE INTO ellsms_sms_operator_gateways (operator_id, gateway_id)
-SELECT o.id, @mtn_gw FROM ellsms_sms_operators o WHERE o.code = 'mtn' AND @mtn_gw IS NOT NULL;
+SELECT o.id, @mtn_gw FROM ellsms_sms_operators o WHERE o.code = 'mtn' AND @mtn_gw IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM ellsms_sms_operator_gateways x WHERE x.gateway_id = @mtn_gw);
 
 -- ==== Rightel: one transceiver session ====
 INSERT INTO ellsms_sms_gateways (code, protocol, name, description, status, is_default, send_mode, send_enabled, status_enabled, config_version)
@@ -70,4 +73,5 @@ INSERT IGNORE INTO ellsms_sms_gateway_operators (gateway_id, operator_id, status
 SELECT @rtl_gw, o.id, 'active' FROM ellsms_sms_operators o WHERE o.code = 'rightel' AND @rtl_gw IS NOT NULL;
 
 INSERT IGNORE INTO ellsms_sms_operator_gateways (operator_id, gateway_id)
-SELECT o.id, @rtl_gw FROM ellsms_sms_operators o WHERE o.code = 'rightel' AND @rtl_gw IS NOT NULL;
+SELECT o.id, @rtl_gw FROM ellsms_sms_operators o WHERE o.code = 'rightel' AND @rtl_gw IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM ellsms_sms_operator_gateways x WHERE x.gateway_id = @rtl_gw);

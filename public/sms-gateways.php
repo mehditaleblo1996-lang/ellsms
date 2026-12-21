@@ -349,6 +349,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
 
+            case 'operator_gateway_line_save': {
+                $line = (string)(normalize_originator((string)($_POST['sender'] ?? '')) ?? '');
+                $operatorId = (int)($_POST['operator_id'] ?? 0);
+                $chosen = (int)($_POST['line_gateway_id'] ?? 0);
+                if ($line === '' || $operatorId <= 0) {
+                    flash('error', 'شماره‌ی خط و اپراتور را وارد کنید.');
+                    break;
+                }
+                $previous = 0;
+                foreach (operator_gateway_line_rows() as $r) {
+                    if ($r['sender'] === $line && $r['operator_id'] === $operatorId) $previous = $r['gateway_id'];
+                }
+                $error = operator_gateway_set($operatorId, $chosen, $line);
+                if ($error !== null) { flash('error', $error); break; }
+                audit((int)$me['id'], 'gateway.operator_gateway', "line={$line} operator={$operatorId} gateway={$previous}->{$chosen}");
+                foreach (array_filter([$previous, $chosen]) as $affected) {
+                    gateway_bump_version((int)$affected, 'operator_gateway', (int)$me['id'], json_encode(['sender' => $line, 'operator_id' => $operatorId, 'gateway_id' => $chosen]) ?: '');
+                }
+                flash('success', $chosen > 0 ? 'درگاه این اپراتور برای این خط ذخیره شد.' : 'تنظیم این خط حذف شد.');
+                break;
+            }
+
             /* ---------------- Secrets ---------------- */
             case 'secret_save': {
                 $id = (int)$_POST['gateway_id'];
@@ -598,8 +620,8 @@ require __DIR__ . '/../app/views/header.php';
 <div class="card">
   <h2>درگاه اختصاصی هر اپراتور</h2>
   <p class="muted">
-    اگر برای اپراتوری درگاه اختصاصی انتخاب شود، همه‌ی گیرنده‌های آن اپراتور از همین درگاه ارسال می‌شوند — هر مسیر یا
-    درگاهی که خط فرستنده دارد. گیرنده‌های اپراتورهای دیگر تغییری نمی‌کنند. درگاه اختصاصی فقط وقتی به کار می‌رود که
+    اگر برای اپراتوری درگاه اختصاصی انتخاب شود، همه‌ی گیرنده‌های آن اپراتور (از همه‌ی خطوط) از همین درگاه ارسال می‌شوند —
+    هر مسیر یا درگاهی که خط فرستنده دارد. برای محدود کردن به یک خط، بخش «فقط برای یک خط» را در پایین ببینید. گیرنده‌های اپراتورهای دیگر تغییری نمی‌کنند. درگاه اختصاصی فقط وقتی به کار می‌رود که
     بتواند ارسال کند (فعال، ارسال روشن، و در SMPP رمز ذخیره شده)؛ تا آن موقع ارسال‌ها مثل قبل انجام می‌شود.
   </p>
   <form method="post" class="toolbar">
@@ -612,13 +634,51 @@ require __DIR__ . '/../app/views/header.php';
             <option value="<?= (int)$g['id'] ?>"<?= (int)$g['id'] === (int)$og['gateway_id'] ? ' selected' : '' ?>><?= e($g['name']) ?> (<?= e($g['code']) ?>)</option>
           <?php endforeach; ?>
         </select>
-        <?php if ($og['gateway_id'] !== null && !isset($usableDedicated[$og['operator_id']])): ?>
+        <?php if ($og['gateway_id'] !== null && !isset($usableDedicated[''][$og['operator_id']])): ?>
           <span class="hint error">هنوز استفاده نمی‌شود: درگاه غیرفعال است، ارسالش خاموش است یا رمز SMPP آن وارد نشده.</span>
         <?php endif; ?>
       </label>
     <?php endforeach; ?>
     <button class="btn btn-primary">ذخیره</button>
   </form>
+
+  <?php if (operator_gateways_per_line()): $lineRows = operator_gateway_line_rows(); ?>
+  <h3>فقط برای یک خط</h3>
+  <p class="muted">
+    گیرنده‌های این اپراتور فقط وقتی از این درگاه ارسال می‌شوند که پیام از همین خط فرستاده شود؛ خطوط دیگر تغییری نمی‌کنند.
+    تنظیم خط بر تنظیم «همه‌ی خطوط» بالا مقدم است.
+  </p>
+  <table class="table">
+    <thead><tr><th>خط</th><th>اپراتور</th><th>درگاه</th><th>وضعیت</th><th></th></tr></thead>
+    <tbody>
+    <?php foreach ($lineRows as $lr): $inUse = isset($usableDedicated[$lr['sender']][$lr['operator_id']]); ?>
+      <tr>
+        <td class="ltr"><?= e($lr['sender']) ?></td>
+        <td><?= e($lr['operator_name']) ?></td>
+        <td><?= e($lr['gateway_name']) ?> <span class="ltr muted">(<?= e($lr['gateway_code']) ?>)</span></td>
+        <td><?= $inUse ? 'فعال' : '<span class="error">هنوز استفاده نمی‌شود (درگاه غیرفعال، ارسال خاموش یا رمز SMPP وارد نشده)</span>' ?></td>
+        <td>
+          <form method="post" style="display:inline" onsubmit="return confirm('این تنظیم حذف شود؟')">
+            <?= csrf_field() ?><input type="hidden" name="do" value="operator_gateway_line_save">
+            <input type="hidden" name="sender" value="<?= e($lr['sender']) ?>"><input type="hidden" name="operator_id" value="<?= (int)$lr['operator_id'] ?>">
+            <input type="hidden" name="line_gateway_id" value="0"><button class="btn">حذف</button>
+          </form>
+        </td>
+      </tr>
+    <?php endforeach; ?>
+    <?php if ($lineRows === []): ?><tr><td colspan="5" class="muted">برای هیچ خطی تنظیم نشده است.</td></tr><?php endif; ?>
+    </tbody>
+  </table>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="operator_gateway_line_save">
+    <label>خط <input type="text" name="sender" class="ltr" placeholder="98500040957831" required></label>
+    <label>اپراتور
+      <select name="operator_id"><?php foreach ($operatorGatewayRows as $og): ?><option value="<?= (int)$og['operator_id'] ?>"><?= e($og['name']) ?></option><?php endforeach; ?></select></label>
+    <label>درگاه
+      <select name="line_gateway_id"><?php foreach ($gateways as $g): if ($g['status'] !== 'active') continue; ?><option value="<?= (int)$g['id'] ?>"><?= e($g['name']) ?> (<?= e($g['code']) ?>)</option><?php endforeach; ?></select></label>
+    <button class="btn btn-primary">افزودن / تغییر</button>
+  </form>
+  <?php endif; ?>
 </div>
 <?php endif; ?>
 

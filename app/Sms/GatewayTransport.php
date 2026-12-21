@@ -561,8 +561,9 @@ function gateway_send_for_dispatch(array $user,string $originator,array $destina
     $destinations = array_values(array_map('strval', $destinations));
 
     $groups = sms_pricing_route_groups_for_destinations($originator, $normalizedType, $destinations);
-    // Recipients whose operator has a dedicated gateway get groups of their own (docs/operator-gateways.md).
-    $groups = operator_gateway_split_groups($groups);
+    // Recipients whose operator has a dedicated gateway — for this line or every line — get groups of
+    // their own (docs/operator-gateways.md).
+    $groups = operator_gateway_split_groups($groups, $originator);
     if (count($groups) <= 1) {
         $route = $groups[0]['route'] ?? null;
         return gateway_send_for_dispatch_group($user, $originator, $destinations, $content, $normalizedType, $perDestinationContent, $perDestinationIdempotencyKeys, $route, (int)($groups[0]['gateway_id'] ?? 0));

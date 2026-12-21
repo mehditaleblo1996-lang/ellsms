@@ -1,26 +1,33 @@
 <?php
 /**
- * A dedicated sending gateway per operator — docs/operator-gateways.md.
+ * A dedicated sending gateway per operator, for every line or for one line — docs/operator-gateways.md.
  *
- * ellsms_sms_operator_gateways (migration 2026_12_21_smpp_rx_port_operator_gateways.sql) names at most one
- * gateway per operator. A recipient of that operator is sent through it, whatever route or line pin the
- * send would otherwise use; recipients of every other operator are untouched. Example: Hamrah-e Avval keeps
- * going through its route's gateway while Irancell and Rightel recipients of the same send go through
- * smpp_armaghan_mtn / smpp_armaghan_rightel.
+ * ellsms_sms_operator_gateways (migrations 2026_12_21_smpp_rx_port_operator_gateways.sql and
+ * 2026_12_23_operator_gateways_per_line.sql) holds rows (sender, operator_id) => gateway_id. sender '' means
+ * every line; a line number means only messages sent from that line. For one recipient the order is:
+ *
+ *   the sending line's own row for the recipient's operator → the every-line row → (no dedicated gateway:
+ *   the line pin, then the route, as before)
+ *
+ * Example: line 98500040957831 sends Irancell recipients through smpp_armaghan_mtn and Rightel recipients
+ * through smpp_armaghan_rightel; its Hamrah-e Avval recipients, and every other line, are untouched.
  *
  * A dedicated gateway is only used while it CAN send: active, sending on, not a disabled mock, it carries
- * the operator, and — for SMPP — its password is stored. Otherwise the recipient keeps the normal choice
- * (pin → route → default), so a half-configured dedicated gateway never holds up traffic.
+ * the operator, and — for SMPP — its password is stored. Otherwise the next step applies, so a half-
+ * configured dedicated gateway never holds up traffic.
  *
  * The map is loaded in ONE query and cached for gateway_version_check_seconds(), like the number pins; an
  * empty table costs nothing on the send path.
  */
 
+/** Line numbers longer than this are not lines (the column is VARCHAR(32)). */
+const OPERATOR_GATEWAY_SENDER_MAX = 32;
+
 /**
- * operator_id => gateway_id of every dedicated choice whose gateway is active, sending and (SMPP) has a
- * password. Cached; reset by gateway_cache_reset().
+ * sender => (operator_id => gateway_id) of every dedicated choice whose gateway is active, sending and
+ * (SMPP) has a password. sender '' = every line. Cached; reset by gateway_cache_reset().
  *
- * @return array<int,int>
+ * @return array<string, array<int,int>>
  */
 function operator_gateway_map(): array {
     $cached = $GLOBALS['__operator_gateway_map'] ?? null;
@@ -31,15 +38,16 @@ function operator_gateway_map(): array {
     }
     $map = [];
     try {
+        $senderCol = operator_gateways_per_line() ? 'og.sender' : "''";
         $rows = db()->query(
-            "SELECT og.operator_id, og.gateway_id
+            "SELECT {$senderCol} AS sender, og.operator_id, og.gateway_id
                FROM ellsms_sms_operator_gateways og
                JOIN ellsms_sms_gateways g ON g.id = og.gateway_id AND g.status = 'active' AND g.send_enabled = 1
               WHERE g.protocol <> 'smpp'
                  OR EXISTS (SELECT 1 FROM ellsms_sms_gateway_secrets s WHERE s.gateway_id = g.id AND s.secret_key = 'smpp_password')"
         )->fetchAll();
         foreach ($rows as $row) {
-            $map[(int)$row['operator_id']] = (int)$row['gateway_id'];
+            $map[(string)$row['sender']][(int)$row['operator_id']] = (int)$row['gateway_id'];
         }
     } catch (Throwable) {
         // Before the migration (no table) no operator has a dedicated gateway.
@@ -53,13 +61,49 @@ function operator_gateway_map(): array {
 function operator_gateway_cache_reset(): void {
     $GLOBALS['__operator_gateway_map'] = null;
     $GLOBALS['__operator_gateway_map_at'] = 0;
+    $GLOBALS['__operator_gateway_per_line'] = null;
+}
+
+/** Whether 2026_12_23_operator_gateways_per_line.sql is applied (the sender column exists). */
+function operator_gateways_per_line(): bool {
+    $cached = $GLOBALS['__operator_gateway_per_line'] ?? null;
+    if (is_bool($cached)) {
+        return $cached;
+    }
+    try {
+        db()->query('SELECT sender FROM ellsms_sms_operator_gateways LIMIT 1');
+        $ok = true;
+    } catch (Throwable) {
+        $ok = false;
+    }
+    return $GLOBALS['__operator_gateway_per_line'] = $ok;
 }
 
 /**
- * The compiled dedicated gateway for a recipient, or null when its operator has none that can send now.
- * $msisdn may be in any accepted format.
+ * The forms a line may be written in, most specific first: as given, and with/without a leading 98 — so a
+ * row for 98500040957831 also matches a send from 500040957831 and the other way round.
+ *
+ * @return list<string>
  */
-function operator_gateway_for_destination(string $msisdn): ?array {
+function operator_gateway_sender_keys(string $sender): array {
+    $sender = (string)(normalize_originator($sender) ?? '');
+    if ($sender === '') {
+        return [];
+    }
+    $keys = [$sender];
+    if (str_starts_with($sender, '98') && strlen($sender) > 4) {
+        $keys[] = substr($sender, 2);
+    } else {
+        $keys[] = '98' . $sender;
+    }
+    return $keys;
+}
+
+/**
+ * The compiled dedicated gateway for a recipient of a send from $sender, or null when there is none that
+ * can send now. $msisdn may be in any accepted format; $sender '' looks at the every-line choices only.
+ */
+function operator_gateway_for_destination(string $msisdn, string $sender = ''): ?array {
     $map = operator_gateway_map();
     if ($map === []) {
         return null;
@@ -69,33 +113,40 @@ function operator_gateway_for_destination(string $msisdn): ?array {
         return null;
     }
     $operatorId = sms_resolve_operator($normalized)['operator_id'];
-    if ($operatorId === null || !isset($map[(int)$operatorId])) {
+    if ($operatorId === null) {
         return null;
     }
-    $connector = gateway_compiled($map[(int)$operatorId]);
-    if ($connector === null || !$connector['send_enabled']
-        || ($connector['is_mock'] && !gateway_mock_enabled())
-        || !gateway_supports_operator($connector, (int)$operatorId)) {
-        return null;
+    $operatorId = (int)$operatorId;
+    foreach ([...operator_gateway_sender_keys($sender), ''] as $key) {
+        if (!isset($map[$key][$operatorId])) {
+            continue;
+        }
+        $connector = gateway_compiled($map[$key][$operatorId]);
+        if ($connector !== null && $connector['send_enabled']
+            && !($connector['is_mock'] && !gateway_mock_enabled())
+            && gateway_supports_operator($connector, $operatorId)) {
+            return $connector;
+        }
     }
-    return $connector;
+    return null;
 }
 
 /** The dedicated gateway id for a recipient (0 = none) — the pricing and preview side of the same rule. */
-function operator_gateway_id_for_destination(string $msisdn): int {
-    $connector = operator_gateway_for_destination($msisdn);
+function operator_gateway_id_for_destination(string $msisdn, string $sender = ''): int {
+    $connector = operator_gateway_for_destination($msisdn, $sender);
     return $connector === null ? 0 : (int)$connector['gateway_id'];
 }
 
 /**
- * Splits route groups (sms_pricing_route_groups_for_destinations()) so the recipients whose operator has a
- * usable dedicated gateway form groups of their own, tagged 'gateway_id'. Each keeps its route (price,
- * route_id); only the carrier changes. Groups with no such recipient are returned unchanged.
+ * Splits route groups (sms_pricing_route_groups_for_destinations()) of a send from $sender so the
+ * recipients whose operator has a usable dedicated gateway form groups of their own, tagged 'gateway_id'.
+ * Each keeps its route (price, route_id); only the carrier changes. Groups with no such recipient are
+ * returned unchanged.
  *
  * @param list<array{route:?array,destinations:list<string>}> $groups
  * @return list<array{route:?array,destinations:list<string>,gateway_id?:int}>
  */
-function operator_gateway_split_groups(array $groups): array {
+function operator_gateway_split_groups(array $groups, string $sender = ''): array {
     if (operator_gateway_map() === []) {
         return $groups;
     }
@@ -104,7 +155,7 @@ function operator_gateway_split_groups(array $groups): array {
         $rest = [];
         $dedicated = [];
         foreach ($group['destinations'] as $destination) {
-            $gatewayId = operator_gateway_id_for_destination((string)$destination);
+            $gatewayId = operator_gateway_id_for_destination((string)$destination, $sender);
             if ($gatewayId > 0) {
                 $dedicated[$gatewayId][] = $destination;
             } else {
@@ -122,21 +173,48 @@ function operator_gateway_split_groups(array $groups): array {
 }
 
 /**
- * Every operator with its dedicated gateway (or none), for the panel.
+ * Every active operator with its every-line dedicated gateway (or none), for the panel.
  *
  * @return list<array{operator_id:int, code:string, name:string, gateway_id:?int}>
  */
 function operator_gateway_rows(): array {
     try {
+        $on = operator_gateways_per_line() ? "og.operator_id = o.id AND og.sender = ''" : 'og.operator_id = o.id';
         return array_map(static fn(array $r): array => [
             'operator_id' => (int)$r['id'], 'code' => (string)$r['code'], 'name' => (string)$r['name'],
             'gateway_id' => $r['gateway_id'] !== null ? (int)$r['gateway_id'] : null,
         ], db()->query(
             "SELECT o.id, o.code, o.name, og.gateway_id
                FROM ellsms_sms_operators o
-               LEFT JOIN ellsms_sms_operator_gateways og ON og.operator_id = o.id
+               LEFT JOIN ellsms_sms_operator_gateways og ON {$on}
               WHERE o.status = 'active'
               ORDER BY o.priority, o.id"
+        )->fetchAll());
+    } catch (Throwable) {
+        return [];
+    }
+}
+
+/**
+ * The choices made for single lines, for the panel.
+ *
+ * @return list<array{sender:string, operator_id:int, operator_name:string, gateway_id:int, gateway_name:string, gateway_code:string}>
+ */
+function operator_gateway_line_rows(): array {
+    if (!operator_gateways_per_line()) {
+        return [];
+    }
+    try {
+        return array_map(static fn(array $r): array => [
+            'sender' => (string)$r['sender'], 'operator_id' => (int)$r['operator_id'], 'operator_name' => (string)$r['operator_name'],
+            'gateway_id' => (int)$r['gateway_id'], 'gateway_name' => (string)$r['gateway_name'], 'gateway_code' => (string)$r['gateway_code'],
+        ], db()->query(
+            "SELECT og.sender, og.operator_id, o.name AS operator_name, og.gateway_id, g.name AS gateway_name, g.code AS gateway_code
+               FROM ellsms_sms_operator_gateways og
+               JOIN ellsms_sms_operators o ON o.id = og.operator_id
+               JOIN ellsms_sms_gateways g ON g.id = og.gateway_id
+              WHERE og.sender <> ''
+              ORDER BY og.sender, o.priority, o.id"
         )->fetchAll());
     } catch (Throwable) {
         return [];
@@ -154,21 +232,31 @@ function operator_gateways_available(): bool {
 }
 
 /**
- * Sets (gateway_id > 0) or clears (0) the dedicated gateway of one operator. The gateway must carry the
- * operator — or carry every operator (no assignment) — otherwise it would refuse the very recipients it is
- * meant for. Returns an error message, or null on success.
+ * Sets (gateway_id > 0) or clears (0) the dedicated gateway of one operator, for every line ($sender '')
+ * or for one line. The gateway must carry the operator — or carry every operator (no assignment) —
+ * otherwise it would refuse the very recipients it is meant for. Returns an error message, or null.
  */
-function operator_gateway_set(int $operatorId, int $gatewayId): ?string {
+function operator_gateway_set(int $operatorId, int $gatewayId, string $sender = ''): ?string {
     $db = db();
+    if ($sender !== '') {
+        $sender = (string)(normalize_originator($sender) ?? '');
+        if ($sender === '' || strlen($sender) > OPERATOR_GATEWAY_SENDER_MAX) {
+            return 'شماره‌ی خط معتبر نیست.';
+        }
+        if (!operator_gateways_per_line()) {
+            return 'برای تنظیم درگاه هر خط، مایگریشن 2026_12_23_operator_gateways_per_line.sql باید اجرا شده باشد.';
+        }
+    }
+    $where = operator_gateways_per_line() ? 'operator_id = ? AND sender = ?' : 'operator_id = ?';
+    $whereArgs = operator_gateways_per_line() ? [$operatorId, $sender] : [$operatorId];
     if ($gatewayId <= 0) {
-        $db->prepare('DELETE FROM ellsms_sms_operator_gateways WHERE operator_id = ?')->execute([$operatorId]);
+        $db->prepare("DELETE FROM ellsms_sms_operator_gateways WHERE {$where}")->execute($whereArgs);
         operator_gateway_cache_reset();
         return null;
     }
-    $st = $db->prepare("SELECT status FROM ellsms_sms_gateways WHERE id = ?");
+    $st = $db->prepare('SELECT status FROM ellsms_sms_gateways WHERE id = ?');
     $st->execute([$gatewayId]);
-    $status = $st->fetchColumn();
-    if ($status !== 'active') {
+    if ($st->fetchColumn() !== 'active') {
         return 'درگاه انتخاب‌شده فعال نیست.';
     }
     $st = $db->prepare("SELECT operator_id FROM ellsms_sms_gateway_operators WHERE gateway_id = ? AND status = 'active'");
@@ -177,10 +265,17 @@ function operator_gateway_set(int $operatorId, int $gatewayId): ?string {
     if ($carried !== [] && !in_array($operatorId, $carried, true)) {
         return 'این درگاه این اپراتور را پشتیبانی نمی‌کند؛ ابتدا اپراتور را در زبانه‌ی «اپراتورها»ی درگاه اضافه کنید.';
     }
-    $db->prepare(
-        'INSERT INTO ellsms_sms_operator_gateways (operator_id, gateway_id) VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE gateway_id = VALUES(gateway_id)'
-    )->execute([$operatorId, $gatewayId]);
+    if (operator_gateways_per_line()) {
+        $db->prepare(
+            'INSERT INTO ellsms_sms_operator_gateways (sender, operator_id, gateway_id) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE gateway_id = VALUES(gateway_id)'
+        )->execute([$sender, $operatorId, $gatewayId]);
+    } else {
+        $db->prepare(
+            'INSERT INTO ellsms_sms_operator_gateways (operator_id, gateway_id) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE gateway_id = VALUES(gateway_id)'
+        )->execute([$operatorId, $gatewayId]);
+    }
     operator_gateway_cache_reset();
     return null;
 }

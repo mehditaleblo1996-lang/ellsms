@@ -67,7 +67,8 @@ the code, whatever the status).
 
 The gateway above carries only Hamrah-e Avval. `db/migrations/2026_12_22_smpp_armaghan_mtn_rightel.sql`
 adds two more SMPP gateways on the same SMSC address. Each carries only its own operator and is that
-operator's dedicated gateway (`docs/operator-gateways.md`):
+operator's dedicated gateway **for the line `98500040957831` only** (`docs/operator-gateways.md`;
+`2026_12_23_operator_gateways_per_line.sql` narrowed the first every-line choice to that line):
 
 | Gateway | Name | Operator | Bind | Ports | `system_id` |
 |---|---|---|---|---|---|
@@ -94,9 +95,10 @@ Or enter them on Admin → درگاه‌های پیامک → the gateway → «
 2. Send a test message to an Irancell number and a Rightel number. On «لیست پیام‌های ارسالی» each shows
    its gateway, and the receipt arrives on that gateway's RX/TRX session.
 
-From then on Irancell and Rightel recipients go through these gateways, whatever the line's route or pin.
-To stop that, set the operator to «— بر اساس مسیر (پیش‌فرض) —» under «درگاه اختصاصی هر اپراتور», or
-archive the gateway. The migration is idempotent and never overwrites panel changes. It does not recreate
+From then on, the Irancell and Rightel recipients of line `98500040957831` go through these gateways,
+whatever the line's route or pin. Pin the line to `smpp_192_168_111_80` on the numbers page so its
+Hamrah-e Avval recipients go there. Other lines are not affected. To add another line, or to stop, use
+«فقط برای یک خط» under «درگاه اختصاصی هر اپراتور» (add a row or press «حذف»), or archive the gateway. The migration is idempotent and never overwrites panel changes. It does not recreate
 an archived gateway or a dedicated choice that was changed in the panel.
 
 ## TX + RX on separate ports («پورت RX»)

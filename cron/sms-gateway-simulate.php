@@ -57,7 +57,7 @@ if ($options['gateway'] !== null) {
     // the destination-operator routing step only applies to a single-destination send, never a batch.
     $route = sms_pricing_route_for_sender($sender, $messageType, count($destinations) === 1 ? $destinations[0] : null);
     // A dedicated gateway of the (first) recipient's operator wins, as in a real send (docs/operator-gateways.md).
-    $dedicated = operator_gateway_for_destination((string)$destinations[0]);
+    $dedicated = operator_gateway_for_destination((string)$destinations[0], $sender);
     $resolved = $dedicated !== null ? ['ok' => true, 'connector' => $dedicated] : gateway_for_sender($sender, $route);
     if (!$resolved['ok']) {
         fwrite(STDERR, "No gateway resolves for this sender: {$resolved['reason']}\n");
