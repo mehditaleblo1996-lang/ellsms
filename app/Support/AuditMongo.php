@@ -235,6 +235,8 @@ function audit_request_register(): void {
     $started = microtime(true);
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
+    // The monitor explicitly audits access but must never persist raw IP/ID search criteria.
+    if ($method === 'POST' && in_array(rtrim($path, '/'), ['/admin/api-monitor', '/api-monitor.php'], true)) return;
     $requestData = audit_sanitized_request_data();
 
     register_shutdown_function(static function () use ($started, $method, $path, $requestData): void {

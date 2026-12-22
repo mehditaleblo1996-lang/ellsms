@@ -186,6 +186,7 @@ function panel_nav(array $me): array {
         'remote_db'             => ['/remote-db.php',             'اتصال به دیتابیس مشتری', '🗄'],
         'prohibited_words'      => ['/prohibited-words.php',      'کلمات ممنوع',         '🚷'],
         'queue_cancellation'    => ['/admin/queue/cancellation',  'لغو صف ارسال',        '🛑'],
+        'api_monitor'           => ['/admin/api-monitor', 'مرکز پایش API', '📊'],
         'queue_monitor'         => ['/admin/queue/monitor',       'مانیتورینگ صف‌ها',    '📈'],
         'alerts'                => ['/admin/alerts',               'هشدارها',             '🔔'],
         'bulk_archive'          => ['/admin/bulk-archive',        'آرشیو شش‌ماهه پیام‌ها', '🗄'],
@@ -206,7 +207,7 @@ function panel_nav(array $me): array {
         'admin_ai'       => ['هوش مصنوعی',          ['ai_engines']],
         'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments']],
         'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
-        'admin_monitor'  => ['نظارت و گزارش',        ['queue_monitor', 'analytics', 'logs', 'alerts']],
+        'admin_monitor'  => ['نظارت و گزارش',        ['api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
         'admin_content'  => ['محتوا و تنظیمات',      ['landing_videos', 'guide_admin', 'settings']],
     ]);
     $sidebarGroups = $me['role'] === 'admin' ? $navGroups + $adminNavGroups : $navGroups;

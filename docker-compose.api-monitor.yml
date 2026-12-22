@@ -1,0 +1,77 @@
+# Explicit optional overlay; default stack unchanged. See docs/api-monitor-fa.md.
+services:
+  app:
+    environment:
+      API_MONITOR_ENABLED: "1"
+      API_MONITOR_ALERTS_ENABLED: ${API_MONITOR_ALERTS_ENABLED:-0}
+      API_MONITOR_ALERT_MIN_REQUESTS: ${API_MONITOR_ALERT_MIN_REQUESTS:-100}
+      API_MONITOR_ALERT_ERROR_PERCENT: ${API_MONITOR_ALERT_ERROR_PERCENT:-10}
+    volumes:
+      - ${API_MONITOR_SECRETS_ROOT:?required}/app:/run/ellsms-api-monitor:ro
+    networks:
+      - monitor_net
+  api-monitor-db:
+    image: clickhouse/clickhouse-server:26.8.70.13
+    profiles: ["api-monitor"]
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    volumes:
+      - monitor_db:/var/lib/clickhouse
+      - ./ops/api-monitor/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+      - ./ops/api-monitor/clickhouse.xml:/etc/clickhouse-server/config.d/monitor.xml:ro
+      - ${API_MONITOR_SECRETS_ROOT:?required}/clickhouse/monitor-users.xml:/etc/clickhouse-server/users.d/monitor-users.xml:ro
+    networks: [monitor_net]
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT count() FROM api_monitor.minutes WHERE 0"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: &bounded
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  api-monitor-collector:
+    build: {context: ./ops/api-monitor, dockerfile: Dockerfile}
+    profiles: ["api-monitor"]
+    restart: unless-stopped
+    depends_on:
+      api-monitor-db: {condition: service_healthy}
+    environment:
+      API_MONITOR_SOURCE: ${API_MONITOR_SOURCE:-staging-edge}
+      API_MONITOR_EDGE_IP: ${API_MONITOR_EDGE_IP:?private edge IP required}
+      API_MONITOR_EDGE_PORT: ${API_MONITOR_EDGE_PORT:-22}
+      API_MONITOR_READ_FROM: ${API_MONITOR_READ_FROM:-end}
+    volumes:
+      - monitor_state:/state
+      - monitor_status:/status
+      - ${API_MONITOR_SECRETS_ROOT:?required}/collector:/secrets:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [monitor_net, monitor_egress]
+    logging: *bounded
+  api-monitor-reader:
+    build: {context: ./ops/api-monitor, dockerfile: Dockerfile}
+    profiles: ["api-monitor"]
+    command: ["python3","reader.py"]
+    user: "10002:10002"
+    restart: unless-stopped
+    depends_on:
+      api-monitor-db: {condition: service_healthy}
+    volumes:
+      - monitor_status:/status:ro
+      - ${API_MONITOR_SECRETS_ROOT:?required}/reader:/secrets:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [monitor_net]
+    logging: *bounded
+networks:
+  monitor_net: {internal: true}
+  monitor_egress: {}
+volumes:
+  monitor_db:
+  monitor_state:
+  monitor_status:

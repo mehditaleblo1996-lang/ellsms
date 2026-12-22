@@ -75,7 +75,7 @@ function panel_icon(string $name): string {
         'kyc_review'=>'shield', 'kyc_gates'=>'key', 'analytics'=>'chart', 'logs'=>'receipt',
         'numbers'=>'phone', 'my_numbers'=>'phone', 'number_shop_admin'=>'cart', 'number_categories'=>'folder', 'landing_videos'=>'folder', 'pricing'=>'wallet',
         'price_quote'=>'receipt', 'sms_pricing'=>'wallet', 'sms_gateways'=>'link', 'ai_engines'=>'spark', 'prohibited_words'=>'ban',
-        'queue_cancellation'=>'ban', 'queue_monitor'=>'chart', 'alerts'=>'bell', 'bulk_archive'=>'folder', 'sms_gateway_clone'=>'copy',
+        'queue_cancellation'=>'ban', 'queue_monitor'=>'chart', 'api_monitor'=>'chart', 'alerts'=>'bell', 'bulk_archive'=>'folder', 'sms_gateway_clone'=>'copy',
         'guide_admin'=>'book', 'billing_admin'=>'wallet', 'financial_admin'=>'receipt',
         'reseller_packages'=>'gift', 'reseller_dashboard'=>'grid', 'reseller_customers'=>'users', 'reseller_tariffs'=>'wallet',
         'reseller_package_admin'=>'gift', 'reseller_finance'=>'chart', 'reseller_tickets'=>'help', 'reseller_announcements'=>'megaphone',

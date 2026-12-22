@@ -1,0 +1,14 @@
+<clickhouse>
+  <timezone>UTC</timezone>
+  <max_server_memory_usage>1610612736</max_server_memory_usage>
+  <max_thread_pool_size>512</max_thread_pool_size>
+  <background_pool_size>16</background_pool_size>
+  <background_schedule_pool_size>32</background_schedule_pool_size>
+  <background_buffer_flush_schedule_pool_size>8</background_buffer_flush_schedule_pool_size>
+  <background_message_broker_schedule_pool_size>8</background_message_broker_schedule_pool_size>
+  <background_distributed_schedule_pool_size>8</background_distributed_schedule_pool_size>
+  <!-- No query text or exact filters in long-lived server system logs. -->
+  <query_log remove="1"/><query_thread_log remove="1"/><query_views_log remove="1"/>
+  <text_log remove="1"/><trace_log remove="1"/><metric_log remove="1"/><asynchronous_metric_log remove="1"/>
+  <logger><level>none</level></logger>
+</clickhouse>
