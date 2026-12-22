@@ -74,6 +74,7 @@ def pull(log, req):
     limit=req.get("backfill_bytes",MAX_BACKFILL)
     nlines=req.get("max_lines",MAX_LINES)
     if type(limit) is not int or not 1 <= limit <= MAX_BACKFILL or type(nlines) is not int or not 1 <= nlines <= MAX_LINES: raise ValueError("invalid limits")
+    observed_at=int(time.time())
     entries=files_for(log)
     if not entries or not any(e[0]==0 for e in entries):
         raise FileNotFoundError("active log unavailable")
@@ -113,7 +114,7 @@ def pull(log, req):
         else:
             pos=c["offset"];stream=c["stream"];discard=c["discard"]
         f.seek(pos)
-        consumed=0; items=[]
+        consumed=0; items=[]; incomplete=False
         while len(items)<nlines and consumed<MAX_BYTES:
             off=f.tell()
             line=f.readline(min(MAX_LINE+1,MAX_BYTES-consumed+1))
@@ -126,7 +127,7 @@ def pull(log, req):
                     # Closed rotated file has a trailing damaged record.
                     dropped+=1;consumed+=len(line);gap=gap or "partial_rotated_record"
                 else:
-                    f.seek(off);break
+                    f.seek(off);incomplete=True;break
             elif not line.endswith(b"\n"):
                 dropped+=1;discard=True;consumed+=len(line)
             else:
@@ -135,6 +136,7 @@ def pull(log, req):
         next_cursor=cursor(f,st,end,stream,discard)
         # Re-stat after reading; if same inode was overwritten while reading, reject and retry.
         if os.fstat(f.fileno()).st_size<end: raise RuntimeError("truncate race")
+        if c and gap is None and (c["dev"],c["ino"])==(dev,ino) and anchor(f,c["offset"])!=c["anchor"]: raise RuntimeError("overwrite race")
         if not items and end>=os.fstat(f.fileno()).st_size and idx<len(entries)-1:
             # Switch only after prior file drained, and return no items so all events in one response
             # share one immutable stream ID. Cursor transaction persists the switch before next pull.
@@ -145,8 +147,8 @@ def pull(log, req):
             finally:nf.close()
             more=True
         else:
-            more=idx<len(entries)-1 or end<os.fstat(f.fileno()).st_size and bool(items or discard)
-        return {"version":1,"stream":stream,"items":items,"cursor":next_cursor,"gap":gap,"dropped":dropped,"initial_skipped":initial_skipped,"more":more,"pulled_at":int(time.time())}
+            more=incomplete or idx<len(entries)-1 or end<os.fstat(f.fileno()).st_size and bool(items or discard)
+        return {"version":1,"stream":stream,"items":items,"cursor":next_cursor,"gap":gap,"dropped":dropped,"initial_skipped":initial_skipped,"more":more,"pulled_at":observed_at}
     finally:f.close()
 
 def main():

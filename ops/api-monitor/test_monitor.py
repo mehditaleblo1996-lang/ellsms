@@ -33,6 +33,16 @@ class TestMonitor(unittest.TestCase):
             if not nxt['items']:nxt=validate_frame(EDGE.pull(f,{'cursor':nxt['cursor']}))
             self.assertEqual(len(nxt['items']),1);self.assertIsNone(nxt['gap'])
             f.write_bytes(line(4,504));tr=validate_frame(EDGE.pull(f,{'cursor':nxt['cursor']}));self.assertEqual(tr['gap'],'copytruncate_or_overwrite')
+    def test_restart_and_missing_rotation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);f=root/'stage.log';f.write_bytes(line(0));initial=EDGE.pull(f,{'read_from':'end'})
+            store=root/'spool.sqlite';sp=Spool(store);sp.commit_pull(initial,[],0);saved=sp.get('cursor');sp.db.close()
+            # Any process restart resumes the committed cursor; unread rotation disappearing is explicit.
+            f.rename(root/'stage.old');f.write_bytes(line(1,429));(root/'stage.old').unlink()
+            restarted=Spool(store);a=validate_frame(EDGE.pull(f,{'cursor':restarted.get('cursor')}))
+            self.assertEqual(saved,initial['cursor']);self.assertEqual(a['gap'],'rotation_gap')
+            restarted.commit_pull(a,[event('fixture',a['stream'],x,SALT,BRIDGE,time.time()) for x in a['items']],0)
+            self.assertEqual(restarted.get('gaps'),1);self.assertEqual(restarted.size()[0],1)
     def test_initial_and_bounds(self):
         with tempfile.TemporaryDirectory() as d:
             f=Path(d)/'stage.log';f.write_bytes(b'x'*9000+b'\n'+line())

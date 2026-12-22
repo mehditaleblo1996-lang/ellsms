@@ -53,7 +53,7 @@ def main():
                 try:rec.append(event(SOURCE,frame['stream'],item,SALT,BRIDGE,time.time()))
                 except Exception:bad+=1
             sp.commit_pull(frame,rec,0);gap+=int(bool(frame['gap']));sp.drain(writer,SOURCE)
-            if not frame['more']:sp.put('covered_through',int(time.time()))
+            if not frame['more']:sp.put('covered_through',max(0,frame['pulled_at']-1))
             emit_status(sp,status,'catching_up' if frame['more'] else 'healthy')
             counts.append(sp.get('ingested',0))
             if time.monotonic()-begin>seconds+30:break

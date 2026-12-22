@@ -49,6 +49,7 @@ class Spool:
             self.put("gaps",self.get("gaps",0)+int(bool(frame["gap"])))
             if frame["gap"]:self.put("last_gap",frame["gap"])
             self.put("last_success",int(time.time()));self.put("remote_more",bool(frame["more"]))
+            self.put("remote_observed",min(int(time.time()),frame["pulled_at"]))
             self.put("initial_skipped",self.get("initial_skipped",0)+frame.get("initial_skipped",0))
             if records:self.put("last_event",max(self.get("last_event",""),max(r["ts"] for r in records)))
             self.db.commit()
@@ -123,6 +124,7 @@ def validate_frame(frame):
     edge=EDGE
     if not edge.valid_cursor(frame.get("cursor")) or type(frame.get("more")) is not bool or not type(frame.get("dropped")) is int or not 0<=frame["dropped"]<=BATCH or frame.get("gap") not in (None,"rotation_gap","copytruncate_or_overwrite","partial_rotated_record"):raise ValueError("bad cursor")
     if type(frame.get("initial_skipped")) is not int or frame["initial_skipped"]<0:raise ValueError("bad initial skip")
+    if type(frame.get("pulled_at")) is not int or not abs(int(time.time())-frame["pulled_at"])<=60:raise ValueError("edge clock skew")
     return frame
 from common import ID_RE
 def emit_status(spool,path,state):
@@ -185,7 +187,7 @@ def main():
         except (OSError,ValueError,RuntimeError,TypeError,KeyError,UnicodeError,OverflowError,subprocess.TimeoutExpired,sqlite3.Error):
             state="disconnected";backoff=min(60,backoff*2)
         if state=="healthy" and not spool.get("remote_more") and spool.size()[0]==0:
-            spool.put("covered_through",spool.get("last_success",0))
+            spool.put("covered_through",max(0,spool.get("remote_observed",0)-1))
         emit_status(spool,status,state)
         if args.once:return 0 if state in ("healthy","catching_up") else 1
         time.sleep(0.1 if state=="catching_up" else backoff)

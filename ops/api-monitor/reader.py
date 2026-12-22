@@ -143,7 +143,7 @@ def fill(rows,start,end,step,status):
 
 def table_ids(row):
     # JSON values from ClickHouse may be encoded strings. Never return the signature, raw log or query.
-    return {k:int(v) if k in ("n","s429","s5","organization_id","api_key_id","user_id","status") else v for k,v in row.items()}
+    return {k:int(v) if k in ("n","s2","s429","s5","organization_id","api_key_id","user_id","status") else v for k,v in row.items()}
 
 class Analytics:
     def __init__(self,ch,status_path):self.ch=ch;self.status_path=status_path
@@ -175,7 +175,19 @@ class Analytics:
         live_rows=self.ch.select("SELECT toStartOfSecond(ts) AS bucket,count() AS n,countIf(status>=200 AND status<300) AS s2,countIf(status>=300 AND status<400) AS s3,countIf(status>=400 AND status<500) AS s4,countIf(status=429) AS s429,countIf(status=499) AS s499,countIf(status>=500 AND status<600) AS s5,countIf(status=502) AS s502,countIf(status=504) AS s504 FROM api_monitor.events FINAL WHERE "+lw+" GROUP BY bucket ORDER BY bucket",lp)
         live=fill(live_rows,live_start,live_end,1,status)
         total=combine(rows)
-        return {"state":"ok","filter":f,"history":history,"live":live,"totals":total,"window":{"start":start,"end":end,"bucket_seconds":step,"raw":raw,"coverage_complete":covered(start,end,status)},"snapshot_at":now}
+        # Exact completed HTTP request count per IP/method/route in a single fully observed second.
+        # Not a rolling average; never pretend zero if coverage is stale, incomplete or disconnected.
+        second={"state":"unknown","bucket":None,"rows":[]}
+        watermark=status.get("covered_through",0)
+        if status.get("state")=="healthy" and isinstance(watermark,int):
+            candidate=min(now-1,watermark-1)
+            if now-candidate<=6 and covered(candidate,candidate+1,status):
+                sw,sp=where(f,True,candidate,candidate+1)
+                ip="ip" if f["reveal"] else "ip_mask"
+                sql=f"SELECT {ip} AS ip_label,ip_hash,route,method,count() AS n,countIf(status>=200 AND status<300) AS s2,countIf(status=429) AS s429,countIf(status>=500 AND status<600) AS s5,round(avg(total_ms),1) AS avg_ms FROM api_monitor.events FINAL WHERE {sw} GROUP BY {ip},ip_hash,route,method ORDER BY n DESC LIMIT 40"
+                sr=self.ch.select(sql,sp)
+                second={"state":"ok","bucket":candidate,"rows":[table_ids(r) for r in sr]}
+        return {"state":"ok","filter":f,"history":history,"live":live,"second":second,"totals":total,"window":{"start":start,"end":end,"bucket_seconds":step,"raw":raw,"coverage_complete":covered(start,end,status)},"snapshot_at":now}
     def top(self,f,now):
         # Top IPs/accounts are expressly a 1h raw window, even with 30d history. No cardinality
         # explosion or IP retention in aggregate table. Filters on private IDs use this same
