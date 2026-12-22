@@ -346,6 +346,27 @@ final class AccountTypeUserManagementHttpTest extends TestCase
         $this->assertSame('شرکت مدیریتی', $profile['legal_name'], 'legal_name must survive the admin-side switch too');
     }
 
+    /** «حداقل تعداد خرید» on the user's page (docs/credit-purchase.md): saved, shown, validated, cleared. */
+    public function testAdminSetsAUsersMinimumPurchaseCount(): void
+    {
+        $userId = $this->makeCommittedUser(false, 'minbuy_');
+        $adminSession = $this->sessionFor($this->adminId);
+        $save = function (string $value) use ($userId, $adminSession): void {
+            $csrf = $this->csrfFor('/users.php?edit=' . $userId, $adminSession);
+            $r = $this->request('POST', '/users.php', $adminSession, [
+                '_csrf' => $csrf, 'do' => 'min_purchase_save', 'id' => (string)$userId, 'min_purchase_count' => $value, 'back' => '1',
+            ]);
+            $this->assertSame(302, $r['code']);
+        };
+        $save('۵۰,۰۰۰');
+        $this->assertSame(50000, \credit_purchase_user_min($userId));
+        $this->assertMatchesRegularExpression('/name="min_purchase_count"[^>]*value="50000"/', $this->request('GET', '/users.php?edit=' . $userId, $adminSession)['body']);
+        $save('-5');
+        $this->assertSame(50000, \credit_purchase_user_min($userId), 'an invalid value changes nothing');
+        $save('');
+        $this->assertNull(\credit_purchase_user_min($userId));
+    }
+
     /* ---------- User list column, no N+1 (§4) ---------- */
 
     public function testUserListShowsAccountTypeBadgesAndNoOrganizationState(): void

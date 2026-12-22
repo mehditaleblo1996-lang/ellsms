@@ -341,7 +341,7 @@ require __DIR__ . '/../app/views/header.php';
         <input type="text" name="sms_count_packages" value="<?= e(setting('sms_count_packages', CREDIT_PURCHASE_DEFAULT_PACKAGES)) ?>" class="ltr" placeholder="<?= CREDIT_PURCHASE_DEFAULT_PACKAGES ?>">
       </label>
     </div>
-    <p class="hint">مشتری تعداد پیامک را وارد می‌کند. «تعداد × تعرفه‌ی همراه اول مشتری» به ریال به اعتبارش اضافه می‌شود و ارزش افزوده و درآمد عمومی دولت (هر پیامک <?= to_persian_digits((string)CREDIT_PURCHASE_PUBLIC_REVENUE_RIAL) ?> ریال) به فاکتور اضافه می‌شود. حداقل تعداد از تقسیم حداقل مبلغ بر تعرفه‌ی مشتری به دست می‌آید. تعرفه‌ی هر پیامک در صفحه‌ی «تعرفه‌ی پیامک» به ریال تعیین می‌شود.</p>
+    <p class="hint">مشتری تعداد پیامک را وارد می‌کند. «تعداد × تعرفه‌ی همراه اول مشتری» به ریال به اعتبارش اضافه می‌شود و ارزش افزوده و درآمد عمومی دولت (هر پیامک <?= to_persian_digits((string)CREDIT_PURCHASE_PUBLIC_REVENUE_RIAL) ?> ریال) به فاکتور اضافه می‌شود. حداقل تعداد از تقسیم حداقل مبلغ بر تعرفه‌ی مشتری به دست می‌آید، مگر اینکه در صفحه‌ی خود کاربر «حداقل تعداد خرید» جدا تعیین شده باشد. تعرفه‌ی هر پیامک در صفحه‌ی «تعرفه‌ی پیامک» به ریال تعیین می‌شود.</p>
     <button class="btn btn-primary">ذخیره‌ی تنظیمات پرداخت</button>
   </form>
 </div>

@@ -69,8 +69,51 @@ function credit_purchase_tariff(array $user): ?int {
     return $prices === [] ? null : max($prices);
 }
 
-/** The fewest messages one purchase may ask for: `min_credit_purchase` (Rial, before VAT) at this tariff. */
-function credit_purchase_min_count(int $unitMillicredits): int {
+/** Whether 2026_12_29_user_min_purchase_count.sql has been applied. */
+function credit_purchase_user_min_available(): bool {
+    static $available = false;
+    if (!$available) {
+        try {
+            db()->query('SELECT min_purchase_count FROM ellsms_meta LIMIT 0');
+            $available = true;
+        } catch (PDOException) {
+        }
+    }
+    return $available;
+}
+
+/** The minimum number of SMS a platform admin set for $userId, or null for the general rule. */
+function credit_purchase_user_min(int $userId): ?int {
+    if (!credit_purchase_user_min_available()) return null;
+    $st = db()->prepare('SELECT min_purchase_count FROM ellsms_meta WHERE user_id = ?');
+    $st->execute([$userId]);
+    $min = (int)$st->fetchColumn();
+    return $min > 0 ? $min : null;
+}
+
+/**
+ * Sets the minimum number of SMS $userId may buy at a time; null returns it to the general rule.
+ * Audited; a no-op when nothing changes.
+ *
+ * @return bool whether the value changed
+ */
+function credit_purchase_user_min_set(int $userId, ?int $count, int $byUserId): bool {
+    if (!credit_purchase_user_min_available() || $userId <= 0) return false;
+    if ($count !== null && ($count < 1 || $count > CREDIT_PURCHASE_MAX_COUNT)) return false;
+    $st = db()->prepare('UPDATE ellsms_meta SET min_purchase_count = ? WHERE user_id = ? AND NOT (min_purchase_count <=> ?)');
+    $st->execute([$count, $userId, $count]);
+    if ($st->rowCount() === 0) return false;
+    audit($byUserId, 'user.min_purchase_count', "user_id={$userId} count=" . ($count ?? 'default'));
+    return true;
+}
+
+/**
+ * The fewest messages one purchase of $user may ask for: the user's own minimum when an admin set one,
+ * else `min_credit_purchase` (Rial, before VAT) at this tariff.
+ */
+function credit_purchase_min_count(array $user, int $unitMillicredits): int {
+    $own = credit_purchase_user_min((int)$user['id']);
+    if ($own !== null) return $own;
     return max(1, credit_purchase_count_for_rial((int)setting('min_credit_purchase', '100000'), $unitMillicredits));
 }
 
@@ -89,7 +132,7 @@ function credit_purchase_quote(array $user, int $count): array {
     if (!credit_purchase_available()) return ['ok' => false, 'reason' => 'purchase_not_ready'];
     $unit = credit_purchase_tariff($user);
     if ($unit === null) return ['ok' => false, 'reason' => 'no_tariff'];
-    $min = credit_purchase_min_count($unit);
+    $min = credit_purchase_min_count($user, $unit);
     if ($count < $min) return ['ok' => false, 'reason' => 'count_min', 'min_count' => $min];
     if ($count > CREDIT_PURCHASE_MAX_COUNT) return ['ok' => false, 'reason' => 'count_max'];
     return ['ok' => true, 'count' => $count, 'unit_millicredits' => $unit]

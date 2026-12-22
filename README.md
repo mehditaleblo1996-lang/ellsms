@@ -553,7 +553,7 @@ Any logged-in user can buy credit from `/buy-credit.php` — enter a number of S
 **Important — the unit is Rial, not Toman.** ZarinPal's v4 API defaults to Rial unless a request explicitly opts into Toman; this integration never sends that opt-in, so the wallet, `ellsms_payments.amount_rial`, and every amount ELLSMS sends to ZarinPal are all unambiguously Rial. Don't introduce a Toman value anywhere in this path without converting it first.
 
 Admin configures, from **Settings → پرداخت (زرین‌پال)**:
-- Minimum purchase (in Rial before VAT; divided by the customer's tariff it gives the minimum number of SMS)
+- Minimum purchase (in Rial before VAT; divided by the customer's tariff it gives the minimum number of SMS). A user can have its own minimum number of SMS: «حداقل تعداد خرید» on the user's page (`2026_12_29_user_min_purchase_count.sql`)
 - Suggested numbers of SMS (comma-separated, shown as quick-pick buttons)
 - Merchant ID, callback URL, and sandbox mode (test payments, no real money) — these three can also come from `.env`:
   ```
