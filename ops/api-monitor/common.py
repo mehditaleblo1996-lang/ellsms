@@ -8,7 +8,7 @@ SUMMARY_DAYS=90
 BINS=(1,2,5,10,20,50,100,200,300,500,750,1000,1500,2000,3000,5000,10000,30000,60000,120000,300000,3600000,86400000)
 ROUTES=tuple(json.loads(Path(__file__).with_name("routes.json").read_text()))
 ROUTE_SET=set(ROUTES)|{"/api/other"}
-MATCHERS=[(re.compile("^"+re.escape(x).replace(r"\{id\}",r"[^/]+").replace(r"\{code\}",r"[^/]+")+"$"),x) for x in ROUTES]
+MATCHERS=[(re.compile("^"+re.escape(x).replace(r"\{id\}",r"[^/]+").replace(r"\{code\}",r"[^/]+").replace(r"\{ref\}",r"[^/]+")+"$"),x) for x in ROUTES]
 METHODS=("GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","OTHER")
 SOURCE_RE=re.compile(r"^[A-Za-z0-9_-]{1,48}$")
 ID_RE=re.compile(r"^[0-9a-f]{32}$")
@@ -35,10 +35,11 @@ def parse_timestamp(value, now):
 def route_of(path):
     if not isinstance(path,str) or len(path)>2048:return "/api/other"
     p=path.split("?",1)[0].split("#",1)[0]
+    if p.startswith("/api/mobile/v1/"):p=p.rstrip("/")
     if p in ROUTE_SET:return p
     for rx,tmpl in MATCHERS:
         if rx.fullmatch(p):return tmpl
-    return "/api/other"
+    return "/sms/other" if p=="/sms" or p.startswith("/sms/") else "/api/other"
 
 def numeric_seconds(value):
     if isinstance(value,bool):raise ValueError("duration")

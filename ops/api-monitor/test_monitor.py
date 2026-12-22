@@ -25,6 +25,23 @@ class TestMonitor(unittest.TestCase):
         r=parse(line());self.assertEqual(r['route'],'/api/v1/messages');self.assertEqual(r['ip_mask'],'192.0.2.0/24');self.assertEqual(r['upstream_ms'],30);self.assertEqual(r['api_key_id'],2);self.assertNotIn('PRIVATE',json.dumps(r));self.assertNotIn('principal',r)
         raw=make_record();raw['request_id']='f'*32;self.assertEqual(parse(json.dumps(raw).encode())['api_key_id'],0)
         self.assertEqual(route_of('/api/v1/private/09121234567'),'/api/other')
+    def test_legacy_and_mobile_routes_are_bounded(self):
+        raw=make_record(status=429);raw.update(uri='/sms/url_send.html?username=PRIVATE&password=SECRET&destination=09121234567&content=PRIVATE',principal='')
+        row=parse(json.dumps(raw).encode())
+        self.assertEqual(row['route'],'/sms/url_send.html')
+        self.assertEqual(row['status'],429)
+        self.assertEqual(row['organization_id'],0)
+        self.assertEqual(row['api_key_id'],0)
+        self.assertNotIn('SECRET',json.dumps(row))
+        self.assertNotIn('09121234567',json.dumps(row))
+        self.assertEqual(route_of('/sms/unknown/09121234567?password=PRIVATE'),'/sms/other')
+        self.assertEqual(route_of('/api/mobile/v1/messages/sent/private-ref/?token=PRIVATE'),'/api/mobile/v1/messages/sent/{ref}')
+        self.assertEqual(route_of('/api/mobile/v1/contacts/1234/'),'/api/mobile/v1/contacts/{id}')
+        self.assertEqual(route_of('/api/mobile/v1/unknown/private'),'/api/other')
+        self.assertEqual(normalized({'route':'/sms/url_send.html'})['route'],'/sms/url_send.html')
+        self.assertEqual(normalized({'route':'/sms/other'})['route'],'/sms/other')
+        raw=make_record(status=200);raw.update(uri='/sms/url_send.html?password=PRIVATE',principal='forged')
+        self.assertEqual(parse(json.dumps(raw).encode())['api_key_id'],0)
     def test_quantiles(self):
         hist=[0 if b<50 else 50 if b<500 else 95 if b<1000 else 100 for b in BINS]
         self.assertEqual(percentiles(hist,100),[50,500,1000])
