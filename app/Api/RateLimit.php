@@ -2,7 +2,14 @@
 /**
  * ELLSMS public API — rate limiting (Phase 12, STEP 14).
  *
- * Built entirely on app/rate_limit.php's existing DB-backed sliding-window counter — no Redis, no
+ * Two modes, API_RATE_LIMIT_MODE (docs/api-traffic-and-pressure.md):
+ *   - alert (default): an authenticated request is counted, never refused for its rate. Load on the
+ *     servers is watched and reported by the health-watchdog instead. What still applies is a limit
+ *     an admin put on the organization's own plan, and the per-IP ceiling for requests WITHOUT a
+ *     valid key.
+ *   - enforce: the fixed per-key / per-organization / per-IP limits described below.
+ *
+ * The enforce mode is built entirely on app/rate_limit.php's existing DB-backed sliding-window counter — no Redis, no
  * new limiter mechanism, per this phase's own explicit instruction. Three independent dimensions,
  * same "combine multiple, never rely on just one" philosophy rate_limit.php's own docblock already
  * establishes for login/2FA:
@@ -18,6 +25,52 @@
  */
 
 declare(strict_types=1);
+
+function api_rate_limit_enforced(): bool {
+    return strtolower(trim((string)env('API_RATE_LIMIT_MODE', 'alert'))) === 'enforce';
+}
+
+/**
+ * Counts one request of this key in the current minute and returns the count, this one included.
+ * One statement: LAST_INSERT_ID(expr) hands back the value the UPDATE wrote, so concurrent requests
+ * each see their own number. A fresh row has no such value (0), hence the 1.
+ */
+function api_traffic_record(int $apiKeyId, int $organizationId, string $minuteAt): int {
+    db()->prepare('INSERT INTO ellsms_api_traffic (minute_at, api_key_id, organization_id, requests) VALUES (?, ?, ?, 1)
+                   ON DUPLICATE KEY UPDATE requests = LAST_INSERT_ID(requests + 1)')
+        ->execute([$minuteAt, $apiKeyId, $organizationId]);
+    return max(1, (int)db()->lastInsertId());
+}
+
+/**
+ * The alert mode: count, and refuse only above a limit set on the organization's plan (the same
+ * limits as in enforce mode: per key, and five times that for all the organization's keys together).
+ * Fails open like rate_limit_hit(): a counting error (e.g. migration 2026_12_27_api_traffic.sql not
+ * applied yet) must not stop customers' sends.
+ */
+function api_rate_limit_alert_mode(array $principal): array {
+    $organizationId = (int)$principal['organization_id'];
+    $now = time();
+    $minuteAt = date('Y-m-d H:i:00', $now);
+    try {
+        $keyCount = api_traffic_record((int)$principal['api_key_id'], $organizationId, $minuteAt);
+        $planLimit = organization_limit($organizationId, Limits::API_REQUESTS_PER_MINUTE);
+        if ($planLimit === null) {
+            return ['ok' => true];
+        }
+        $planLimit = max(1, $planLimit);
+        $limited = $keyCount > $planLimit;
+        if (!$limited) {
+            $st = db()->prepare('SELECT SUM(requests) FROM ellsms_api_traffic WHERE minute_at = ? AND organization_id = ?');
+            $st->execute([$minuteAt, $organizationId]);
+            $limited = (int)$st->fetchColumn() > $planLimit * 5;
+        }
+        return $limited ? ['ok' => false, 'retry_after' => 60 - $now % 60] : ['ok' => true];
+    } catch (Throwable $e) {
+        Logger::error('api.traffic_count_failed', ['api_key_id' => $principal['api_key_id'], 'exception' => $e]);
+        return ['ok' => true];
+    }
+}
 
 function api_rate_limit_per_minute(): int {
     return rate_limit_config('API_RATE_LIMIT_PER_MINUTE', 60);
@@ -46,6 +99,10 @@ function api_effective_rate_limit(?array $principal): int {
  * hasn't authenticated yet (or failed to) — such a request is only ever IP-limited.
  */
 function api_rate_limit_check(?array $principal): array {
+    if ($principal !== null && !api_rate_limit_enforced()) {
+        return api_rate_limit_alert_mode($principal);
+    }
+
     $ipBucket = rate_limit_bucket('api', 'ip', client_ip());
     // The IP ceiling is deliberately generous (many legitimate keys can share one egress IP behind
     // NAT/a corporate proxy) — its job is catching a single source hammering the endpoint, not

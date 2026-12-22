@@ -97,16 +97,23 @@ never accepted as a partial match. A request against an endpoint the key wasn't 
 
 ## Rate limiting
 
-Enforced per API key (sustained + a short burst window) and per organization (a higher aggregate
-ceiling, catching one org spraying requests across many keys), plus a generous per-source-IP
-ceiling — see `app/Api/RateLimit.php`. Configurable via `API_RATE_LIMIT_PER_MINUTE` (default 60) and
-`API_RATE_LIMIT_BURST` (default 15). The production server runs with a higher setting
-(120/min, burst 20 per 10 s), and that is what the customer API guide (PDF, §11 «محدودیت‌ها»)
-documents together with the recommended high-volume pattern: **2 `POST /messages` requests per
-second, evenly spaced (one every 500 ms), each with a full batch of 100 destinations** (= 200 SMS/s,
-12,000/min), one unique `client_message_id` per batch, pause the whole sender for `Retry-After` on a
-429 and resend the same batch. Any deployment that publishes that guide must set
-`API_RATE_LIMIT_PER_MINUTE>=120` and `API_RATE_LIMIT_BURST>=20`. A rate-limited request gets:
+By default (`API_RATE_LIMIT_MODE=alert`) a valid key is **not limited by request rate**. Requests are
+counted per key and minute, and the operator gets a Telegram alert when the servers come under pressure
+— see `docs/api-traffic-and-pressure.md`. A 429 `rate_limited` is then only given for:
+
+- a request limit on the organization's own plan (per key, and five times that for all its keys);
+- requests without a valid key, above 10 x `API_RATE_LIMIT_PER_MINUTE` per minute and source IP.
+
+With `API_RATE_LIMIT_MODE=enforce` the fixed limits apply to every key: `API_RATE_LIMIT_PER_MINUTE`
+(default 60), a burst of `API_RATE_LIMIT_BURST` (default 15) per 10 s, five times the first per
+organization and ten times per source IP — see `app/Api/RateLimit.php`.
+
+The customer API guide (PDF, §11 «محدودیت‌ها») therefore states no fixed rate. It recommends full
+batches of 100 destinations, starting at 2 `POST /messages` per second and raising that step by step
+while answers stay fast, one unique `client_message_id` per batch, and pausing for `Retry-After` on a
+429. A deployment that runs in `enforce` mode must tell its customers its own numbers.
+
+A rate-limited request gets:
 
 ```
 429 Too Many Requests

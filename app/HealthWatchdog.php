@@ -6,7 +6,8 @@
  * that checks the things everything else silently depends on — the database (reachable, answering,
  * still writable, not out of connections, not logging «disk full»), disk space (this server's and,
  * through node-exporter, the database server's), the network (the app, smpp-bridge,
- * any extra host:port) and whether the scheduler and the send queues are still moving — and posts
+ * any extra host:port), whether the scheduler and the send queues are still moving, and the pressure
+ * on the servers (CPU, memory, MySQL's running queries, API speed and errors) — and posts
  * a Telegram alert to the same chat as every other alert (telegram_chat_id) when one breaks, then a
  * ✅ recovery message when it is fixed.
  *
@@ -87,6 +88,18 @@ function health_watchdog_config(): array {
         'network_timeout' => health_watchdog_env_int('HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS', 5, 1),
         'scheduler_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES', 10, 2),
         'queue_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_QUEUE_STALE_MINUTES', 15, 1),
+        // Pressure («فشار»): load average per CPU core, memory in use, MySQL's running queries, the
+        // app's answer time and the public API's average time / 5xx share since the last pass.
+        'load_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_LOAD_WARN_PERCENT', 90, 1),
+        'load_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_LOAD_CRITICAL_PERCENT', 200, 1),
+        'memory_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_MEMORY_WARN_PERCENT', 90, 1),
+        'memory_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_MEMORY_CRITICAL_PERCENT', 95, 1),
+        'db_running_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_RUNNING_WARN', 40, 1),
+        'db_running_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_RUNNING_CRITICAL', 100, 1),
+        'app_slow_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_APP_SLOW_MS', 2000, 1),
+        'api_slow_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_API_SLOW_MS', 3000, 1),
+        'api_error_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_API_ERROR_WARN_PERCENT', 5, 1),
+        'api_error_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_API_ERROR_CRITICAL_PERCENT', 20, 1),
         // Fetch «دیدم» presses with getUpdates when the bot has no webhook (0 = never poll).
         'telegram_poll' => health_watchdog_env_int('HEALTH_WATCHDOG_TELEGRAM_POLL', 1) === 1,
         'heartbeat_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES', 10, 2),
@@ -372,8 +385,11 @@ function health_watchdog_http_get(string $url, int $timeout): array {
     return ['status' => $status, 'body' => is_string($body) ? $body : '', 'error' => $error];
 }
 
-/** Other servers' disks (the database server first of all), read from their node-exporter. */
-function health_watchdog_check_remote_disks(array $cfg): array {
+/**
+ * Other servers' disks (the database server first of all), read from their node-exporter. Each
+ * answer is left in $metrics (name => text) so the pressure checks need no second request.
+ */
+function health_watchdog_check_remote_disks(array $cfg, array &$metrics = []): array {
     $results = [];
     foreach ($cfg['node_exporters'] as $name => $url) {
         $r = health_watchdog_http_get($url, (int)$cfg['network_timeout']);
@@ -384,6 +400,7 @@ function health_watchdog_check_remote_disks(array $cfg): array {
             continue;
         }
         $results[] = health_watchdog_ok("node_exporter:{$name}", "دسترسی به سرور «{$name}»");
+        $metrics[$name] = $r['body'];
         foreach (health_watchdog_parse_node_filesystems($r['body']) as $mount => $fs) {
             $results[] = health_watchdog_disk_result("disk:{$name}:{$mount}", "سرور «{$name}» ({$mount})", $fs['total'], $fs['free'], $cfg);
         }
@@ -407,10 +424,15 @@ function health_watchdog_check_tcp_targets(array $cfg): array {
     return $results;
 }
 
-function health_watchdog_check_http_targets(array $cfg): array {
+/** The app target's answer time is left in $appMs for the pressure checks. */
+function health_watchdog_check_http_targets(array $cfg, ?int &$appMs = null): array {
     $results = [];
     foreach ($cfg['http_targets'] as $name => $url) {
+        $started = microtime(true);
         $r = health_watchdog_http_get($url, (int)$cfg['network_timeout']);
+        if ($name === 'app' && $r['status'] > 0) {
+            $appMs = (int)round((microtime(true) - $started) * 1000);
+        }
         // The app's /health answers 503 with its JSON when only the database is down: the app is
         // up, and the database already has its own alert.
         $alive = ($r['status'] >= 200 && $r['status'] < 300)
@@ -466,6 +488,178 @@ function health_watchdog_check_workers(PDO $pdo, array $cfg): array {
         } catch (Throwable $e) {
             Logger::info('health_watchdog.queue_check_skipped', ['queue' => $key, 'message' => $e->getMessage()]);
         }
+    }
+    return $results;
+}
+
+/* ---------------------------------------------------------------- pressure */
+
+/** 'critical', 'warning' or null for a value against its two limits. */
+function health_watchdog_level(float $value, int $warn, int $critical): ?string {
+    return $value >= $critical ? 'critical' : ($value >= $warn ? 'warning' : null);
+}
+
+/**
+ * CPU load and memory of one server. $load1 is the 1-minute load average: processes running or
+ * waiting for a CPU (or the disk), so 100% of the core count means every core is busy.
+ */
+function health_watchdog_server_load_results(string $name, string $where, ?float $load1, int $cores, ?float $memTotal, ?float $memAvailable, array $cfg): array {
+    $results = [];
+    if ($load1 !== null && $cores > 0) {
+        $pct = $load1 * 100 / $cores;
+        $sev = health_watchdog_level($pct, (int)$cfg['load_warn'], (int)$cfg['load_critical']);
+        $results[] = $sev !== null
+            ? health_watchdog_fail("load:cpu:{$name}", $sev, "فشار پردازنده روی {$where}",
+                sprintf('بار سرور %.1f روی %d هسته است (%d٪؛ هشدار از %d٪، بحرانی از %d٪).', $load1, $cores, (int)$pct, $cfg['load_warn'], $cfg['load_critical']))
+            : health_watchdog_ok("load:cpu:{$name}", "بار پردازنده {$where}");
+    }
+    if ($memTotal !== null && $memTotal > 0 && $memAvailable !== null) {
+        $pct = ($memTotal - $memAvailable) * 100 / $memTotal;
+        $sev = health_watchdog_level($pct, (int)$cfg['memory_warn'], (int)$cfg['memory_critical']);
+        $results[] = $sev !== null
+            ? health_watchdog_fail("load:memory:{$name}", $sev, "حافظه‌ی {$where} رو به اتمام است",
+                sprintf('%d٪ حافظه پر است؛ %s از %s آزاد مانده (هشدار از %d٪، بحرانی از %d٪).', (int)$pct,
+                    health_watchdog_bytes($memAvailable), health_watchdog_bytes($memTotal), $cfg['memory_warn'], $cfg['memory_critical']))
+            : health_watchdog_ok("load:memory:{$name}", "حافظه‌ی {$where}");
+    }
+    return $results;
+}
+
+/** This server: /proc of a container shows the host's own load, cores and memory. */
+function health_watchdog_check_local_load(array $cfg, string $proc = '/proc'): array {
+    $load = @file_get_contents($proc . '/loadavg');
+    $cores = preg_match_all('/^processor\s*:/m', (string)@file_get_contents($proc . '/cpuinfo'));
+    $mem = (string)@file_get_contents($proc . '/meminfo');
+    $kb = static fn(string $field): ?float => preg_match('/^' . $field . ':\s+(\d+) kB/m', $mem, $m) ? (float)$m[1] * 1024 : null;
+    return health_watchdog_server_load_results('server', 'سرور ELLSMS', is_string($load) ? (float)$load : null, (int)$cores,
+        $kb('MemTotal'), $kb('MemAvailable'), $cfg);
+}
+
+/** Another server (the database's first of all), from its node-exporter text. */
+function health_watchdog_remote_load(string $name, string $metrics, array $cfg): array {
+    $value = static fn(string $metric): ?float => preg_match('/^' . $metric . '\s+([0-9.eE+-]+)/m', $metrics, $m) ? (float)$m[1] : null;
+    $cores = preg_match_all('/^node_cpu_seconds_total\{[^}]*mode="idle"[^}]*\}/m', $metrics);
+    return health_watchdog_server_load_results($name, "سرور «{$name}»", $value('node_load1'), (int)$cores,
+        $value('node_memory_MemTotal_bytes'), $value('node_memory_MemAvailable_bytes'), $cfg);
+}
+
+/** Queries MySQL is executing at this moment: the sign of a busy database that needs no access to its server. */
+function health_watchdog_check_db_running(PDO $pdo, array $cfg): array {
+    try {
+        $running = (int)($pdo->query("SHOW GLOBAL STATUS LIKE 'Threads_running'")->fetch()['Value'] ?? 0);
+    } catch (Throwable $e) {
+        Logger::info('health_watchdog.db_running_unavailable', ['message' => $e->getMessage()]);
+        return [];
+    }
+    $sev = health_watchdog_level($running, (int)$cfg['db_running_warn'], (int)$cfg['db_running_critical']);
+    return [$sev !== null
+        ? health_watchdog_fail('load:db', $sev, 'فشار روی دیتابیس', "{$running} کوئری هم‌زمان در حال اجراست (هشدار از {$cfg['db_running_warn']}، بحرانی از {$cfg['db_running_critical']}).")
+        : health_watchdog_ok('load:db', 'فشار روی دیتابیس')];
+}
+
+/**
+ * The public API since the previous pass, from the running totals of ellsms_api_request_metrics.
+ * $previous is the last snapshot (kept in the watchdog's state) and is replaced by the new one.
+ */
+function health_watchdog_check_api_load(PDO $pdo, ?array &$previous, int $now, array $cfg): array {
+    try {
+        $row = $pdo->query("SELECT COALESCE(SUM(request_count), 0) n, COALESCE(SUM(total_duration_ms), 0) ms,
+                                   COALESCE(SUM(IF(status_bucket = '5xx', request_count, 0)), 0) e
+                            FROM ellsms_api_request_metrics")->fetch();
+    } catch (Throwable $e) {
+        Logger::info('health_watchdog.api_load_skipped', ['message' => $e->getMessage()]);
+        return [];
+    }
+    $current = ['at' => $now, 'n' => (int)$row['n'], 'ms' => (int)$row['ms'], 'e' => (int)$row['e']];
+    $last = $previous;
+    $previous = $current;
+    // No snapshot, one from before a long stop, or totals that were reset: nothing to compare with.
+    if ($last === null || $now - (int)$last['at'] > 900 || $now <= (int)$last['at'] || $current['n'] < (int)$last['n']) {
+        return [];
+    }
+    $n = $current['n'] - (int)$last['n'];
+    $avg = $n > 0 ? (int)round(($current['ms'] - (int)$last['ms']) / $n) : 0;
+    $errors = $current['e'] - (int)$last['e'];
+    $errorPct = $n > 0 ? $errors * 100 / $n : 0.0;
+    // A handful of requests says nothing about load: one slow call would be the average.
+    $enough = $n >= 20;
+    $slow = $enough ? health_watchdog_level($avg, (int)$cfg['api_slow_ms'], (int)$cfg['api_slow_ms'] * 3) : null;
+    $failing = $enough ? health_watchdog_level($errorPct, (int)$cfg['api_error_warn'], (int)$cfg['api_error_critical']) : null;
+    return [
+        $slow !== null
+            ? health_watchdog_fail('load:api_latency', $slow, 'API کند پاسخ می‌دهد',
+                "میانگین پاسخ {$n} درخواست اخیر {$avg} میلی‌ثانیه بود (حد: {$cfg['api_slow_ms']}). پاسخ ارسال شامل زمان پاسخ درگاه پیامک هم هست؛ اگر پردازنده و دیتابیس آرام‌اند، درگاه را بررسی کنید.")
+            : health_watchdog_ok('load:api_latency', 'سرعت پاسخ API'),
+        $failing !== null
+            ? health_watchdog_fail('load:api_errors', $failing, 'API خطای سرور (5xx) می‌دهد', sprintf('%d از %d درخواست اخیر با خطای 5xx تمام شد (%d٪).', $errors, $n, (int)$errorPct))
+            : health_watchdog_ok('load:api_errors', 'خطاهای API'),
+    ];
+}
+
+/** «Who is it?» for a pressure alert: requests of the last full minute and the five busiest keys. */
+function health_watchdog_api_traffic_text(PDO $pdo, int $now): string {
+    try {
+        $minute = date('Y-m-d H:i:00', $now - 60);
+        $st = $pdo->prepare('SELECT COALESCE(SUM(requests), 0) FROM ellsms_api_traffic WHERE minute_at = ?');
+        $st->execute([$minute]);
+        $total = (int)$st->fetchColumn();
+        if ($total === 0) {
+            return "\nترافیک API در دقیقه‌ی گذشته: بدون درخواست؛ فشار از جای دیگری است.";
+        }
+        $st = $pdo->prepare('SELECT t.api_key_id, t.requests, k.name, u.username FROM ellsms_api_traffic t
+                             LEFT JOIN ellsms_api_keys k ON k.id = t.api_key_id
+                             LEFT JOIN user_ u ON u.id = k.created_by_user_id
+                             WHERE t.minute_at = ? ORDER BY t.requests DESC LIMIT 5');
+        $st->execute([$minute]);
+        $text = "\nترافیک API در دقیقه‌ی گذشته: " . number_format($total) . ' درخواست. پرمصرف‌ترین‌ها:';
+        foreach ($st->fetchAll() as $row) {
+            $text .= "\n• " . ($row['username'] ?? '؟') . ' (کلید ' . $row['api_key_id'] . '، ' . mb_substr((string)$row['name'], 0, 40) . '): ' . number_format((int)$row['requests']);
+        }
+        return $text;
+    } catch (Throwable $e) {
+        Logger::info('health_watchdog.api_traffic_unavailable', ['message' => $e->getMessage()]);
+        return '';
+    }
+}
+
+/**
+ * Every pressure check. API requests are not refused for their rate (API_RATE_LIMIT_MODE=alert,
+ * docs/api-traffic-and-pressure.md), so this is what says the servers are getting short of capacity.
+ *
+ * @param array<string,string> $nodeMetrics node-exporter answers this pass already fetched
+ */
+function health_watchdog_check_load(?PDO $pdo, array &$runtime, array $nodeMetrics, ?int $appMs, int $now, array $cfg): array {
+    $results = health_watchdog_check_local_load($cfg);
+    foreach ($nodeMetrics as $name => $text) {
+        $results = array_merge($results, health_watchdog_remote_load((string)$name, $text, $cfg));
+    }
+    if ($appMs !== null) {
+        $sev = health_watchdog_level($appMs, (int)$cfg['app_slow_ms'], (int)$cfg['app_slow_ms'] * 3);
+        $results[] = $sev !== null
+            ? health_watchdog_fail('load:app', $sev, 'پنل و API کند پاسخ می‌دهند',
+                "پاسخ ‎/health‎ {$appMs} میلی‌ثانیه طول کشید (حد: {$cfg['app_slow_ms']})؛ احتمالاً همه‌ی پردازه‌های وب‌سرور مشغول‌اند و درخواست‌ها در صف می‌مانند.")
+            : health_watchdog_ok('load:app', 'سرعت پاسخ پنل');
+    }
+    if ($pdo === null) {
+        return $results;
+    }
+    $results = array_merge($results, health_watchdog_check_db_running($pdo, $cfg));
+    $snapshot = $runtime['api_load'] ?? null;
+    $results = array_merge($results, health_watchdog_check_api_load($pdo, $snapshot, $now, $cfg));
+    $runtime['api_load'] = $snapshot;
+    if (in_array(false, array_column($results, 'ok'), true)) {
+        $traffic = health_watchdog_api_traffic_text($pdo, $now);
+        foreach ($results as &$r) {
+            if (!$r['ok']) {
+                $r['detail'] .= $traffic;
+            }
+        }
+        unset($r);
+    }
+    try {
+        $pdo->prepare('DELETE FROM ellsms_api_traffic WHERE minute_at < ? LIMIT 5000')->execute([date('Y-m-d H:i:s', $now - 7 * 86400)]);
+    } catch (Throwable) {
+        // table not there yet (migration 2026_12_27_api_traffic.sql) or the database cannot write (db_write)
     }
     return $results;
 }
@@ -804,17 +998,22 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
         }
     }
     $cfg['repeat'] = array_replace($cfg['repeat'], $runtime['repeat'] ?? []);
+    $nodeMetrics = [];
+    $appMs = null;
     if ($enabled('disk')) {
-        $results = array_merge($results, health_watchdog_check_local_disks($cfg), health_watchdog_check_remote_disks($cfg));
+        $results = array_merge($results, health_watchdog_check_local_disks($cfg), health_watchdog_check_remote_disks($cfg, $nodeMetrics));
     }
     if ($enabled('network')) {
         // Telegram's own reachability is deliberately not an alert: a timeout to api.telegram.org is
         // common and passes by itself, and anything that could not be posted meanwhile waits in the
         // outbox anyway.
-        $results = array_merge($results, health_watchdog_check_tcp_targets($cfg), health_watchdog_check_http_targets($cfg));
+        $results = array_merge($results, health_watchdog_check_tcp_targets($cfg), health_watchdog_check_http_targets($cfg, $appMs));
     }
     if ($enabled('workers') && $pdo !== null) {
         $results = array_merge($results, health_watchdog_check_workers($pdo, $cfg));
+    }
+    if ($enabled('load')) {
+        $results = array_merge($results, health_watchdog_check_load($pdo, $runtime, $nodeMetrics, $appMs, time(), $cfg));
     }
     $pdo = null;
 

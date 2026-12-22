@@ -237,4 +237,28 @@ TXT;
         $this->assertSame(['db' => 'http://10.0.0.5:9100/metrics', 'x:1' => 'x:1'],
             \health_watchdog_named_list(' db = http://10.0.0.5:9100/metrics , x:1 ,'));
     }
+
+    public function testServerPressureFromProcAndNodeExporter(): void
+    {
+        $cfg = \health_watchdog_config();
+        $dir = sys_get_temp_dir() . '/hw-proc-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents("$dir/cpuinfo", "processor\t: 0\nmodel name : x\nprocessor\t: 1\n");
+        file_put_contents("$dir/loadavg", "1.00 0.5 0.2 1/200 99\n");
+        file_put_contents("$dir/meminfo", "MemTotal:       1000000 kB\nMemFree: 1 kB\nMemAvailable:    500000 kB\n");
+        $this->assertSame([true, true], array_column(\health_watchdog_check_local_load($cfg, $dir), 'ok'));
+        file_put_contents("$dir/loadavg", "4.20 0.5 0.2 1/200 99\n");
+        file_put_contents("$dir/meminfo", "MemTotal:       1000000 kB\nMemAvailable:    80000 kB\n");
+        $this->assertSame(['load:cpu:server' => 'critical', 'load:memory:server' => 'warning'],
+            array_column(\health_watchdog_check_local_load($cfg, $dir), 'severity', 'key'));
+        array_map('unlink', glob("$dir/*"));
+        rmdir($dir);
+
+        $node = "node_cpu_seconds_total{cpu=\"0\",mode=\"idle\"} 1\nnode_cpu_seconds_total{cpu=\"0\",mode=\"user\"} 1\n"
+            . "node_cpu_seconds_total{cpu=\"1\",mode=\"idle\"} 1\nnode_load1 1.9\nnode_load15 9\n"
+            . "node_memory_MemTotal_bytes 1.6e+10\nnode_memory_MemAvailable_bytes 8e+09\n";
+        $this->assertSame(['load:cpu:db' => 'warning', 'load:memory:db' => null],
+            array_column(\health_watchdog_remote_load('db', $node, $cfg), 'severity', 'key'));
+        $this->assertSame([], \health_watchdog_remote_load('db', 'something_else 1', $cfg), 'metrics that are missing are not reported');
+    }
 }

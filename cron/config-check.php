@@ -184,6 +184,9 @@ if ($sampleRate !== '' && (!is_numeric($sampleRate) || (float)$sampleRate < 0 ||
 /* ---------- Public API / webhooks (Phase 12) ---------- */
 
 $apiEnabled = env('API_ENABLED', '0') === '1';
+if (!in_array(strtolower(trim((string)env('API_RATE_LIMIT_MODE', 'alert'))), ['', 'alert', 'enforce'], true)) {
+    finding($findings, 'FAIL', 'API_RATE_LIMIT_MODE', 'must be alert or enforce');
+}
 if ($apiEnabled) {
     if (!in_array(env('WEBHOOK_REQUIRE_HTTPS', '1'), ['0', '1'], true)) {
         finding($findings, 'FAIL', 'WEBHOOK_REQUIRE_HTTPS', 'must be 0 or 1');

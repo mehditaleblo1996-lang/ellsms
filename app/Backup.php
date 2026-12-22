@@ -68,7 +68,7 @@ const BACKUP_SCHEMA_ONLY_TABLES_DEFAULT = [
     'ellsms_remote_db_rows', 'ellsms_import_chunks', 'ellsms_import_dedupe',
     'ellsms_webhook_deliveries', 'ellsms_webhook_events',
     // short-lived operational rows
-    'ellsms_api_request_metrics', 'ellsms_rate_limits', 'ellsms_2fa_codes', 'ellsms_idempotency_keys',
+    'ellsms_api_request_metrics', 'ellsms_api_traffic', 'ellsms_rate_limits', 'ellsms_2fa_codes', 'ellsms_idempotency_keys',
 ];
 
 /**

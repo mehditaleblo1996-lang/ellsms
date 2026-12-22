@@ -56,7 +56,7 @@ Every gated action, in the web UI and the API alike:
 | API keys | Quantity-limited | `Limits::API_KEYS` |
 | Webhook endpoints | Quantity-limited | `Limits::WEBHOOK_ENDPOINTS` |
 | Messages sent | Usage-metered | `MONTHLY_MESSAGES` / `DAILY_MESSAGES` |
-| API request rate | Rate-limited | `API_REQUESTS_PER_MINUTE` (bounds the Phase 12 limiter) |
+| API request rate | Rate-limited | `API_REQUESTS_PER_MINUTE` (applies in both `API_RATE_LIMIT_MODE`s; without it a key is unlimited in `alert` mode — `docs/api-traffic-and-pressure.md`) |
 | Bulk items per job | Per-request cap | `BULK_ITEMS_PER_JOB` |
 | SMS credit | Financially charged separately | Phase 3 wallet — **not** a plan limit |
 | Platform admin pages | Platform-admin-only | `require_admin()`, never plan-gated |

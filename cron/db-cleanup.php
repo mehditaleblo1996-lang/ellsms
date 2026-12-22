@@ -4,7 +4,7 @@
  *
  * Deletes ONLY data classified as operationally-ephemeral with zero retrieval value once past its
  * own natural expiry — never financial, payment, or audit records (see docs/database-migrations.md
- * "Data lifecycle" for the full classification). Two targets:
+ * "Data lifecycle" for the full classification). Three targets:
  *
  *   - ellsms_2fa_codes: rows past their own expires_at. A code is single-use and 5-minute-lived;
  *     once expired it has no verification value and no audit value either (docs/database-audit.md
@@ -13,11 +13,12 @@
  *     opportunistically prunes stale rows for a bucket every time that SAME bucket is hit again —
  *     this only catches buckets that simply stopped being hit (e.g. an abandoned/blocked IP),
  *     which would otherwise sit forever with zero remaining relevance to any sliding window.
+ *   - ellsms_api_traffic: rows older than 7 days. The health-watchdog prunes these too.
  *
  * Defaults to DRY RUN — reports exactly what would be deleted, deletes nothing, unless --apply is
  * passed explicitly. Never touches ellsms_audit_log, ellsms_payments, ellsms_wallet_*,
  * ellsms_autoreply_log, or ellsms_ticket_replies — nothing here is a general-purpose "vacuum," it
- * is two specific, named, reviewed targets.
+ * is three specific, named, reviewed targets.
  *
  * Usage:
  *   php cron/db-cleanup.php              # dry run (default) — reports counts, deletes nothing
@@ -38,6 +39,11 @@ $targets = [
         'label' => 'stale ellsms_rate_limits (older than 24h)',
         'count' => "SELECT COUNT(*) FROM ellsms_rate_limits WHERE created_at < DATE_SUB(NOW(), INTERVAL 1 DAY)",
         'delete' => "DELETE FROM ellsms_rate_limits WHERE created_at < DATE_SUB(NOW(), INTERVAL 1 DAY)",
+    ],
+    [
+        'label' => 'ellsms_api_traffic older than 7 days',
+        'count' => "SELECT COUNT(*) FROM ellsms_api_traffic WHERE minute_at < DATE_SUB(NOW(), INTERVAL 7 DAY)",
+        'delete' => "DELETE FROM ellsms_api_traffic WHERE minute_at < DATE_SUB(NOW(), INTERVAL 7 DAY)",
     ],
 ];
 
