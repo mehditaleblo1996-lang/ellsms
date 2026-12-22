@@ -40,6 +40,8 @@ if (!is_admin()) {
         exit('ارسال پیدا نشد.');
     }
 }
+// The menu entry this job is listed under: one-to-many sends in «گزارش ارسال», the rest on the P2P page.
+if (in_array((string)$job['type'], ['onetomany', 'gradual'], true)) $active = 'reports';
 hidden_messages_handle_post();
 $jobHidden = is_admin() && hidden_messages_is_hidden('bulk_job', $jobId);
 
@@ -259,6 +261,9 @@ require __DIR__ . '/../app/views/header.php';
   <p class="hint">Job #<?= to_persian_digits((string)$jobId) ?> · خط <?= e((string)$job['originator']) ?></p>
   <?php if ((string)$job['status'] === 'staged' && !empty($job['source_import_job_id'])): ?>
     <p style="margin:0 0 14px"><a class="btn btn-sm btn-primary" href="/contacts/import?id=<?= (int)$job['source_import_job_id'] ?>">این ارسال منتظر تأیید است — تأیید و ارسال</a></p>
+  <?php endif; ?>
+  <?php if ((string)$job['status'] === 'staged' && !empty($job['recipients_masked'])): // «ارسال با کد پستی», confirmed or cancelled on its own page ?>
+    <p style="margin:0 0 14px"><a class="btn btn-sm btn-primary" href="/messages/aimed">این ارسال منتظر تأیید است — تأیید یا لغو در «ارسال با کد پستی»</a></p>
   <?php endif; ?>
   <?php if ($canCancelJob): ?>
     <form method="post" style="margin:0 0 14px" onsubmit="return confirm('ارسال #<?= (int)$jobId ?> لغو شود؟ پیامک‌هایی که هنوز ارسال نشده‌اند دیگر ارسال نخواهند شد.');">

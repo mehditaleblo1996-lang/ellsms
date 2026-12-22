@@ -136,13 +136,13 @@ and a jump to a page number reads only row keys, from the nearer end. See
 
 **«نوع درخواست» tabs and «پیامک انبوه» — one row per send.** Under the summary cards, tabs pick the request
 type: «همه پیام‌ها» holds one-to-many messages with all others; the «پیامک انبوه» tab (`/reports.php?type=onetomany`, `app/Reports/SendRequests.php`) lists one-to-many sends (one text for many numbers — direct sends from
-«ارسال پیامک» and the API, scheduled runs, large «ارسال پیامک» sends and gradual sends) one row per send:
+«ارسال پیامک» and the API, scheduled runs, large «ارسال پیامک» sends, «ارسال با کد پستی» sends and gradual sends) one row per send:
 text, line, type, format, parts, time, status and «توضیحات ارسال» — recipients / sent / delivered / failed /
-queued chips with a bar. A row opens the job page, or the per-recipient list filtered to that send
+queued chips with a bar, and «لغو» while a bulk job is still sending. A row opens the job page, or the per-recipient list filtered to that send
 (`?group=`). A large «ارسال پیامک» send is its own bulk type `onetomany` («پیامک انبوه») and is **not**
 listed under «ارسال‌های نظیر به نظیر» any more — P2P (manyToMany) means a file of (number, text) rows.
 Migration `db/migrations/2026_12_12_onetomany_send_type.sql` (adds the type, moves past composer sends
-out of the P2P list). No new API route. See [`docs/onetomany-sends.md`](docs/onetomany-sends.md).
+out of the P2P list) and `2026_12_25_aimed_bulk_onetomany.sql` (moves past «ارسال با کد پستی» sends). No new API route. See [`docs/onetomany-sends.md`](docs/onetomany-sends.md).
 
 **Part count per message.** Every message row in ELLSMS's own tables (`ellsms_bulk_items`,
 `ellsms_message_attempts`, `ellsms_inbound_messages`) stores its SMS part count in `parts` — written
@@ -192,11 +192,11 @@ Customers send one message to subscribers in ELLSMS's own number bank (Vesal's `
 prefix and SIM type, on **/messages/aimed**. «نحوه‌ی انتخاب شماره‌ها» takes the numbers from the start of the
 bank, at random from the whole area, or as a range of rows (1–10,000, then 10,001–20,000). The bulk worker stages and prices the request at the normal
 tariff plus an admin surcharge; the customer confirms it, and it goes out through ELLSMS's own lines,
-gateways and wallet. Customers only ever see the numbers masked (`0912***4567`). «شمارش شماره‌ها» runs in
+gateways and wallet, reported (and cancelled) as one row under «گزارش ارسال» ← «پیامک انبوه». Customers only ever see the numbers masked (`0912***4567`). «شمارش شماره‌ها» runs in
 the background: the page queues the count, the `worker` counts it (only up to the per-request limit, on
 covering indexes) and the page shows the result when it is ready, so a large area never times the page
 out. Migrations `db/migrations/2026_10_17_aimed_bulk.sql` and
-`db/migrations/2026_11_22_aimed_bulk_background_count.sql`. Public API `/api/v1/aimed/*` (provinces and
+`db/migrations/2026_11_22_aimed_bulk_background_count.sql`, `2026_12_25_aimed_bulk_onetomany.sql`. Public API `/api/v1/aimed/*` (provinces and
 cities, count, create / read / confirm / cancel a request; scopes `aimed:send` / `aimed:read`); delivery
 state through `/api/v1/bulk-jobs/{id}/state`, numbers masked. See [`docs/aimed-bulk.md`](docs/aimed-bulk.md).
 

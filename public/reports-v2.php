@@ -85,6 +85,7 @@ if ($view === 'requests' && lazy_part_begin('list')) {
     [$page, $offset] = pager_offset($total, $f['per_page']);
     $rows = send_requests_page($fReq, $scope, $hideRemoved, $offset, $f['per_page']);
     $num = static fn(int $v): string => to_persian_digits(number_format($v));
+    $maySend = $isAdmin || has_permission((int)$me['id'], (int)($me['organization_id'] ?? 0), Permissions::MESSAGES_SEND);
     ?>
 <div class="card report-list req-list">
   <div class="table-wrap"><table data-cards class="report-table req-table">
@@ -127,7 +128,16 @@ if ($view === 'requests' && lazy_part_begin('list')) {
         <td><?= e($r['format_label']) ?><br><span class="hint"><?= to_persian_digits((string)$r['parts']) ?> پارت</span></td>
         <td class="num req-date"><?= sent_report_datetime((string)$r['sort_time']) ?></td>
         <td><span class="badge badge-<?= e($r['state_class']) ?>"><?= e($r['state_label']) ?></span></td>
-        <td><a class="btn btn-sm" href="<?= e($r['link']) ?>">جزئیات</a></td>
+        <td><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <a class="btn btn-sm" href="<?= e($r['link']) ?>">جزئیات</a>
+          <?php if ($maySend && send_requests_can_cancel($r, (int)$me['id'], $isAdmin)): // the job page cancels and re-checks access ?>
+          <form method="post" action="<?= e($r['link']) ?>" onsubmit="return confirm('ارسال <?= e($r['ref']) ?> لغو شود؟ پیامک‌هایی که هنوز ارسال نشده‌اند دیگر ارسال نخواهند شد.');">
+            <?= csrf_field() ?>
+            <input type="hidden" name="do" value="cancel">
+            <button class="btn btn-sm btn-danger" type="submit">لغو</button>
+          </form>
+          <?php endif; ?>
+        </div></td>
       </tr>
     <?php endforeach; ?>
     <?php if (!$rows): ?>

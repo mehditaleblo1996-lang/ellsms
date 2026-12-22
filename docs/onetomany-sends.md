@@ -5,7 +5,7 @@
 | Kind | Persian name | Meaning | Where it is sent from | Bulk job `type` |
 | --- | --- | --- | --- | --- |
 | **manyToMany** | «نظیر به نظیر» (P2P) | each number gets **its own** text — a file of (number, text) rows | «ارسال پیامک» ← «نظیر به نظیر» (`/p2p-send.php`), the app's `kind: p2p`, `POST /api/v1/bulk-jobs` with `type: p2p`, «ارسال مجدد ناموفق‌ها» of a P2P job, Remote DB sync | `p2p` |
-| **oneToMany** | «پیامک انبوه» | **one** text for many numbers | «ارسال پیامک» (`/new-send.php`) and the app's `kind: simple` | `onetomany` (or `gradual` when paced) |
+| **oneToMany** | «پیامک انبوه» | **one** text for many numbers | «ارسال پیامک» (`/new-send.php`), the app's `kind: simple` and «ارسال با کد پستی» (`/messages/aimed`, the app and `/api/v1/aimed/*`) | `onetomany` (or `gradual` when paced) |
 
 Before this change a large «ارسال پیامک» send (more recipients than `import_sync_max_recipients()`,
 which go through the import pipeline) was queued as `p2p`, so it showed up in «ارسال‌های نظیر به
@@ -14,6 +14,7 @@ which go through the import pipeline) was queued as `p2p`, so it showed up in «
 - `public/new-send.php` creates the import with `source_type = 'onetomany'`; the import worker copies
   it to the bulk job (`import_create_bulk_job()`, allowed values `BULK_JOB_TYPES` in `app/import.php`).
 - The app (`app/MobileBulk.php`) queues a `simple` send — small or large — as `onetomany`.
+- «ارسال با کد پستی» (`app/AimedBulk.php`) stages its bulk job as `onetomany` (it was `p2p`).
 - `/p2p-send.php` lists only `type = 'p2p'` jobs and `source_type = 'p2p'` imports, so a send from
   «ارسال پیامک» never appears there.
 - The fast path for generated CSVs (`app/import_fast_worker.php`) and «ارسال خودکار نظیر به نظیر»
@@ -51,6 +52,10 @@ message id of the first recipient for a direct send), sender line, user (admins 
 viewers and admins only, like the rest of the report), failed and still queued, plus a coloured bar of
 the same shares. Summary cards above the list count the sends, recipients, sent, failed and queued.
 
+A bulk job that is still queued or sending also has «لغو» on its row (`send_requests_can_cancel()`: its owner
+with the send permission, or an admin). It posts to the job page, which re-checks access, stops the rows not
+sent yet and releases their reserved credit.
+
 Clicking a row (or «جزئیات») opens:
 
 - a bulk job → its job page `/messages/bulk-jobs?id=<id>` (per-recipient status, cancel, resend);
@@ -63,10 +68,10 @@ Clicking a row (or «جزئیات») opens:
 | Source | Rows | Grouped by |
 | --- | --- | --- |
 | `ellsms_message_attempts` (`reference_type` `direct_send`, `schedule`) | direct sends from «ارسال پیامک» and the API, scheduled sends | user, `reference_type`, `reference_id`, day (each run of a repeating schedule is its own row) |
-| `ellsms_bulk_jobs` with `type` `onetomany` or `gradual` | large «ارسال پیامک» sends and gradual sends | the job; the page's jobs get their live counts from `ellsms_bulk_items` |
+| `ellsms_bulk_jobs` with `type` `onetomany` or `gradual` | large «ارسال پیامک» sends, «ارسال با کد پستی» sends and gradual sends | the job; the page's jobs get their live counts from `ellsms_bulk_items` |
 
-P2P, smart, aimed and regional sends are not one-to-many and are not in this view (their own pages
-and «گزارش ارسال حجیم» cover them). Filters: user (admins), «مشتری ویژه», message / job id, sender,
+P2P and smart sends are not one-to-many and are not in this view, and neither are regional sends, which
+are not ELLSMS bulk jobs (their own pages cover them). Filters: user (admins), «مشتری ویژه», message / job id, sender,
 text (bounded to `SENT_REPORT_TEXT_SEARCH_MAX_DAYS`), request type, date and time window, rows per
 page. Tenant scope, hidden messages (`app/HiddenMessages.php`) and line masking work as in the
 per-recipient list. The «گیرنده» and «وضعیت» filters and «دانلود» (CSV export) are hidden in this view; they work in the
@@ -81,9 +86,15 @@ per-recipient list.
    storage basename (only `new-send.php` and the app's typed-number sends write those — a P2P upload
    keeps the user's own file name), and their bulk jobs, become `onetomany`.
 
-Rerun-safe. Applied by `./deploy.sh` (`cron/db-migrate.php --apply`).
+`db/migrations/2026_12_25_aimed_bulk_onetomany.sql` moves past «ارسال با کد پستی» jobs from `p2p` to
+`onetomany`.
+
+Both are rerun-safe and applied by `./deploy.sh` (`cron/db-migrate.php --apply`). The status and operator
+reports read older days from a stored daily summary: days the `report-summary-worker` still rebuilds (the
+last five weeks) follow the new type by themselves, older ones keep «نظیر به نظیر» for those sends.
 
 ## Tests
 
 `tests/Integration/SendRequestsReportTest.php` — grouping, counts, P2P left out, the `group`
-drill-down, type and text filters, and the import pipeline keeping `onetomany`.
+drill-down, type and text filters, who may cancel a row, and the import pipeline keeping `onetomany`.
+`AimedBulkTest` / `AimedBulkHttpTest` cover «ارسال با کد پستی» in this view.

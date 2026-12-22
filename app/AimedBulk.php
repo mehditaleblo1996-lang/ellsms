@@ -617,8 +617,9 @@ function aimed_bulk_stage_request(int $id, string $token, int $maxBatches): arra
         $jobId = db_transaction(function (PDO $db) use ($req, $where, $params, $id, $order, $offset): int {
             $jobId = $req['bulk_job_id'] !== null ? (int)$req['bulk_job_id'] : 0;
             if ($jobId === 0) {
+                // One text for many numbers: «پیامک انبوه» ('onetomany'), never «نظیر به نظیر» (docs/onetomany-sends.md).
                 $db->prepare("INSERT INTO ellsms_bulk_jobs (user_id, organization_id, type, title, originator, status, total_rows, recipients_masked)
-                              VALUES (?,?,'p2p',?,?,'staged',0,1)")
+                              VALUES (?,?,'onetomany',?,?,'staged',0,1)")
                    ->execute([(int)$req['user_id'], $req['organization_id'] !== null ? (int)$req['organization_id'] : null, (string)$req['title'], (string)$req['originator']]);
                 $jobId = (int)$db->lastInsertId();
             }

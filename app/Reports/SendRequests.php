@@ -13,7 +13,8 @@
  *   attempt  ellsms_message_attempts grouped by (user, reference_type, reference_id, day): a direct
  *            send («ارسال پیامک», API) records every recipient under one reference id, a schedule
  *            under its schedule id (so each run day is its own request)
- *   bulk     ellsms_bulk_jobs of type 'onetomany' (a large «ارسال پیامک» send) or 'gradual' — their
+ *   bulk     ellsms_bulk_jobs of type 'onetomany' (a large «ارسال پیامک» send, or «ارسال با کد پستی»
+ *            from app/AimedBulk.php) or 'gradual' — their
  *            counters (total/sent/failed_rows) give the numbers; delivery is counted for the page only
  *
  * P2P («نظیر به نظیر», manyToMany) and smart sends are not one-to-many and stay on their own pages.
@@ -187,6 +188,16 @@ function send_requests_page(array $f, ?array $scope, bool $hide, int $offset, in
     $st = db()->prepare($sql);
     $st->execute(array_merge(...array_map(static fn(array $s): array => $s['params'], $sources)));
     return send_requests_decorate($st->fetchAll());
+}
+
+/**
+ * Pure: whether $me may cancel this row from the list — a bulk job still queued or sending, of the
+ * viewer's own (or any, for an admin); the same rule bulk_cancel_campaign() enforces.
+ */
+function send_requests_can_cancel(array $row, int $viewerId, bool $isAdmin): bool {
+    return $row['source'] === 'bulk'
+        && in_array((string)$row['job_status'], ['pending', 'processing'], true)
+        && ($isAdmin || (int)$row['user_id'] === $viewerId);
 }
 
 /** Adds text, delivery counts, labels and links to raw request rows. */

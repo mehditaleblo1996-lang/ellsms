@@ -120,8 +120,9 @@ Persian province and city names survive.
   - If either fails, nothing stays reserved and the request goes back to `priced`.
   - The status transition is claimed first, so a double click cannot reserve twice.
   - Platform-admin owners are not charged, the same as every other bulk job.
-- **Sending:** the job is an ordinary `p2p` bulk job. Throughput, provider batching, retries, line opt-outs (`لغو۱۱`), cancellation, reports and delivery polling all work as for any bulk job.
-- **Cancelling:** while `staging` or `priced`, the request is cancelled from `/messages/aimed`, and its staged rows are deleted. After confirmation it is cancelled like any bulk job, on its job page.
+- **Sending:** the job is an ordinary bulk job of type `onetomany` («پیامک انبوه»: one text for many numbers, `docs/onetomany-sends.md`). Throughput, provider batching, retries, line opt-outs (`لغو۱۱`), cancellation, reports and delivery polling all work as for any bulk job.
+- **Cancelling:** while `staging` or `priced`, the request is cancelled from `/messages/aimed`, and its staged rows are deleted. After confirmation it is cancelled like any bulk job, with «لغو» on its row in the «پیامک انبوه» tab or on its job page.
+- **Reports:** the send is one row in «گزارش ارسال» ← «پیامک انبوه» (`/reports.php?type=onetomany`), with its counts, status and «جزئیات». While it waits for confirmation the row reads «منتظر تأیید» and its job page links to `/messages/aimed`. It is not listed under «ارسال‌های نظیر به نظیر». Jobs from before this change were typed `p2p`; `db/migrations/2026_12_25_aimed_bulk_onetomany.sql` moves them (type only, rerun-safe).
 
 ## Counting and indexes
 
@@ -234,5 +235,6 @@ usual.
   - Confirmation, double confirmation, insufficient credit, cancellation and customer isolation.
   - Settlement of a sent row at its frozen price.
   - Masking in webhooks, exports and the dashboard.
+  - The job typed `onetomany` and listed in the «پیامک انبوه» view, and the migration that moves older `p2p` ones.
 - `tests/Integration/AimedBulkApiTest.php` runs the API over HTTP: scopes, the province list, the count polled until the worker has counted it, a range request staged, priced, confirmed (once) and followed on `/bulk-jobs/{id}/state` with the numbers masked, validation, `404` and cancel.
-- `tests/Integration/AimedBulkHttpTest.php` runs the real pages: «شمارش» queued and polled (never counted in the request, and only visible to the session that asked), create (with «انتخاب تصادفی شماره‌ها» reaching the request), stage, confirm, and the job page masked for the customer but in full for the admin.
+- `tests/Integration/AimedBulkHttpTest.php` runs the real pages: «شمارش» queued and polled (never counted in the request, and only visible to the session that asked), create (with «انتخاب تصادفی شماره‌ها» reaching the request), stage, confirm, the send in the «پیامک انبوه» tab (not on the P2P page) with its cancel button, cancelling it, and the job page masked for the customer but in full for the admin.

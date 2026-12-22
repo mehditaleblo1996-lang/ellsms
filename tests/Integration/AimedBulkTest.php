@@ -245,6 +245,7 @@ final class AimedBulkTest extends IntegrationTestCase
         self::assertSame(5, (int)$req['staged_rows']);
         $job = $this->job((int)$req['bulk_job_id']);
         self::assertSame('staged', $job['status'], 'nothing is sent before the customer confirms');
+        self::assertSame('onetomany', $job['type'], '«پیامک انبوه», not «نظیر به نظیر»');
         self::assertSame(1, (int)$job['recipients_masked']);
         self::assertSame($this->line, (string)$job['originator']);
 
@@ -261,6 +262,21 @@ final class AimedBulkTest extends IntegrationTestCase
         self::assertSame(5 * (int)ceil($base * 1.5), (int)$req['total_cost']);
         self::assertSame(0, wallet_balance($this->userId)['reserved'] ?? 0, 'pricing reserves nothing');
         self::assertSame(0, (int)db()->query('SELECT COUNT(*) FROM ellsms_aimed_bulk_targets WHERE request_id = ' . (int)$req['id'])->fetchColumn(), 'the target snapshot is dropped once priced');
+    }
+
+    public function testTheMigrationMovesOnlyOlderAimedJobsOutOfTheP2pList(): void
+    {
+        $aimed = (int)$this->createAndStage($this->criteria(['postal_code' => '131']))['bulk_job_id'];
+        db()->prepare("UPDATE ellsms_bulk_jobs SET type = 'p2p' WHERE id = ?")->execute([$aimed]);
+        db()->prepare("INSERT INTO ellsms_bulk_jobs (user_id, type, title, originator, total_rows, status) VALUES (?, 'p2p', 'file', ?, 2, 'done')")
+            ->execute([$this->userId, $this->line]);
+        $p2p = (int)db()->lastInsertId();
+
+        $sql = (string)file_get_contents(dirname(__DIR__, 2) . '/db/migrations/2026_12_25_aimed_bulk_onetomany.sql');
+        db()->exec(substr($sql, (int)strpos($sql, 'UPDATE ellsms_bulk_jobs')));
+
+        self::assertSame('onetomany', $this->job($aimed)['type']);
+        self::assertSame('p2p', $this->job($p2p)['type']);
     }
 
     public function testCustomerBlacklistAndCountCapAreApplied(): void

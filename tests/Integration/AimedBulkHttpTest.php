@@ -210,10 +210,30 @@ final class AimedBulkHttpTest extends TestCase
         $adminJob = $this->request('GET', '/bulk-job.php?id=' . (int)$row['bulk_job_id'], $admin);
         $this->assertStringContainsString('989129870001', $adminJob['body']);
 
+        // One row in «گزارش ارسال» ← «پیامک انبوه», with cancel; not on the P2P page.
+        $jobId = (int)$row['bulk_job_id'];
+        $list = $this->request('GET', '/reports.php?type=onetomany&_part=list', $customer);
+        $this->assertSame(200, $list['code']);
+        $this->assertStringContainsString('data-href="/messages/bulk-jobs?id=' . $jobId . '"', $list['body']);
+        $this->assertStringContainsString('name="do" value="cancel"', $list['body']);
+        $p2p = $this->request('GET', '/p2p-send.php', $customer);
+        $this->assertSame(200, $p2p['code']);
+        $this->assertStringNotContainsString('/messages/bulk-jobs?id=' . $jobId . '"', $p2p['body']);
+
         // The bulk report's rows are a lazily loaded part (app/LazyParts.php).
         $reports = $this->request('GET', '/reports-bulk.php?_part=rows', $customer);
         $this->assertSame(200, $reports['code']);
         $this->assertStringContainsString('0912***0001', $reports['body']);
         foreach ($this->mobiles as $m) $this->assertStringNotContainsString($m, $reports['body']);
+
+        // The list's cancel button posts to the job page.
+        $cancelled = $this->request('POST', '/bulk-job.php?id=' . $jobId, $customer, ['_csrf' => $csrf, 'do' => 'cancel']);
+        $this->assertSame(302, $cancelled['code'], $cancelled['body']);
+        $st = db()->prepare("SELECT j.status, SUM(i.status = 'pending') AS pending FROM ellsms_bulk_jobs j JOIN ellsms_bulk_items i ON i.job_id = j.id WHERE j.id = ? GROUP BY j.id");
+        $st->execute([$jobId]);
+        $after = $st->fetch();
+        $this->assertSame(['cancelled', 0], [$after['status'], (int)$after['pending']]);
+        $list = $this->request('GET', '/reports.php?type=onetomany&_part=list', $customer);
+        $this->assertStringNotContainsString('name="do" value="cancel"', $list['body'], 'nothing left to cancel');
     }
 }

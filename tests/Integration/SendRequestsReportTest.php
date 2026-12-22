@@ -91,6 +91,17 @@ final class SendRequestsReportTest extends IntegrationTestCase
         self::assertSame('onetomany', $type);
     }
 
+    public function testOnlyTheOwnerOrAnAdminCancelsAndOnlyWhileTheJobRuns(): void
+    {
+        $row = ['source' => 'bulk', 'job_status' => 'processing', 'user_id' => 7];
+        self::assertTrue(send_requests_can_cancel($row, 7, false));
+        self::assertFalse(send_requests_can_cancel($row, 8, false));
+        self::assertTrue(send_requests_can_cancel($row, 8, true));
+        self::assertFalse(send_requests_can_cancel(['job_status' => 'done'] + $row, 7, false));
+        self::assertFalse(send_requests_can_cancel(['job_status' => 'staged'] + $row, 7, false), 'an unconfirmed job is cancelled where it is confirmed');
+        self::assertFalse(send_requests_can_cancel(['source' => 'attempt', 'job_status' => null] + $row, 7, true));
+    }
+
     public function testSharesAddUp(): void
     {
         self::assertSame(['ok' => 50, 'failed' => 25, 'queued' => 25], send_requests_shares(4, 2, 1, 1));
