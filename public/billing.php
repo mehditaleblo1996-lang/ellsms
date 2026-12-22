@@ -153,13 +153,13 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
         <?= $report['serviceable'] ? '' : ' — سرویس‌های پولی غیرفعال است' ?>
       </td></tr>
       <?php if ($report['current_period_end']): ?>
-        <tr><th>پایان دوره</th><td><?= jdate($report['current_period_end']) ?></td></tr>
+        <tr><th>پایان دوره</th><td><?= jdate_from_utc($report['current_period_end']) ?></td></tr>
       <?php endif; ?>
       <?php if ($report['trial_ends_at']): ?>
-        <tr><th>پایان دوره‌ی آزمایشی</th><td><?= jdate($report['trial_ends_at']) ?></td></tr>
+        <tr><th>پایان دوره‌ی آزمایشی</th><td><?= jdate_from_utc($report['trial_ends_at']) ?></td></tr>
       <?php endif; ?>
       <?php if ($report['grace_ends_at']): ?>
-        <tr><th>پایان مهلت ارفاقی</th><td><?= jdate($report['grace_ends_at']) ?></td></tr>
+        <tr><th>پایان مهلت ارفاقی</th><td><?= jdate_from_utc($report['grace_ends_at']) ?></td></tr>
       <?php endif; ?>
       <?php if ($report['cancel_at_period_end']): ?>
         <tr><th>لغو</th><td>در پایان دوره‌ی جاری لغو می‌شود</td></tr>
@@ -241,11 +241,11 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
     <tr><th>تاریخ</th><th>پلن</th><th>مبلغ</th><th>وضعیت</th><th>دوره</th></tr>
     <?php foreach ($records as $r): ?>
       <tr>
-        <td><?= jdate($r['created_at'], false) ?></td>
+        <td><?= jdate_from_utc($r['created_at'], false) ?></td>
         <td class="ltr"><?= e($r['plan_code']) ?></td>
         <td class="num"><?= to_persian_digits(number_format((int)$r['amount'])) ?> <?= e($r['currency']) ?></td>
         <td><?= ['pending' => 'در انتظار', 'paid' => 'پرداخت‌شده', 'failed' => 'ناموفق', 'cancelled' => 'لغوشده'][$r['status']] ?? e($r['status']) ?></td>
-        <td><?= $r['period_start'] ? jdate($r['period_start'], false) . ' → ' . jdate($r['period_end'], false) : '—' ?></td>
+        <td><?= $r['period_start'] ? jdate_from_utc($r['period_start'], false) . ' → ' . jdate_from_utc($r['period_end'], false) : '—' ?></td>
       </tr>
     <?php endforeach; ?>
   </table>

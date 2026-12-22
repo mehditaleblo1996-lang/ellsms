@@ -49,7 +49,7 @@ final class HealthCheck
             // setting() itself queries the DB to populate its cache, so
             // it must be inside this try too — an unreachable DB must
             // not crash this check, only make it correctly report false.
-            $base = rtrim((string)setting('api_base_url', env('API_BASE_URL', '')), '/');
+            $base = backend_api_base_url();
             if ($base === '') {
                 return false;
             }

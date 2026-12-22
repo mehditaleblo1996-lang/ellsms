@@ -121,8 +121,8 @@ if ($invoiceId > 0) {
     <?php if ($manual === null): ?><tr><th>دسترسی پرداخت</th><td><span class="badge badge-<?= $adminState==='approved'?'ok':'off' ?>"><?= $adminState==='approved'?'فعال':'غیرفعال توسط مدیر' ?></span></td></tr><?php endif; ?>
     <tr><th>نوع</th><td><?= e($purposeFa[$invoice['purpose']]??$invoice['purpose']) ?></td></tr>
     <?php if ($invoice['payment']): ?><tr><th>روش پرداخت</th><td><?= e(manual_payment_method_label((string)($invoice['payment']['gateway'] ?? 'zarinpal'))) ?></td></tr><?php endif; ?>
-    <tr><th>تاریخ صدور</th><td><?= jdate($invoice['issued_at']) ?></td></tr>
-    <?php if ($invoice['paid_at']): ?><tr><th>تاریخ پرداخت</th><td><?= jdate($invoice['paid_at']) ?></td></tr><?php endif; ?>
+    <tr><th>تاریخ صدور</th><td><?= jdate_from_utc($invoice['issued_at']) ?></td></tr>
+    <?php if ($invoice['paid_at']): ?><tr><th>تاریخ پرداخت</th><td><?= jdate_from_utc($invoice['paid_at']) ?></td></tr><?php endif; ?>
   </table>
 
   <h3 style="margin-top:20px">اقلام</h3>
@@ -158,7 +158,7 @@ if ($invoiceId > 0) {
     <?php endif; ?>
     <?php if (!empty($manual['description'])): ?><tr><th>توضیحات</th><td><?= e((string)$manual['description']) ?></td></tr><?php endif; ?>
     <?php if (!empty($manual['attachment_file'])): ?><tr><th>تصویر</th><td class="no-print"><a class="btn btn-sm" href="/billing/receipt?id=<?= (int)$manual['id'] ?>" target="_blank" rel="noopener">مشاهده</a></td></tr><?php endif; ?>
-    <?php if ($manual['review_state']!=='pending'): ?><tr><th>زمان بررسی</th><td><?= jdate($manual['reviewed_at']) ?></td></tr><?php endif; ?>
+    <?php if ($manual['review_state']!=='pending'): ?><tr><th>زمان بررسی</th><td><?= jdate_from_utc($manual['reviewed_at']) ?></td></tr><?php endif; ?>
   </table>
   <?php endif; ?>
 
@@ -184,7 +184,7 @@ require __DIR__ . '/../app/views/header.php';
 ?>
 <div class="card"><h2>فاکتورها</h2><div class="table-wrap"><table>
 <tr><th>شماره فاکتور</th><th>نوع</th><th>روش پرداخت</th><th>مبلغ (ریال)</th><th>وضعیت</th><th>دسترسی</th><th>تاریخ</th><th></th></tr>
-<?php foreach($invoices as $inv): $as=invoice_admin_state($inv); $im=$invoiceManuals[(int)$inv['payment_id']]??null; [$sl,$sb]=manual_payment_invoice_status($inv,$im); ?><tr><td class="num ltr"><?= e($inv['invoice_number']) ?></td><td><?= e($purposeFa[$inv['purpose']]??$inv['purpose']) ?></td><td><?= e(manual_payment_method_label($invoiceGateways[(int)$inv['payment_id']]??'zarinpal')) ?></td><td class="num"><?= to_persian_digits(number_format((int)$inv['total_amount'])) ?></td><td><span class="badge badge-<?= $sb ?>"><?= e($sl) ?></span></td><td><span class="badge badge-<?= $as==='approved'?'ok':'off' ?>"><?= $as==='approved'?'فعال':'غیرفعال' ?></span></td><td class="num"><?= jdate($inv['created_at']) ?></td><td><a class="btn btn-sm" href="/invoices.php?id=<?= (int)$inv['id'] ?>">مشاهده</a></td></tr><?php endforeach; ?>
+<?php foreach($invoices as $inv): $as=invoice_admin_state($inv); $im=$invoiceManuals[(int)$inv['payment_id']]??null; [$sl,$sb]=manual_payment_invoice_status($inv,$im); ?><tr><td class="num ltr"><?= e($inv['invoice_number']) ?></td><td><?= e($purposeFa[$inv['purpose']]??$inv['purpose']) ?></td><td><?= e(manual_payment_method_label($invoiceGateways[(int)$inv['payment_id']]??'zarinpal')) ?></td><td class="num"><?= to_persian_digits(number_format((int)$inv['total_amount'])) ?></td><td><span class="badge badge-<?= $sb ?>"><?= e($sl) ?></span></td><td><span class="badge badge-<?= $as==='approved'?'ok':'off' ?>"><?= $as==='approved'?'فعال':'غیرفعال' ?></span></td><td class="num"><?= jdate_from_utc($inv['created_at']) ?></td><td><a class="btn btn-sm" href="/invoices.php?id=<?= (int)$inv['id'] ?>">مشاهده</a></td></tr><?php endforeach; ?>
 <?php if(!$invoices): ?><tr><td colspan="8" class="empty">فاکتوری ثبت نشده.</td></tr><?php endif; ?>
 </table></div><?= pager_links($page,pager_pages($invoiceTotal,$perPage),[],'page',$invoiceTotal) ?></div>
 <?php require __DIR__ . '/../app/views/footer.php'; ?>

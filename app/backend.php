@@ -1550,6 +1550,10 @@ function backend_create_account(array $data): array {
     if ($result['http'] === 0) {
         return [false, $result['error'] ?: 'اتصال به API برقرار نشد.', null];
     }
+    if ($result['http'] === 404) {
+        // Not a problem with the form: whatever answers at the base URL has no account endpoint.
+        return [false, 'سروری که در «آدرس پایه‌ی API» تنظیم شده، سرویس ساخت حساب (/api/users/) را ندارد (HTTP 404). مدیر سامانه باید این آدرس را در «تنظیمات» بررسی و اصلاح کند.', null];
+    }
     return [false, describe_api_error($result['http'], is_string($result['error']) ? $result['error'] : null), null];
 }
 

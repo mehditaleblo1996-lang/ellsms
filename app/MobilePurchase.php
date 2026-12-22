@@ -41,7 +41,7 @@ function mobile_payment_payload(array $p, ?array $manual = null): array {
         'status_label' => $label,
         'ref' => (string)($manual['document_number'] ?? ($p['ref_id'] ?? '') ?: ''),
         'invoice_id' => !empty($p['invoice_id']) ? (int)$p['invoice_id'] : null,
-        'at' => jdate((string)$p['created_at']),
+        'at' => jdate_from_utc((string)$p['created_at']),
     ];
 }
 

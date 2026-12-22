@@ -120,7 +120,7 @@ require __DIR__ . '/../app/views/header.php';
         <td><?= e($o['name']) ?><?= $o['status'] !== 'active' ? ' <span class="hint">(' . e($o['status']) . ')</span>' : '' ?></td>
         <td class="ltr"><?= e($o['plan_code'] ?? '—') ?></td>
         <td><?= e($statusFa[$o['subscription_status']] ?? '—') ?><?= $o['cancel_at_period_end'] ? ' (لغو در پایان دوره)' : '' ?></td>
-        <td><?= $o['current_period_end'] ? jdate($o['current_period_end'], false) : '—' ?></td>
+        <td><?= $o['current_period_end'] ? jdate_from_utc($o['current_period_end'], false) : '—' ?></td>
         <td>
           <form method="post" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <?= csrf_field() ?>

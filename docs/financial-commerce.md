@@ -50,6 +50,12 @@ never re-reads a plan/credit-rate table after that point, never accepts an amoun
 input. If the credit rate or a plan's price changes tomorrow, every already-issued invoice reads
 exactly as it did when issued (`tests/Integration/FinancialInvoiceTest.php::testInvoiceIsImmutableAgainstALaterPriceChange`).
 
+**Dates are shown in Tehran time**: `issued_at`, `paid_at`, `created_at`, `reviewed_at` and the subscription
+period columns are written in UTC, so every page prints them with `jdate_from_utc()`, never `jdate()`
+(which would show them 3:30 early, and the previous day for anything between 00:00 and 03:30 Tehran
+time). Values a person typed in local time — a manual payment's `paid_at`, a cheque's due date — stay on
+`jdate()`. Stored values are correct; old invoices show the right date without a migration.
+
 **Invoice numbering**: `INV-{year}-{6 random hex chars}`, not the raw auto-increment id — a
 predictable sequential financial-document number is an enumeration/IDOR surface even behind
 authorization, so the public identifier is opaque while the UNIQUE index on it is the actual

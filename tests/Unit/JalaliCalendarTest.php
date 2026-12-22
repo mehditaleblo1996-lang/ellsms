@@ -113,4 +113,20 @@ final class JalaliCalendarTest extends TestCase
         [$jy] = gregorian_to_jalali(1900, 6, 1);
         $this->assertStringContainsString('<option value="' . $jy . '" selected>', $html);
     }
+
+    /** An invoice issued at 01:00 Tehran time is stored as 21:30 UTC of the day before. */
+    public function testAUtcTimestampIsShownOnItsTehranDay(): void
+    {
+        $tz = date_default_timezone_get();
+        try {
+            foreach (['Asia/Tehran', 'UTC'] as $phpTz) {
+                date_default_timezone_set($phpTz);
+                $this->assertSame('۱۴۰۵/۱۰/۰۲ - ۰۱:۰۰', jdate_from_utc('2026-12-22 21:30:00'));
+                $this->assertSame('۱۴۰۵/۱۰/۰۲', jdate_from_utc('2026-12-22 21:30:00', false));
+                $this->assertSame('', jdate_from_utc(null, false));
+            }
+        } finally {
+            date_default_timezone_set($tz);
+        }
+    }
 }

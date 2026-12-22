@@ -200,6 +200,13 @@ outcome it should have reached immediately. Fixed and covered by
 `tests/Integration/ApiClientFailureModelTest.php` (a real HTTP fixture server, since curl talks to
 a real socket and there is no HTTP mocking library in this project's dependencies).
 
+**Account creation and HTTP 404.** `backend_create_account()` posts to `{api_base_url}/api/users/`. A 404
+there means the server at that address has no account endpoint (wrong host, or a web server in front
+that does not route it), so the message tells the admin to check «آدرس پایه‌ی API» in «تنظیمات» instead of
+printing the server's HTML page. That page shows the two full addresses in use. A pasted
+`/api/messages/send` or `/api/users/` at the end of the setting is removed
+(`backend_api_normalize_base_url()`); any other path prefix is kept.
+
 ## 10. Readiness
 
 - `public/health.php` — liveness only: PHP + database. Reachable even when the backend API is

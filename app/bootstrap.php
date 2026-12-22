@@ -1180,15 +1180,19 @@ function local_day_range_to_utc(string $fromDate, string $toDate, string $localT
     return [$start->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s')];
 }
 
-/** jdate() for a TIMESTAMP written with NOW() by the UTC database session, shown in Tehran time. */
-function jdate_from_utc(?string $utcValue): string {
+/**
+ * jdate() for a TIMESTAMP written with NOW() by the UTC database session, shown in Tehran time.
+ * $withTime = false drops only the time: the DAY is still the Tehran one (after 20:30 UTC it is
+ * already tomorrow in Tehran).
+ */
+function jdate_from_utc(?string $utcValue, bool $withTime = true): string {
     if ($utcValue === null || trim($utcValue) === '') return '';
     try {
         $local = (new DateTimeImmutable($utcValue, new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Asia/Tehran'));
     } catch (Throwable) {
-        return jdate($utcValue);
+        return jdate($utcValue, $withTime);
     }
-    return jdate($local->format('Y-m-d H:i:s'));
+    return jdate($local->format('Y-m-d H:i:s'), $withTime);
 }
 
 /** Render hour/minute <select> boxes named "{$name}_h" / "{$name}_i". */

@@ -81,10 +81,10 @@ $mpNum = static fn($n): string => to_persian_digits(number_format((int)$n));
       <?php endif; ?>
       <?php if (!empty($r['attachment_file'])): ?><a class="btn btn-sm" href="/billing/receipt?id=<?= (int)$r['id'] ?>" target="_blank" rel="noopener">مشاهده تصویر</a><?php endif; ?>
     </td>
-    <td class="num"><?= jdate($r['paid_at']) ?><div class="hint">ثبت: <?= jdate($r['created_at']) ?></div></td>
+    <td class="num"><?= jdate($r['paid_at']) ?><div class="hint">ثبت: <?= jdate_from_utc($r['created_at']) ?></div></td>
     <td>
       <span class="badge badge-<?= $r['review_state'] === 'approved' ? 'ok' : ($r['review_state'] === 'pending' ? 'review' : 'off') ?>"><?= e(MANUAL_PAYMENT_REVIEW_STATES[$r['review_state']] ?? $r['review_state']) ?></span>
-      <?php if ($r['review_state'] !== 'pending'): ?><div class="hint"><?= e($mpNames[(int)$r['reviewed_by']] ?? '') ?> <?= jdate($r['reviewed_at']) ?></div><?php endif; ?>
+      <?php if ($r['review_state'] !== 'pending'): ?><div class="hint"><?= e($mpNames[(int)$r['reviewed_by']] ?? '') ?> <?= jdate_from_utc($r['reviewed_at']) ?></div><?php endif; ?>
       <?php if (!empty($r['review_note'])): ?><div class="hint"><?= e((string)$r['review_note']) ?></div><?php endif; ?>
     </td>
     <td>

@@ -142,7 +142,7 @@ require __DIR__ . '/../app/views/header.php';
           <?php else: ?><span class="badge badge-off"><?= e($invoiceStatusFa[$r['status']]??$r['status']) ?></span><?php endif; ?>
           <?php if (!empty($r['admin_note'])): ?><div class="hint"><?= e($r['admin_note']) ?></div><?php endif; ?>
         </td>
-        <td class="num"><?= jdate($r['created_at']) ?></td>
+        <td class="num"><?= jdate_from_utc($r['created_at']) ?></td>
         <td><div class="toolbar">
           <?php if ($rowManual !== null && $rowManual['review_state']==='pending'): ?>
             <?php if ((int)$rowManual['collector_user_id']===0): ?><a class="btn btn-sm btn-primary" href="/admin/billing/manual-payments">بررسی</a><?php else: ?><span class="hint">بررسی با نماینده</span><?php endif; ?>
@@ -162,11 +162,11 @@ require __DIR__ . '/../app/views/header.php';
     </table>
   <?php elseif ($tab==='payments'): ?>
     <table><tr><th>#</th><th>سازمان</th><th>نوع</th><th>درگاه</th><th>مبلغ</th><th>وضعیت</th><th>مرجع</th><th>تاریخ</th></tr>
-      <?php foreach($rows as $r): ?><tr><td>#<?= (int)$r['id'] ?></td><td><?= (int)($r['organization_id']??0) ?: '—' ?></td><td><?= e($purposeFa[$r['purpose']??'credit']??($r['purpose']??'credit')) ?></td><td><?= e(manual_payment_method_label((string)($r['gateway']??'zarinpal'))) ?></td><td class="num"><?= to_persian_digits(number_format((int)$r['amount_rial'])) ?></td><td><?php $pm=$rowManuals[(int)$r['id']]??null; ?><?= e($pm !== null && $pm['review_state'] !== 'approved' ? MANUAL_PAYMENT_REVIEW_STATES[$pm['review_state']] : ($paymentStatusFa[$r['status']]??$r['status'])) ?></td><td class="ltr"><?= e((string)($r['ref_id']?:'—')) ?></td><td><?= jdate($r['created_at']) ?></td></tr><?php endforeach; ?>
+      <?php foreach($rows as $r): ?><tr><td>#<?= (int)$r['id'] ?></td><td><?= (int)($r['organization_id']??0) ?: '—' ?></td><td><?= e($purposeFa[$r['purpose']??'credit']??($r['purpose']??'credit')) ?></td><td><?= e(manual_payment_method_label((string)($r['gateway']??'zarinpal'))) ?></td><td class="num"><?= to_persian_digits(number_format((int)$r['amount_rial'])) ?></td><td><?php $pm=$rowManuals[(int)$r['id']]??null; ?><?= e($pm !== null && $pm['review_state'] !== 'approved' ? MANUAL_PAYMENT_REVIEW_STATES[$pm['review_state']] : ($paymentStatusFa[$r['status']]??$r['status'])) ?></td><td class="ltr"><?= e((string)($r['ref_id']?:'—')) ?></td><td><?= jdate_from_utc($r['created_at']) ?></td></tr><?php endforeach; ?>
     </table>
   <?php else: ?>
     <table><tr><th>کاربر</th><th>نوع</th><th>مبلغ</th><th>مانده</th><th>مرجع</th><th>تاریخ</th></tr>
-      <?php foreach($rows as $r): ?><tr><td><?= (int)$r['user_id'] ?></td><td><?= e($r['type']) ?></td><td class="num"><?= to_persian_digits(number_format((int)$r['amount'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$r['balance_after'])) ?></td><td class="ltr"><?= e($r['reference_type']) ?>:<?= e($r['reference_id']) ?></td><td><?= jdate($r['created_at']) ?></td></tr><?php endforeach; ?>
+      <?php foreach($rows as $r): ?><tr><td><?= (int)$r['user_id'] ?></td><td><?= e($r['type']) ?></td><td class="num"><?= to_persian_digits(number_format((int)$r['amount'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$r['balance_after'])) ?></td><td class="ltr"><?= e($r['reference_type']) ?>:<?= e($r['reference_id']) ?></td><td><?= jdate_from_utc($r['created_at']) ?></td></tr><?php endforeach; ?>
     </table>
   <?php endif; ?>
   <?php if(!$rows): ?><p class="empty">رکوردی یافت نشد.</p><?php endif; ?>

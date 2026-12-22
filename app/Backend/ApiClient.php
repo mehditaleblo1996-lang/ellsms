@@ -84,7 +84,17 @@ function backend_service_auth_headers(string $method, string $path, string $rawB
 }
 
 function backend_api_base_url(): string {
-    return rtrim((string)setting('api_base_url', env('API_BASE_URL', '')), '/');
+    return backend_api_normalize_base_url((string)setting('api_base_url', env('API_BASE_URL', '')));
+}
+
+/**
+ * The base URL without a trailing slash or a pasted endpoint path. Every caller appends its own path,
+ * so a saved ".../api/messages/send" would otherwise turn account creation into
+ * ".../api/messages/send/api/users/" (HTTP 404). Any other path is kept: the API may be under a prefix.
+ */
+function backend_api_normalize_base_url(string $url): string {
+    $url = rtrim(trim($url), '/');
+    return rtrim((string)preg_replace('#/api/(?:messages/send|users)$#i', '', $url), '/');
 }
 
 /**
@@ -204,5 +214,9 @@ function describe_api_error(int $http, ?string $rawBody): string {
     } elseif (is_string($decoded['detail'] ?? null)) {
         return 'درخواست توسط API رد شد (HTTP ' . $http . '): ' . $decoded['detail'] . '.';
     }
-    return "API پاسخ HTTP {$http} را برگرداند" . ($rawBody ? ': ' . mb_strimwidth($rawBody, 0, 200, '…') : '.') . '.';
+    // An HTML page (a web server's own error page) says nothing to the person reading the message.
+    if ($rawBody !== null && preg_match('/^\s*<(?:!doctype|html|\?xml)/i', $rawBody) === 1) {
+        $rawBody = null;
+    }
+    return "API پاسخ HTTP {$http} را برگرداند" . ($rawBody ? ': ' . mb_strimwidth($rawBody, 0, 200, '…') : '') . '.';
 }

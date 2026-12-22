@@ -11,7 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $do = $_POST['do'] ?? 'general';
 
     if ($do === 'general') {
-        set_setting('api_base_url',       rtrim(trim($_POST['api_base_url'] ?? ''), '/'));
+        set_setting('api_base_url',       backend_api_normalize_base_url((string)($_POST['api_base_url'] ?? '')));
         set_setting('default_originator', trim($_POST['default_originator'] ?? ''));
         audit((int)$me['id'], 'settings.update');
         flash('success', 'تنظیمات ذخیره شد.');
@@ -167,7 +167,8 @@ require __DIR__ . '/../app/views/header.php';
     <div class="form-row">
       <label>آدرس پایه‌ی API
         <input type="text" name="api_base_url" value="<?= e(setting('api_base_url', '')) ?>" placeholder="https://rest.example.com" class="ltr">
-        <div class="hint">پیام‌ها به آدرس <span class="num">{base}/api/messages/send</span> ارسال می‌شوند.</div>
+        <?php $effectiveApiBase = backend_api_base_url(); ?>
+        <div class="hint">فقط آدرس اصلی سرور سامانه‌ی مرکزی را بنویسید. ارسال پیام: <span class="num ltr"><?= e(($effectiveApiBase ?: '{base}') . '/api/messages/send') ?></span> — ساخت حساب کاربران: <span class="num ltr"><?= e(($effectiveApiBase ?: '{base}') . '/api/users/') ?></span>. اگر ساخت حساب خطای 404 بدهد، سروری که این‌جا نوشته شده سرویس ساخت حساب را ندارد.</div>
       </label>
       <label>خط ارسال‌کننده‌ی پیش‌فرض (خط سامانه)
         <input type="text" name="default_originator" value="<?= e(setting('default_originator', '')) ?>" class="ltr">

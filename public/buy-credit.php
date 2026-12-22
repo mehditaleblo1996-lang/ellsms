@@ -257,7 +257,7 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
         <td><span class="badge badge-<?= $badge ?>"><?= e($label) ?></span>
           <?php if ($manual !== null && $manual['review_state'] === 'rejected' && $manual['review_note']): ?><div class="hint">دلیل: <?= e($manual['review_note']) ?></div><?php endif; ?></td>
         <td><?php if ($ref !== ''): ?><span class="pay-ref ltr" title="<?= e($ref) ?>"><?= e($ref) ?></span><?php else: ?><span class="pay-none">—</span><?php endif; ?></td>
-        <td class="num"><?= jdate($p['created_at']) ?></td>
+        <td class="num"><?= jdate_from_utc($p['created_at']) ?></td>
         <td class="pay-actions"><?php if (!empty($p['invoice_id'])): ?><a class="btn btn-sm" href="/invoices.php?id=<?= (int)$p['invoice_id'] ?>">فاکتور</a><?php endif; ?></td>
       </tr>
     <?php endforeach; ?>
