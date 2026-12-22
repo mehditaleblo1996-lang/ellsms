@@ -23,6 +23,10 @@ final class ManualPaymentsTest extends IntegrationTestCase
         reseller_panel_available(true);
         manual_payments_available(true);
         putenv('BILLING_TAX_PERCENT=10');
+        // 1000 Rial per SMS for everyone: N SMS credit N × 1000 Rial.
+        $mci = (string)db()->query("SELECT id FROM ellsms_sms_operators WHERE code = 'mci'")->fetchColumn();
+        db()->prepare('INSERT INTO ellsms_gateway_prices (user_id, user_slot, gateway_id, gateway_slot, column_key, encoding, price_per_segment_millicredits, effective_from) VALUES (NULL, 0, NULL, 0, ?, ?, 1000000, ?)')
+            ->execute([$mci, 'fa', gmdate('Y-m-d H:i:s', time() - 60)]);
     }
 
     protected function tearDown(): void
@@ -76,7 +80,7 @@ final class ManualPaymentsTest extends IntegrationTestCase
         $this->assertSame(0, $options['card']['collector']);
         $this->assertCount(1, $options['card']['destinations']);
 
-        $refused = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'account', 100000, $this->input(1), null);
+        $refused = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'account', 100, $this->input(1), null);
         $this->assertSame('method_unavailable', $refused['reason']);
     }
 
@@ -87,9 +91,9 @@ final class ManualPaymentsTest extends IntegrationTestCase
         manual_payment_methods_save(0, ['card'], $admin);
         $card = $this->card(0);
 
-        $submitted = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'card', 100000, $this->input($card), null);
+        $submitted = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'card', 100, $this->input($card), null);
         $this->assertTrue($submitted['ok'], $submitted['reason'] ?? '');
-        $this->assertSame(110000, $submitted['total'], 'the customer pays the credit plus 10% VAT');
+        $this->assertSame(114000, $submitted['total'], '100 SMS × 1000, plus 10% VAT, plus 40 Rial per SMS');
 
         $manual = manual_payment_get($submitted['manual_id']);
         $payment = $this->row('ellsms_payments', (int)$manual['payment_id']);
@@ -98,13 +102,14 @@ final class ManualPaymentsTest extends IntegrationTestCase
         $this->assertSame(0, (int)$manual['collector_user_id']);
         $this->assertSame('card', $payment['gateway']);
         $this->assertSame('pending', $payment['status']);
-        $this->assertSame(110000, (int)$payment['amount_rial']);
+        $this->assertSame(114000, (int)$payment['amount_rial']);
+        $this->assertSame([100000, 10000, 4000], [(int)$invoice['subtotal_amount'], (int)$invoice['tax_amount'], (int)$invoice['public_revenue_amount']]);
         $this->assertSame('issued', $invoice['status']);
         $this->assertSame(['در انتظار بررسی', 'review'], manual_payment_invoice_status($invoice, $manual));
         $this->assertSame(0, wallet_balance($customer)['available']);
 
         // The same document reported again is a double submission.
-        $this->assertSame('duplicate_document', manual_payment_submit(['id' => $customer, 'organization_id' => null], 'card', 100000, $this->input($card), null)['reason']);
+        $this->assertSame('duplicate_document', manual_payment_submit(['id' => $customer, 'organization_id' => null], 'card', 100, $this->input($card), null)['reason']);
         // The invoice's own "mark paid" does not bypass the review.
         $this->assertSame('manual_review_required', invoice_admin_mark_paid($submitted['invoice_id'], $admin, 'paid')['reason']);
         $this->assertSame('manual_review_required', invoice_admin_set_state($submitted['invoice_id'], 'disabled', $admin, 'x')['reason']);
@@ -127,7 +132,7 @@ final class ManualPaymentsTest extends IntegrationTestCase
         $customer = $this->makeUser();
         manual_payment_methods_save(0, ['cash'], 1);
         $input = ['document_number' => 'R-77', 'paid_on' => date('Y-m-d'), 'paid_time' => '00:00', 'description' => 'صندوق'];
-        $submitted = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'cash', 200000, $input, null);
+        $submitted = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'cash', 200, $input, null);
         $this->assertTrue($submitted['ok'], $submitted['reason'] ?? '');
 
         $this->assertSame('note_required', manual_payment_review($submitted['manual_id'], 'reject', 0, 1, ' ')['reason']);
@@ -139,7 +144,7 @@ final class ManualPaymentsTest extends IntegrationTestCase
         $this->assertSame('failed', $this->row('ellsms_payments', (int)$manual['payment_id'])['status']);
         $this->assertSame('cancelled', $this->row('ellsms_invoices', $submitted['invoice_id'])['status']);
         $this->assertSame(0, wallet_balance($customer)['available']);
-        $this->assertTrue(manual_payment_submit(['id' => $customer, 'organization_id' => null], 'cash', 200000, $input, null)['ok']);
+        $this->assertTrue(manual_payment_submit(['id' => $customer, 'organization_id' => null], 'cash', 200, $input, null)['ok']);
     }
 
     public function testAResellersCustomerPaysTheResellerAndApprovalMovesTheResellersCredit(): void
@@ -159,7 +164,7 @@ final class ManualPaymentsTest extends IntegrationTestCase
         $this->assertSame([$resellerCard], array_map('intval', array_column($options['card']['destinations'], 'id')));
         $this->assertSame(0, $options['cash']['collector'], 'a method the reseller does not take falls back to the platform');
 
-        $submitted = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'card', 300000, $this->input($resellerCard), null);
+        $submitted = manual_payment_submit(['id' => $customer, 'organization_id' => null], 'card', 300, $this->input($resellerCard), null);
         $this->assertTrue($submitted['ok'], $submitted['reason'] ?? '');
         $this->assertSame(1, manual_payments_pending_count($reseller));
         $this->assertSame('not_found', manual_payment_review($submitted['manual_id'], 'approve', 0, 1)['reason'], 'the platform does not review what the reseller received');

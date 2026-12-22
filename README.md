@@ -546,13 +546,15 @@ route. See [`docs/health-watchdog.md`](docs/health-watchdog.md).
 
 ## Buying credit — ZarinPal
 
-Any logged-in user can buy credit from `/buy-credit.php` — pick a preset package or a custom amount, pay through ZarinPal, and credit lands on `user_.currentcredit` automatically once the payment is confirmed. Built against ZarinPal's real v4 REST API (endpoints and request/response shapes verified against their own sample code and official docs, not reconstructed from memory) — `app/zarinpal.php` handles the request/verify calls, `public/zarinpal-callback.php` is where ZarinPal redirects the user back to.
+Any logged-in user can buy credit from `/buy-credit.php` — enter a number of SMS (or pick a suggested one), pay through ZarinPal, and credit lands on `user_.currentcredit` automatically once the payment is confirmed. Built against ZarinPal's real v4 REST API (endpoints and request/response shapes verified against their own sample code and official docs, not reconstructed from memory) — `app/zarinpal.php` handles the request/verify calls, `public/zarinpal-callback.php` is where ZarinPal redirects the user back to.
+
+**The price follows the number of SMS** (`app/CreditPurchase.php`, [`docs/credit-purchase.md`](docs/credit-purchase.md), migration `2026_12_28_invoice_sms_count.sql`): count × the customer's own Hamrah-e Aval tariff is the product and is what the wallet gets; the invoice adds 10% VAT and «درآمد عمومی دولت» (40 Rial per SMS). The Android app's `POST /purchase` and the manual payment methods use the same formula.
 
 **Important — the unit is Rial, not Toman.** ZarinPal's v4 API defaults to Rial unless a request explicitly opts into Toman; this integration never sends that opt-in, so the wallet, `ellsms_payments.amount_rial`, and every amount ELLSMS sends to ZarinPal are all unambiguously Rial. Don't introduce a Toman value anywhere in this path without converting it first.
 
 Admin configures, from **Settings → پرداخت (زرین‌پال)**:
-- Minimum purchase (in Rial — the amount bought, before VAT, is added to the wallet as-is)
-- Suggested purchase amounts in Rial (comma-separated, shown as quick-pick buttons)
+- Minimum purchase (in Rial before VAT; divided by the customer's tariff it gives the minimum number of SMS)
+- Suggested numbers of SMS (comma-separated, shown as quick-pick buttons)
 - Merchant ID, callback URL, and sandbox mode (test payments, no real money) — these three can also come from `.env`:
   ```
   ZARINPAL_MERCHANT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx   # from https://next.zarinpal.com
@@ -909,6 +911,7 @@ updated in the same change** — see `CLAUDE.md`.
 [delivery-based-billing](docs/delivery-based-billing.md) ·
 [delivery-states](docs/delivery-states.md) ·
 [ai-billing](docs/ai-billing.md) ·
+[credit-purchase](docs/credit-purchase.md) ·
 [manual-payments](docs/manual-payments.md) ·
 [financial-commerce](docs/financial-commerce.md) ·
 [sep-payment](docs/sep-payment.md) ·

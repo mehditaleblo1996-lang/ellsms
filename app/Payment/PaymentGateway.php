@@ -125,32 +125,33 @@ function payment_zarinpal_gateway_verify(int $amountRial, string $authority): ar
 }
 
 /**
- * Starts an online credit purchase (public/buy-credit.php and the Android app's POST /purchase): the
- * payment row, its invoice (VAT computed centrally) and the gateway request for that exact total.
+ * Starts an online credit purchase of $count SMS (public/buy-credit.php and the Android app's
+ * POST /purchase): prices it (app/CreditPurchase.php), then the payment row, its invoice and the gateway
+ * request for that exact total. The wallet is later credited count × tariff, without VAT and revenue.
  *
  * @return array{ok:bool, stage?:string, error?:string, payment_id?:int, invoice_id?:int, total?:int, redirect?:string}
  */
-function payment_start_online_credit_purchase(array $me, int $credits): array {
-    $baseAmountRial = $credits;
+function payment_start_online_credit_purchase(array $me, int $count): array {
+    $quote = credit_purchase_quote($me, $count);
+    if (!$quote['ok']) return ['ok' => false, 'stage' => 'quote', 'error' => credit_purchase_error_message($quote)];
+    $credits = $quote['credits'];
     $gateway = payment_gateway_name();
     db()->prepare('INSERT INTO ellsms_payments (user_id, organization_id, credits, amount_rial, gateway) VALUES (?,?,?,?,?)')
-       ->execute([$me['id'], $me['organization_id'] ?? null, $credits, $baseAmountRial, $gateway]);
+       ->execute([$me['id'], $me['organization_id'] ?? null, $credits, $quote['total'], $gateway]);
     $paymentId = (int)db()->lastInsertId();
 
-    // Issue the invoice before contacting the provider. VAT is computed centrally by
-    // billing_invoice_create(); payment_gateway_create() then charges this exact immutable total.
-    $invoiceResult = billing_invoice_create($paymentId, $me['organization_id'] ?? null, (int)$me['id'], 'credit', [[
-        'item_type' => 'sms_credit', 'reference_code' => null,
-        'description' => 'خرید ' . number_format($credits) . ' ریال اعتبار پیامک', 'quantity' => 1, 'unit_price' => $baseAmountRial,
-    ]]);
+    // Issue the invoice before contacting the provider; payment_gateway_create() then charges this
+    // exact immutable total.
+    $organizationId = isset($me['organization_id']) ? (int)$me['organization_id'] : null;
+    $invoiceResult = credit_purchase_invoice($paymentId, $organizationId, (int)$me['id'], $quote);
     if (!$invoiceResult['ok']) {
         db()->prepare("UPDATE ellsms_payments SET status='failed' WHERE id=?")->execute([$paymentId]);
         return ['ok' => false, 'stage' => 'invoice', 'error' => 'صدور فاکتور ممکن نشد. پرداخت شروع نشد.', 'payment_id' => $paymentId];
     }
     $totalAmountRial = (int)$invoiceResult['total_amount'];
-    audit((int)$me['id'], 'invoice.issued_for_credit_purchase', "payment=#{$paymentId} credit={$credits}rial total={$totalAmountRial}rial");
+    audit((int)$me['id'], 'invoice.issued_for_credit_purchase', "payment=#{$paymentId} count={$count} credit={$credits}rial total={$totalAmountRial}rial");
 
-    $description = 'خرید ' . number_format($credits) . ' ریال اعتبار داتیس رایان گستر ایرانیان';
+    $description = 'خرید ' . number_format($count) . ' پیامک اعتبار داتیس رایان گستر ایرانیان';
     $create = payment_gateway_create($gateway, $totalAmountRial, $paymentId, $description, (string)($me['mobile'] ?? ''));
     if (!$create['ok']) {
         db()->prepare("UPDATE ellsms_payments SET status='failed' WHERE id=?")->execute([$paymentId]);

@@ -48,6 +48,15 @@ function billing_generate_invoice_number(): string {
     return 'INV-' . gmdate('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
 }
 
+/** Quantity × unit price of one line, in Rial. A line priced from an SMS tariff carries the exact price in
+ * thousandths of a Rial (app/CreditPurchase.php), rounded up once, on the line — as a send is charged. */
+function billing_invoice_line_subtotal(array $item): int {
+    if (isset($item['unit_price_millicredits'])) {
+        return sms_pricing_cost_for_segments((int)$item['quantity'], (int)$item['unit_price_millicredits']);
+    }
+    return (int)$item['unit_price'] * (int)$item['quantity'];
+}
+
 /**
  * One invoice LINE ITEM's shape, used both when creating and when reading back. Keeping this as a
  * single associative shape (rather than positional args) is what lets billing_invoice_create()
@@ -57,7 +66,7 @@ function billing_generate_invoice_number(): string {
  * @param array{item_type:string,reference_code:?string,description:string,quantity:int,unit_price:int} $item
  */
 function billing_invoice_line_total(array $item, int $discountAmount, int $taxAmount): int {
-    $subtotal = (int)$item['unit_price'] * (int)$item['quantity'];
+    $subtotal = billing_invoice_line_subtotal($item);
     return max(0, $subtotal - $discountAmount) + $taxAmount;
 }
 
@@ -76,17 +85,21 @@ function billing_invoice_line_total(array $item, int $discountAmount, int $taxAm
  * transaction — a coupon race (two invoices trying to redeem the last usage slot concurrently) is
  * resolved by that function's own UNIQUE(invoice_id) redemption row, not by anything here.
  *
+ * $publicRevenueAmount («درآمد عمومی دولت», only on credit purchases — app/CreditPurchase.php) is added
+ * to the total after tax. It is outside the VAT base and belongs to the invoice, not to a line:
+ * SUM(line_total) + public_revenue_amount = total_amount.
+ *
  * Returns ['ok'=>bool, 'invoice_id'=>?int, 'invoice_number'=>?string, 'total_amount'=>?int, 'reason'=>?string].
  */
 function billing_invoice_create(
     int $paymentId, ?int $organizationId, int $userId, string $purpose, array $items,
-    ?string $couponCode = null, ?int $dueInMinutes = null
+    ?string $couponCode = null, ?int $dueInMinutes = null, int $publicRevenueAmount = 0
 ): array {
     if ($items === []) {
         return ['ok' => false, 'reason' => 'no_items'];
     }
 
-    return db_transaction(function (PDO $db) use ($paymentId, $organizationId, $userId, $purpose, $items, $couponCode, $dueInMinutes): array {
+    return db_transaction(function (PDO $db) use ($paymentId, $organizationId, $userId, $purpose, $items, $couponCode, $dueInMinutes, $publicRevenueAmount): array {
         // One invoice per payment, enforced by the UNIQUE index — a retried "create invoice for this
         // payment" call (a double-submitted checkout form) sees the existing row and replays rather
         // than raising a raw constraint violation up to the caller.
@@ -98,7 +111,7 @@ function billing_invoice_create(
 
         $subtotal = 0;
         foreach ($items as $item) {
-            $subtotal += (int)$item['unit_price'] * (int)$item['quantity'];
+            $subtotal += billing_invoice_line_subtotal($item);
         }
         if ($subtotal <= 0) {
             return ['ok' => false, 'reason' => 'invalid_subtotal'];
@@ -120,7 +133,7 @@ function billing_invoice_create(
         $taxPercent = billing_tax_percent();
         $amountAfterDiscount = max(0, $subtotal - $discountAmount);
         $taxAmount = billing_calculate_tax($amountAfterDiscount, $taxPercent);
-        $totalAmount = $amountAfterDiscount + $taxAmount;
+        $totalAmount = $amountAfterDiscount + $taxAmount + $publicRevenueAmount;
 
         $invoiceNumber = billing_generate_invoice_number();
         $dueAt = $dueInMinutes !== null ? gmdate('Y-m-d H:i:s', time() + $dueInMinutes * 60) : null;
@@ -135,6 +148,11 @@ function billing_invoice_create(
             $subtotal, $discountAmount, $taxAmount, $totalAmount, $couponId, $couponCodeSnapshot, $dueAt,
         ]);
         $invoiceId = (int)$db->lastInsertId();
+        // Separate from the INSERT so every other purchase keeps working before
+        // 2026_12_28_invoice_sms_count.sql is applied.
+        if ($publicRevenueAmount > 0) {
+            $db->prepare('UPDATE ellsms_invoices SET public_revenue_amount = ? WHERE id = ?')->execute([$publicRevenueAmount, $invoiceId]);
+        }
 
         // Distribute discount/tax across line items proportionally so item.line_total sums exactly
         // to the invoice total — only meaningful once a purchase has more than one line, but correct
@@ -150,7 +168,7 @@ function billing_invoice_create(
         $i = 0;
         foreach ($items as $item) {
             $i++;
-            $lineSubtotal = (int)$item['unit_price'] * (int)$item['quantity'];
+            $lineSubtotal = billing_invoice_line_subtotal($item);
             $isLast = $i === $lineCount;
             $lineDiscount = $isLast ? $remainingDiscount : intdiv($lineSubtotal * $discountAmount, $subtotal);
             $lineTaxBase = max(0, $lineSubtotal - $lineDiscount);
@@ -163,6 +181,10 @@ function billing_invoice_create(
                 $invoiceId, $item['item_type'], $item['reference_code'] ?? null, $item['description'],
                 (int)$item['quantity'], (int)$item['unit_price'], $lineDiscount, $lineTax, $lineTotal,
             ]);
+            if (isset($item['unit_price_millicredits'])) {
+                $db->prepare('UPDATE ellsms_invoice_items SET unit_price_millicredits = ? WHERE id = ?')
+                    ->execute([(int)$item['unit_price_millicredits'], (int)$db->lastInsertId()]);
+            }
         }
 
         if ($couponId !== null) {
