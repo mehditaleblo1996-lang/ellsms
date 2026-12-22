@@ -1,7 +1,7 @@
 # Infrastructure watchdog (پایش زیرساخت) — `health-watchdog`
 
 A separate, always-on container that watches the infrastructure everything else depends on — the
-database, disk space, the network, the scheduler and the send queues — and sends a Telegram alert
+database, disk space, the network, the scheduler, the send queues and the pressure on the servers — and sends a Telegram alert
 to the **same chat as every other alert** (`telegram_chat_id`, set on «هشدارها» `/admin/alerts` or
 `TELEGRAM_CHAT_ID`) when something breaks, then a ✅ message with how long it lasted when it is
 fixed.
@@ -55,6 +55,8 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the app's `/health` and smpp-bridge's `/health`. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical |
 | `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
 | `queue:bulk`, `queue:schedule` | workers | an item the worker would claim right now has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck. Bulk: only items of jobs that are waiting to start or running (`pending` / `processing`); leftover `pending` rows of a `done` / `cancelled` job are ignored (the worker never sends them), and a gradual job's items count from when its next batch window opened. Scheduled sends: `active` rows past their due time | critical |
+| `load:*` | load | pressure: CPU load, memory, MySQL's running queries, slow app or API answers, 5xx share. Limits, settings and the «busiest customers» lines: [`docs/api-traffic-and-pressure.md`](api-traffic-and-pressure.md) | warning / critical |
+| `traffic:*` | load | one customer sends more than `HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE` (600) API requests in a minute; nothing is refused | warning |
 
 The `workers` checks need the database and are skipped while it is down; a skipped check keeps its
 state (it neither recovers nor re-alerts). SMS gateways themselves are watched by
@@ -62,7 +64,7 @@ state (it neither recovers nor re-alerts). SMS gateways themselves are watched b
 (`docs/scheduler.md`), so neither is repeated here.
 
 Turn a whole group off with `HEALTH_WATCHDOG_DISABLED_CHECKS` (comma-separated: `database`, `disk`,
-`network`, `workers`).
+`network`, `workers`, `load`).
 
 ## Alert rules
 
@@ -162,7 +164,7 @@ Log lines: `health_watchdog.started`, `health_watchdog.acknowledged`, `health_wa
 |---|---|---|
 | `HEALTH_WATCHDOG_INTERVAL_SECONDS` | 60 | time between passes (min 10) |
 | `HEALTH_WATCHDOG_CONFIRM_FAILURES` | 2 | failing passes before a non-emergency is announced |
-| `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers` |
+| `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers`, `load` |
 | `HEALTH_WATCHDOG_SERVER_NAME` | container hostname | the «سرور:» line of every message |
 | `HEALTH_WATCHDOG_TELEGRAM_CHAT_ID` | — | another chat for these alerts (default: the alert chat) |
 | `HEALTH_WATCHDOG_TELEGRAM_POLL` | 1 | fetch «دیدم» presses with `getUpdates` when the bot has no webhook; 0 = never |
@@ -177,8 +179,9 @@ Log lines: `health_watchdog.started`, `health_watchdog.acknowledged`, `health_wa
 | `HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS` | 5 | TCP / HTTP timeout |
 | `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` | 10 | `scheduler` check |
 | `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` | 15 | `queue:*` checks |
+| `HEALTH_WATCHDOG_LOAD_*`, `_MEMORY_*`, `_DB_RUNNING_*`, `_APP_SLOW_MS`, `_API_*` | | `load:*` checks, see `docs/api-traffic-and-pressure.md` |
 | `HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES` | 10 | the scheduler's `health-watchdog-heartbeat` job |
 | `HEALTH_WATCHDOG_STATE_DIR` | `storage/health-watchdog` | state file location |
 
 Tests: `tests/Unit/HealthWatchdogTest.php` (state machine, acknowledgement, button presses through the
-webhook and its secret, MySQL error classification, node-exporter parsing, disk thresholds, outbox retry).
+webhook and its secret, MySQL error classification, node-exporter parsing, disk thresholds, outbox retry, CPU / memory pressure), `tests/Integration/HealthWatchdogLoadTest.php` (API pressure).

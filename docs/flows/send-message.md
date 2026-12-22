@@ -69,8 +69,8 @@ sends, and auto-replies also call this function — see their own flow docs for 
 - **Error-code oracle for brute force**: `-2` (bad credentials) is distinguishable from `-3`/`-4`/
   `-5`/`-6` (all of which require the password check to have already passed), so an attacker can
   detect a successful guess independent of whether the account can actually send anything.
-- **No rate-limiting or lockout** on `url_send.html` — the only defense is a flat, per-request
-  `usleep(400000)` on failure, which slows a single serial attacker but not a parallelized one.
+- `url_send.html` limits failed sign-ins per IP and per username (`RATE_LIMIT_API_SEND_MAX`), not the
+  sends of a customer with the right password — `docs/api-traffic-and-pressure.md`.
 - Category-sourced destinations bypassing `normalize_msisdn()` (see Validation) means a
   malformed number from a category can reach the backend API in a different shape than every
   other destination in the same batch, with no application-level validation of its format.

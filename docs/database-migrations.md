@@ -131,12 +131,12 @@ against this project's own test data in every case — see the final report for 
 | Financial / payment — never casually deleted | `ellsms_payments`, `ellsms_wallet_accounts`, `ellsms_wallet_transactions`, `ellsms_wallet_reservations` | Permanent. No cleanup command targets these, ever. |
 | Audit / security — retained for investigation value | `ellsms_audit_log`, `ellsms_autoreply_log`, `ellsms_ticket_replies` | Permanent for now — a future retention window is a product/compliance decision (how long is "long enough" for an audit trail?), not made unilaterally here. |
 | Parent-dependent | `ellsms_bulk_items` (→ jobs), `ellsms_number_category_items` (→ categories, now `ON DELETE CASCADE`) | Follow their parent's lifecycle. |
-| Operationally ephemeral — safe to prune once expired | `ellsms_2fa_codes` (past `expires_at`), `ellsms_rate_limits` (older than 24h and not self-pruned by its own bucket already being hit again) | `make db-cleanup` (dry run) / `make db-cleanup-apply` — see below. |
+| Operationally ephemeral — safe to prune once expired | `ellsms_2fa_codes` (past `expires_at`), `ellsms_rate_limits` (older than 24h and not self-pruned by its own bucket already being hit again), `ellsms_api_traffic` (older than 7 days; the health-watchdog prunes it too) | `make db-cleanup` (dry run) / `make db-cleanup-apply` — see below. |
 
 ## Cleanup command
 
 `cron/db-cleanup.php` — defaults to dry run (reports counts, deletes nothing); `--apply` actually
-deletes. Exactly two named targets (expired 2FA codes, stale rate-limit rows) — not a general-
+deletes. Exactly three named targets (expired 2FA codes, stale rate-limit rows, API traffic counts older than 7 days) — not a general-
 purpose vacuum. Never touches `ellsms_audit_log`, `ellsms_payments`, `ellsms_wallet_*`,
 `ellsms_autoreply_log`, or `ellsms_ticket_replies`, regardless of age. Verified against real
 committed rows in a disposable database: a not-yet-expired 2FA code and a payment row both survived

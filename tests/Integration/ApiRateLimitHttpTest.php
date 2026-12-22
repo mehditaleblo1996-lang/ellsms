@@ -45,6 +45,7 @@ final class ApiRateLimitHttpTest extends TestCase
             'BACKEND_DB_USER' => (string)getenv('BACKEND_DB_USER'),
             'BACKEND_DB_PASS' => (string)getenv('BACKEND_DB_PASS'),
             'API_ENABLED' => '1',
+            'API_RATE_LIMIT_MODE' => $this->name() === 'testAlertModeNeverRefusesAValidKeyButCountsItAndKeepsThePlanLimit' ? 'alert' : 'enforce',
             'API_RATE_LIMIT_PER_MINUTE' => '3',
             'API_RATE_LIMIT_BURST' => '3',
             'WEBHOOK_MASTER_KEY' => base64_encode(random_bytes(32)),
@@ -122,5 +123,36 @@ final class ApiRateLimitHttpTest extends TestCase
             $codes[] = $this->get('/api/v1/balance', '10.0.0.' . random_int(1, 254))['code'];
         }
         $this->assertContains(429, $codes, 'a forged X-Forwarded-For must not let a single real client dodge the per-key rate limit');
+    }
+
+    /** API_RATE_LIMIT_MODE=alert (docs/api-traffic-and-pressure.md), on the same tiny 3/min settings. */
+    public function testAlertModeNeverRefusesAValidKeyButCountsItAndKeepsThePlanLimit(): void
+    {
+        for ($i = 0; $i < 12; $i++) {
+            $this->assertSame(200, $this->get('/api/v1/balance')['code'], "request {$i}");
+        }
+        $orgId = $this->org['organization_id'];
+        $st = $this->db->prepare('SELECT SUM(requests) FROM ellsms_api_traffic WHERE organization_id = ?');
+        $st->execute([$orgId]);
+        $this->assertSame(12, (int)$st->fetchColumn(), 'every request is counted');
+        $st = $this->db->prepare("SELECT COUNT(*) FROM ellsms_rate_limits WHERE bucket LIKE 'api:key%'");
+        $st->execute();
+        $before = (int)$st->fetchColumn();
+        $this->get('/api/v1/balance');
+        $st->execute();
+        $this->assertSame($before, (int)$st->fetchColumn(), 'the sliding windows are not written');
+
+        // Without a valid key the per-IP ceiling (3 x 10 per minute) still applies.
+        $this->db->exec("DELETE FROM ellsms_rate_limits WHERE bucket LIKE 'api:ip:%'");
+        $valid = $this->rawKey;
+        $this->rawKey = 'datis_live_000000000000_' . str_repeat('x', 40);
+        $codes = [];
+        for ($i = 0; $i < 32; $i++) {
+            $codes[] = $this->get('/api/v1/balance')['code'];
+        }
+        $this->assertSame([401 => 30, 429 => 2], array_count_values($codes));
+        $this->rawKey = $valid;
+        $this->assertSame(200, $this->get('/api/v1/balance')['code'], 'and does not touch valid keys behind the same address');
+        $this->db->prepare('DELETE FROM ellsms_api_traffic WHERE organization_id = ?')->execute([$orgId]);
     }
 }
