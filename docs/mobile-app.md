@@ -151,7 +151,7 @@ as on the page.
 | `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` | `/contacts.php` | Search by name or number (`0912…` finds `98912…`), group filter, plan contact limit. |
 | `GET /wallet?page=` | `/financial-log.php` | Balance and the user's own ledger, 30 a page. |
 | `GET /notifications?before_id=`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | `/notifications.php` | |
-| `GET/POST /tickets`, `GET /tickets/{id}`, `POST /tickets/{id}/reply`, `POST /tickets/{id}/status` | `/tickets.php` | Status changes: platform admins only. |
+| `GET/POST /tickets`, `GET /tickets/{id}`, `POST /tickets/{id}/reply`, `POST /tickets/{id}/status` | `/tickets.php` | Status changes: platform admins only. A platform admin's reply has `username` «واحد پشتیبانی», never the admin's own. |
 | `GET /admin/overview`, `GET /admin/alerts`, `GET /admin/users?q=&page=` | admin pages | Platform admins only (403 otherwise). |
 | `POST /uploads` (multipart `file`) | file pickers of the send pages | Excel / CSV / TXT; answers its id, row count, column headers and first rows. Owner-only, used once. |
 | `POST /bulk` | `/new-send.php`, `/p2p-send.php`, `/smart-send.php` | `{kind: simple\|p2p\|smart, originator, content \| template, destinations[], group, upload_id, mode: now\|gradual, throttle_count, throttle_minutes, title, preview}`. Up to `import_sync_max_recipients()` rows: `preview` → `estimate_bulk_cost()`, otherwise `bulk_queue_job()`. More rows → a normalized CSV handed to `import_create_job()`; answers the import id. A `simple` send is queued as type `onetomany` («پیامک انبوه», [onetomany-sends](onetomany-sends.md)), never `p2p`. Same gates as those pages (menu, `messages.send`, the bulk plan entitlement for p2p / smart, KYC, opt-out suffix). |

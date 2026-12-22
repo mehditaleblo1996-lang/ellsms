@@ -225,13 +225,27 @@ function ticket_list(int $ownerUserId, string $statusFilter, int $page, int $per
     return [$rows, $total];
 }
 
-/** ' (مدیر)' / ' (پشتیبانی نماینده)' after a support reply's author, '' for the customer's own. */
-function ticket_reply_role_label(array $ticket, array $reply): string {
-    if (empty($reply['is_admin_reply'])) return '';
+/** The name shown on every platform admin's reply; who wrote it stays in the row's user_id and the audit log. */
+const TICKET_SUPPORT_AUTHOR = 'واحد پشتیبانی';
+
+/** True when a support reply was written by the reseller the ticket is assigned to, or its staff. */
+function ticket_reply_is_from_reseller(array $ticket, array $reply): bool {
+    if (empty($reply['is_admin_reply'])) return false;
     $assigneeId = (int)($ticket['assignee_user_id'] ?? 0);
     $authorId = (int)$reply['user_id'];
-    if ($assigneeId > 0 && ($authorId === $assigneeId || (reseller_staff_row($authorId)['reseller_user_id'] ?? 0) === $assigneeId)) {
-        return ' (پشتیبانی نماینده)';
+    return $assigneeId > 0
+        && ($authorId === $assigneeId || (reseller_staff_row($authorId)['reseller_user_id'] ?? 0) === $assigneeId);
+}
+
+/** Who a reply is shown as: «واحد پشتیبانی» for a platform admin, else the author's username. */
+function ticket_reply_author(array $ticket, array $reply): string {
+    if (!empty($reply['is_admin_reply']) && !ticket_reply_is_from_reseller($ticket, $reply)) {
+        return TICKET_SUPPORT_AUTHOR;
     }
-    return ' (مدیر)';
+    return (string)($reply['username'] ?? '');
+}
+
+/** ' (پشتیبانی نماینده)' after a reseller's support reply's author, '' for everyone else. */
+function ticket_reply_role_label(array $ticket, array $reply): string {
+    return ticket_reply_is_from_reseller($ticket, $reply) ? ' (پشتیبانی نماینده)' : '';
 }

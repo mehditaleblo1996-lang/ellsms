@@ -927,7 +927,7 @@ function mobile_handle_ticket(array $ctx, array $params): void {
     $ticket = mobile_ticket_access($me, (int)$params['id']);
     $replies = array_map(static fn(array $r): array => [
         'id' => (int)$r['id'],
-        'username' => (string)($r['username'] ?? ''),
+        'username' => ticket_reply_author($ticket, $r),
         'role' => ticket_reply_role_label($ticket, $r),
         'is_support' => (bool)$r['is_admin_reply'],
         'mine' => (int)$r['user_id'] === (int)$me['id'],

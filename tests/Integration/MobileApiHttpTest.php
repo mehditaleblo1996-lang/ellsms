@@ -262,6 +262,13 @@ final class MobileApiHttpTest extends TestCase
         $admin = $this->login(self::$adminName);
         self::assertSame(200, $this->api('POST', "/tickets/{$tid}/status", ['status' => 'closed'], $admin)['code']);
         self::assertSame(200, $this->api('GET', "/tickets/{$tid}", null, $admin)['code'], 'admins read every ticket');
+
+        // A platform admin's reply never shows the admin's name.
+        self::assertSame(201, $this->api('POST', "/tickets/{$tid}/reply", ['body' => 'پاسخ مدیر'], $admin)['code']);
+        $reply = $this->api('GET', "/tickets/{$tid}", null, $token)['json']['data']['replies'][2];
+        self::assertTrue($reply['is_support']);
+        self::assertSame('واحد پشتیبانی', $reply['username']);
+        self::assertSame('', $reply['role']);
     }
 
     public function testSendingValidationAndScheduling(): void

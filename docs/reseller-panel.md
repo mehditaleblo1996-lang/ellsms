@@ -168,6 +168,10 @@ notify the reseller in its panel instead of the platform's Telegram. The custome
 panel and by SMS when the ticket is filed (`ticket.created`) and whenever support — the reseller or a
 platform admin — answers it (`ticket.answered`); both events' channels are set on `/settings.php`.
 
+A platform admin's reply is shown as «واحد پشتیبانی» to everyone, in the panel, the reseller panel and
+the mobile app (`ticket_reply_author()`); who actually wrote it stays in the audit log
+(`ticket.reply`). A reseller's reply keeps its username, followed by «(پشتیبانی نماینده)».
+
 An announcement (`ellsms_reseller_announcements`) goes to the direct customers or the whole
 sub-tree, optionally between two dates. A new active one is sent as a panel notification at once and
 shows on the customers' dashboards while it is in range. A customer sees its parent's announcements

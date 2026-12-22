@@ -63,7 +63,7 @@ if ($ticketId) {
       <div class="ticket-thread">
         <?php foreach ($replies as $r): ?>
           <div class="ticket-msg<?= $r['is_admin_reply'] ? ' is-admin' : '' ?>">
-            <div class="ticket-msg-meta"><?= e((string)$r['username']) ?><?= e(ticket_reply_role_label($ticket, $r)) ?> — <?= jdate($r['created_at']) ?></div>
+            <div class="ticket-msg-meta"><?= e(ticket_reply_author($ticket, $r)) ?><?= e(ticket_reply_role_label($ticket, $r)) ?> — <?= jdate($r['created_at']) ?></div>
             <div><?= nl2br(e($r['body'])) ?></div>
           </div>
         <?php endforeach; ?>
