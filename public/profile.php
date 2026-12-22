@@ -376,7 +376,7 @@ $showCompany  = $organizationId > 0 && ($accountType === 'legal' || $hasLegalDat
     </div>
     <div class="summary-item">
       <div class="summary-label">حداقل اعتبار برای هشدار اتمام اعتبار (ریال)</div>
-      <div class="summary-value ltr"><?= $notifications['low_credit_alert_enabled'] ? to_persian_digits(number_format((int)$notifications['low_credit_threshold'])) : 'غیرفعال' ?></div>
+      <div class="summary-value ltr"><?php $lowCreditInForce = low_credit_threshold_for($notifications, low_credit_default()); ?><?= $lowCreditInForce > 0 ? to_persian_digits(number_format($lowCreditInForce)) : 'غیرفعال' ?></div>
     </div>
     <div class="summary-item">
       <div class="summary-label">تکمیل پروفایل</div>
@@ -709,29 +709,13 @@ if ($accountType === 'legal' && $organizationId > 0) {
 <section class="tab-panel" data-panel="alerts" role="tabpanel">
 <div class="card">
   <h2>هشدار اعتبار کم</h2>
-  <p class="hint">آستانه بر حسب «ریال» است و فقط یک تنظیم است؛ موجودی کیف پول را تغییر نمی‌دهد.</p>
-  <form method="post" style="margin-top:var(--sp-3)">
-    <?= csrf_field() ?>
-    <input type="hidden" name="do" value="profile_notifications">
-    <div class="form-section">
-      <div class="form-grid">
-        <label class="check"><input type="checkbox" name="low_credit_alert_enabled" value="1"<?= $notifications['low_credit_alert_enabled'] ? ' checked' : '' ?> <?= $orgDisabled ?>> هشدار اعتبار کم فعال باشد</label>
-        <label>آستانه‌ی اعتبار کم (ریال) <input type="text" name="low_credit_threshold" class="ltr" inputmode="numeric" value="<?= e((string)$notifications['low_credit_threshold']) ?>" <?= $orgDisabled ?>></label>
-      </div>
-    </div>
-    <div class="form-section">
-      <h3 class="subsection-title">کانال‌های اعلان</h3>
-      <div class="form-grid">
-        <label class="check"><input type="checkbox" name="email_alert_enabled" value="1"<?= $notifications['email_alert_enabled'] ? ' checked' : '' ?> <?= $orgDisabled ?>> اعلان ایمیلی</label>
-        <label class="span-2">ایمیل اعلان <input type="email" name="alert_email" class="ltr" value="<?= e((string)$notifications['alert_email']) ?>" maxlength="190" <?= $orgDisabled ?>></label>
-        <label class="check"><input type="checkbox" name="sms_alert_enabled" value="1"<?= $notifications['sms_alert_enabled'] ? ' checked' : '' ?> <?= $orgDisabled ?>> اعلان پیامکی</label>
-        <label class="span-2">موبایل اعلان <input type="text" name="alert_mobile" class="ltr" inputmode="tel" value="<?= e((string)$notifications['alert_mobile']) ?>" maxlength="20" <?= $orgDisabled ?>></label>
-      </div>
-    </div>
-    <?php if ($canManageOrganization && !$profileReadOnly): ?>
-      <div class="form-actions"><button class="btn btn-primary">ذخیره‌ی تنظیمات</button></div>
-    <?php endif; ?>
-  </form>
+  <p class="hint">وقتی اعتبار شما از حد هشدار (به ریال) کمتر شود به شما خبر می‌دهیم. این فقط یک تنظیم است؛ موجودی کیف پول را تغییر نمی‌دهد.</p>
+  <?php
+  $lowCreditPrefs = $notifications;
+  $lowCreditDisabled = $profileReadOnly ? 'disabled' : $orgDisabled;
+  $lowCreditHidden = [];
+  require __DIR__ . '/../app/views/low_credit_form.php';
+  ?>
 </div>
 </section>
 <?php endif; ?>

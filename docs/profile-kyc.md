@@ -190,10 +190,10 @@ own configuration, whether platform-admin/impersonation is exempt) — deliberat
 
 ## 11. Low-credit preferences
 
-Unchanged from `docs/customer-profile.md` §11: `ellsms_organization_notification_preferences` already
+See `docs/low-credit-alerts.md` for the current behaviour (alerts are sent, with a platform default
+limit). As of this phase: `ellsms_organization_notification_preferences` already
 stores `low_credit_alert_enabled`/`low_credit_threshold`/`email_alert_enabled`/`sms_alert_enabled` in
-the wallet's own CREDIT unit. This phase does not touch that table or invent a second one — see that
-document for the (unchanged) statement that the preference is stored, not automatically sent.
+the wallet's own unit. This phase does not touch that table or invent a second one.
 
 ## 12. Profile completion
 

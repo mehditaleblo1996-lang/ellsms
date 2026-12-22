@@ -75,6 +75,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         audit((int)$me['id'], 'daily_report.test_send', "day={$day} ok=" . ($sent['ok'] ? '1' : '0'));
         flash($sent['ok'] ? 'success' : 'error', $sent['ok'] ? 'گزارش دیروز به تلگرام فرستاده شد.' : 'ارسال گزارش انجام نشد: ' . $sent['message']);
     }
+    // The low-credit alert every customer gets unless it has its own (app/LowCreditAlerts.php).
+    if ($do === 'save_low_credit_default') {
+        $ok = low_credit_default_save(
+            !empty($_POST['low_credit_default_enabled']), (string)($_POST['low_credit_default_threshold'] ?? ''),
+            !empty($_POST['low_credit_default_sms']), !empty($_POST['low_credit_default_email']), (int)$me['id']
+        );
+        flash($ok ? 'success' : 'error', $ok ? 'حد پیش‌فرض هشدار اعتبار ذخیره شد.' : 'حد هشدار باید مبلغی بیشتر از صفر (ریال) باشد.');
+        redirect('/admin/alerts#low-credit');
+    }
     redirect('/admin/alerts');
 }
 
@@ -96,6 +105,12 @@ $dailyReportLast = setting('daily_report_last_day');
 $dailyReportPreview = !empty($_GET['daily_preview'])
     ? daily_report_format(daily_report_collect(daily_report_day_for(new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran')))), (string)(current_brand()['name'] ?? ''))
     : null;
+
+$lowCreditDefault = low_credit_default();
+$lowCreditModes = low_credit_mode_counts(db());
+// Who the default covers and who is below it now, even while it is still switched off.
+$lowCreditCovered = array_filter(low_credit_alert_candidates(db(), ['enabled' => true] + $lowCreditDefault), fn($r) => (int)$r['low_credit_use_default'] === 1);
+$lowCreditBelow = array_filter($lowCreditCovered, fn($r) => (int)$r['balance'] < (int)$r['low_credit_threshold']);
 
 require __DIR__ . '/../app/views/header.php';
 ?>
@@ -160,6 +175,28 @@ require __DIR__ . '/../app/views/header.php';
     <label>بحرانی (پیش‌فرض ۳۰۰) <input type="number" name="ALERT_REPEAT_SECONDS_CRITICAL" min="0" value="<?= (int)$currentRepeat['critical'] ?>"></label>
     <label>اضطراری (پیش‌فرض ۱۲۰) <input type="number" name="ALERT_REPEAT_SECONDS_EMERGENCY" min="0" value="<?= (int)$currentRepeat['emergency'] ?>"></label>
     <label>ایمیل دریافت‌کننده <input type="email" name="alert_email_recipient" value="<?= e($currentRecipient) ?>" size="30"></label>
+    <button class="btn btn-primary">ذخیره</button>
+  </form>
+</div>
+
+<div class="card" id="low-credit">
+  <h2>هشدار اعتبار کم مشتری‌ها</h2>
+  <p class="muted">
+    وقتی اعتبار یک مشتری از این حد کمتر شود به او خبر داده می‌شود: حداکثر هر <?= to_persian_digits((string)low_credit_alert_period_hours()) ?> ساعت یک بار و تا <?= to_persian_digits((string)low_credit_alert_max_count()) ?> بار، تا وقتی حساب را شارژ کند.
+    این حد فقط برای مشتری‌هایی است که در <?= to_persian_digits((string)LOW_CREDIT_DEFAULT_ACTIVE_DAYS) ?> روز اخیر گردش اعتبار داشته‌اند. برای تعیین حد جدا برای هر مشتری (یا خاموش کردن آن)، در «کاربران» همان مشتری را باز کنید و به زبانه‌ی هشدار اعتبار بروید.
+  </p>
+  <p class="muted">
+    مشتری‌ها: پیش‌فرض <strong><?= to_persian_digits((string)$lowCreditModes['default']) ?></strong>،
+    آستانه‌ی اختصاصی <strong><?= to_persian_digits((string)$lowCreditModes['custom']) ?></strong>،
+    خاموش <strong><?= to_persian_digits((string)$lowCreditModes['off']) ?></strong>.
+    با حد ذخیره‌شده، الان <strong><?= to_persian_digits((string)count($lowCreditBelow)) ?></strong> مشتری از <?= to_persian_digits((string)count($lowCreditCovered)) ?> مشتری فعالِ پیش‌فرض زیر حد هستند<?= $lowCreditDefault['enabled'] ? '' : ' و با روشن کردن هشدار، پیام می‌گیرند' ?>.
+  </p>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="save_low_credit_default">
+    <label><input type="checkbox" name="low_credit_default_enabled" value="1"<?= $lowCreditDefault['enabled'] ? ' checked' : '' ?>> هشدار پیش‌فرض روشن باشد</label>
+    <label>حد پیش‌فرض (ریال) <input type="text" name="low_credit_default_threshold" class="ltr" inputmode="numeric" value="<?= $lowCreditDefault['threshold'] ?>" size="14"></label>
+    <label><input type="checkbox" name="low_credit_default_sms" value="1"<?= $lowCreditDefault['sms'] ? ' checked' : '' ?>> پیامک</label>
+    <label><input type="checkbox" name="low_credit_default_email" value="1"<?= $lowCreditDefault['email'] ? ' checked' : '' ?>> ایمیل</label>
     <button class="btn btn-primary">ذخیره</button>
   </form>
 </div>

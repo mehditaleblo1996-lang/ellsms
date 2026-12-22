@@ -145,4 +145,89 @@ final class LowCreditAlertsTest extends IntegrationTestCase
         $this->assertSame([], $this->smsTo($o['mobile']));
         $this->assertTrue(low_credit_alert_claim(db(), $o['org']), 'dry run must not consume the claim');
     }
+
+    /** An organization in use (a wallet transaction $daysAgo days ago) that has no preferences row. */
+    private function makeDefaultOrganization(int $balance, int $daysAgo = 1): array
+    {
+        $o = $this->makeOrganization($balance);
+        db()->prepare('DELETE FROM ellsms_organization_notification_preferences WHERE organization_id = ?')->execute([$o['org']]);
+        db()->prepare("INSERT INTO ellsms_wallet_transactions (user_id, type, amount, balance_before, balance_after, idempotency_key, created_at)
+                       VALUES (?, 'sms_debit', -1, ?, ?, ?, CURRENT_TIMESTAMP - INTERVAL ? DAY)")
+            ->execute([$o['owner'], $balance + 1, $balance, 'lowcredit-' . bin2hex(random_bytes(8)), $daysAgo]);
+        return $o;
+    }
+
+    public function testTheDefaultIsOffUntilAnAdminSavesIt(): void
+    {
+        $o = $this->makeDefaultOrganization(10);
+        $this->runAlerts();
+        $this->assertSame([], $this->smsTo($o['mobile']));
+    }
+
+    public function testTheDefaultCoversACustomerWithNoSettingsOncePerPeriod(): void
+    {
+        $this->assertTrue(low_credit_default_save(true, '۵۰۰,۰۰۰', true, false, 1));
+        $low = $this->makeDefaultOrganization(499_999);
+        $above = $this->makeDefaultOrganization(500_000);
+        $this->assertContains($low['org'], $this->runAlerts(true)['would_send']);
+        $this->runAlerts();
+        $this->runAlerts();
+        $this->assertCount(1, $this->smsTo($low['mobile']));
+        $this->assertSame([], $this->emailsTo($low['email']), 'the default channel is SMS only');
+        $this->assertSame([], $this->smsTo($above['mobile']));
+        $this->assertSame('default', low_credit_mode(profile_notifications_get($low['org'])));
+    }
+
+    public function testTheDefaultSkipsUnusedAdminAndClosedAccounts(): void
+    {
+        low_credit_default_save(true, '500000', true, false, 1);
+        $idle = $this->makeDefaultOrganization(0, LOW_CREDIT_DEFAULT_ACTIVE_DAYS + 1);
+        $admin = $this->makeDefaultOrganization(0);
+        db()->prepare('UPDATE ellsms_meta SET is_admin = 1 WHERE user_id = ?')->execute([$admin['owner']]);
+        $closed = $this->makeDefaultOrganization(0);
+        db()->prepare('UPDATE ellsms_meta SET panel_access = 0 WHERE user_id = ?')->execute([$closed['owner']]);
+        $this->runAlerts();
+        foreach ([$idle, $admin, $closed] as $o) {
+            $this->assertSame([], $this->smsTo($o['mobile']));
+        }
+    }
+
+    public function testAnOwnThresholdOrOffWinsOverTheDefault(): void
+    {
+        low_credit_default_save(true, '500000', true, false, 1);
+        $custom = $this->makeDefaultOrganization(200_000);
+        $off = $this->makeDefaultOrganization(0);
+        $input = ['sms_alert_enabled' => 1, 'low_credit_threshold' => '100000'];
+        $this->assertTrue(profile_notifications_save($custom['org'], ['low_credit_mode' => 'custom'] + $input, 1)['ok']);
+        $this->assertTrue(profile_notifications_save($off['org'], ['low_credit_mode' => 'off'] + $input, 1)['ok']);
+        $this->runAlerts();
+        $this->assertSame([], $this->smsTo($custom['mobile']));
+        $this->assertSame([], $this->smsTo($off['mobile']));
+
+        profile_notifications_save($custom['org'], ['low_credit_mode' => 'custom', 'low_credit_threshold' => '300000'] + $input, 1);
+        $this->runAlerts();
+        $this->assertCount(1, $this->smsTo($custom['mobile']));
+    }
+
+    public function testANewThresholdReArmsTheAlertButAPlainSaveDoesNot(): void
+    {
+        $o = $this->makeOrganization(50);
+        $this->runAlerts();
+        $input = ['low_credit_mode' => 'custom', 'low_credit_threshold' => '100', 'sms_alert_enabled' => 1];
+        profile_notifications_save($o['org'], $input, 1);
+        $this->runAlerts();
+        $this->assertCount(1, $this->smsTo($o['mobile']));
+
+        profile_notifications_save($o['org'], ['low_credit_threshold' => '200'] + $input, 1);
+        $this->runAlerts();
+        $this->assertCount(2, $this->smsTo($o['mobile']));
+    }
+
+    public function testInvalidInputIsRefused(): void
+    {
+        $o = $this->makeOrganization(50);
+        $this->assertFalse(low_credit_default_save(true, '0', true, false, 1));
+        $this->assertSame('invalid_threshold', profile_notifications_save($o['org'], ['low_credit_mode' => 'custom', 'low_credit_threshold' => '0'], 1)['reason']);
+        $this->assertSame('invalid_threshold', profile_notifications_save($o['org'], ['low_credit_mode' => 'nope'], 1)['reason']);
+    }
 }

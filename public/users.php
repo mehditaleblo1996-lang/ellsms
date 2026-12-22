@@ -635,30 +635,14 @@ require __DIR__ . '/../app/views/header.php';
 <?php if ($editOrganizationId > 0): ?>
 <section class="tab-panel" data-panel="alerts" role="tabpanel">
 <div class="card">
-  <h2>تنظیمات اعتبار سازمان</h2>
-  <form method="post">
-    <?= csrf_field() ?>
-    <input type="hidden" name="do" value="profile_notifications">
-    <input type="hidden" name="id" value="<?= $editUserId ?>">
-    <input type="hidden" name="organization_id" value="<?= $editOrganizationId ?>">
-    <div class="form-section">
-      <h3 class="subsection-title">هشدار اعتبار کم</h3>
-      <div class="form-grid">
-        <label class="check"><input type="checkbox" name="low_credit_alert_enabled" value="1"<?= $editNotifications['low_credit_alert_enabled'] ? ' checked' : '' ?>> هشدار اعتبار کم فعال باشد</label>
-        <label>آستانه‌ی اعتبار کم (ریال) <input type="text" name="low_credit_threshold" class="ltr" inputmode="numeric" value="<?= e((string)$editNotifications['low_credit_threshold']) ?>"></label>
-      </div>
-    </div>
-    <div class="form-section">
-      <h3 class="subsection-title">کانال‌های اعلان</h3>
-      <div class="form-grid">
-        <label class="check"><input type="checkbox" name="email_alert_enabled" value="1"<?= $editNotifications['email_alert_enabled'] ? ' checked' : '' ?>> اعلان ایمیلی</label>
-        <label class="span-2">ایمیل اعلان <input type="email" name="alert_email" class="ltr" value="<?= e((string)$editNotifications['alert_email']) ?>" maxlength="190"></label>
-        <label class="check"><input type="checkbox" name="sms_alert_enabled" value="1"<?= $editNotifications['sms_alert_enabled'] ? ' checked' : '' ?>> اعلان پیامکی</label>
-        <label class="span-2">موبایل اعلان <input type="text" name="alert_mobile" class="ltr" inputmode="tel" value="<?= e((string)$editNotifications['alert_mobile']) ?>" maxlength="20"></label>
-      </div>
-    </div>
-    <div class="form-actions"><button class="btn btn-primary">ذخیره‌ی تنظیمات</button></div>
-  </form>
+  <h2>هشدار اعتبار کم</h2>
+  <p class="hint">وقتی اعتبار این مشتری از حد هشدار کمتر شود به او خبر داده می‌شود. حد پیش‌فرض همه‌ی مشتری‌ها در <a href="/admin/alerts#low-credit">هشدارها</a> تنظیم می‌شود.</p>
+  <?php
+  $lowCreditPrefs = $editNotifications;
+  $lowCreditDisabled = '';
+  $lowCreditHidden = ['id' => $editUserId, 'organization_id' => $editOrganizationId];
+  require __DIR__ . '/../app/views/low_credit_form.php';
+  ?>
 </div>
 </section>
 <?php endif; ?>
