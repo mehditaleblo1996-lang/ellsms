@@ -22,7 +22,8 @@ strategy between them. This document exists because that inconsistency is itself
 - `dispatch_message()`: `$user['role'] !== 'admin' && (float)$user['credit'] < $cost` — admins
   are never credit-gated (by design: "Admins send without a credit check," per README).
 - `bulk_queue_job()`: identical formula, against an independently-fetched snapshot.
-- Payment path: `credits` has a minimum (`min_credit_purchase` setting) but **no maximum**.
+- Payment path: the number of SMS has a minimum (`min_credit_purchase` at the customer's tariff) and a maximum of
+  100,000,000 (`docs/credit-purchase.md`).
 - Admin edit: no validation observed beyond whatever `users.php` applies to the raw form input
   (no minimum/maximum bound, no reason/audit-note requirement beyond the generic audit log).
 

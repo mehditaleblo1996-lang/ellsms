@@ -101,6 +101,8 @@ require_once __DIR__ . '/Payment/PaymentGateway.php';
 // Manual payment methods (card-to-card, bank deposit, cash, cheque) reviewed by an admin or the
 // customer's reseller before crediting — docs/manual-payments.md.
 require_once __DIR__ . '/ManualPayments.php';
+// Credit is bought by number of SMS at the customer's own tariff — docs/credit-purchase.md.
+require_once __DIR__ . '/CreditPurchase.php';
 // SMS pricing — admin-managed operators/providers/routes/prices and the one resolution pipeline
 // every send and every preview prices through (docs/sms-pricing.md). Loaded before the estimator
 // because the estimator composes it; it in turn only needs setting()/db()/Logger/Metrics, all above.

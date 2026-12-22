@@ -138,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         set_setting('zarinpal_callback_url',  rtrim(trim($_POST['zarinpal_callback_url'] ?? ''), '/'));
         set_setting('zarinpal_sandbox',       !empty($_POST['zarinpal_sandbox']) ? '1' : '0');
         set_setting('min_credit_purchase',    (string)max(1, (int)($_POST['min_credit_purchase'] ?? 100000)));
-        set_setting('credit_packages',        trim($_POST['credit_packages'] ?? ''));
+        set_setting('sms_count_packages',     implode(',', array_filter(array_map('intval', explode(',', str_replace('،', ',', from_persian_digits((string)($_POST['sms_count_packages'] ?? ''))))), static fn(int $n): bool => $n > 0)));
         audit((int)$me['id'], 'settings.payment_update', 'gateway=' . $gateway);
         $warn = ($gateway === 'sep' && $terminal === '') ? ' تا وقتی شماره ترمینال خالی است و در env هم نیست، پرداخت سامان شروع نمی‌شود.' : '';
         flash('success', 'تنظیمات پرداخت ذخیره شد.' . $warn);
@@ -334,14 +334,14 @@ require __DIR__ . '/../app/views/header.php';
       حالت آزمایشی زرین‌پال (Sandbox) — برای تست بدون پرداخت واقعی. سامان سندباکس عمومی ندارد.
     </label>
     <div class="form-row" style="margin-top:14px">
-      <label>حداقل مبلغ خرید اعتبار (ریال)
+      <label>حداقل مبلغ خرید اعتبار (ریال، پیش از ارزش افزوده)
         <input type="number" name="min_credit_purchase" value="<?= (int)setting('min_credit_purchase','100000') ?>" min="1">
       </label>
-      <label>مبالغ پیشنهادی خرید به ریال (با ویرگول جدا کنید)
-        <input type="text" name="credit_packages" value="<?= e(setting('credit_packages','')) ?>" class="ltr" placeholder="1000000,5000000,20000000">
+      <label>تعدادهای پیشنهادی خرید پیامک (با ویرگول جدا کنید)
+        <input type="text" name="sms_count_packages" value="<?= e(setting('sms_count_packages', CREDIT_PURCHASE_DEFAULT_PACKAGES)) ?>" class="ltr" placeholder="<?= CREDIT_PURCHASE_DEFAULT_PACKAGES ?>">
       </label>
     </div>
-    <p class="hint">اعتبار کیف پول به ریال است: هر ریالی که مشتری می‌خرد همان یک ریال به اعتبارش اضافه می‌شود. تعرفه‌ی هر پیامک در صفحه‌ی «تعرفه‌ی پیامک» به ریال تعیین می‌شود.</p>
+    <p class="hint">مشتری تعداد پیامک را وارد می‌کند. «تعداد × تعرفه‌ی همراه اول مشتری» به ریال به اعتبارش اضافه می‌شود و ارزش افزوده و درآمد عمومی دولت (هر پیامک <?= to_persian_digits((string)CREDIT_PURCHASE_PUBLIC_REVENUE_RIAL) ?> ریال) به فاکتور اضافه می‌شود. حداقل تعداد از تقسیم حداقل مبلغ بر تعرفه‌ی مشتری به دست می‌آید. تعرفه‌ی هر پیامک در صفحه‌ی «تعرفه‌ی پیامک» به ریال تعیین می‌شود.</p>
     <button class="btn btn-primary">ذخیره‌ی تنظیمات پرداخت</button>
   </form>
 </div>

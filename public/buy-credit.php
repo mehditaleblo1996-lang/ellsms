@@ -9,9 +9,11 @@ if (!is_admin()) {
     require_permission(Permissions::PAYMENTS_VIEW);
 }
 
-// The wallet is Rial-denominated: the amount bought is the Rial added to the wallet, before VAT.
-$minPurchase   = (int)setting('min_credit_purchase', '100000');
-$packages      = array_filter(array_map('intval', explode(',', (string)setting('credit_packages', ''))));
+// The customer asks for a number of SMS; app/CreditPurchase.php prices it at the customer's own Hamrah-e
+// Aval tariff. The wallet gets count × tariff; VAT and public revenue are only added to the invoice.
+$unitPrice     = credit_purchase_available() ? credit_purchase_tariff($me) : null;
+$minCount      = $unitPrice !== null ? credit_purchase_min_count($unitPrice) : 1;
+$packages      = $unitPrice !== null ? credit_purchase_packages($minCount) : [];
 $taxPercent    = billing_tax_percent();
 
 // Online (the payment gateway) is always offered; the manual methods are the ones the platform — or
@@ -27,10 +29,11 @@ if ($isPost) {
     if (impersonation_guard_post('billing.payment')) {
         redirect('/buy-credit.php');
     }
-    $credits = max(0, (int)str_replace([',', '٬'], '', from_persian_digits((string)($_POST['credits'] ?? '0'))));
+    $count = max(0, (int)str_replace([',', '٬'], '', from_persian_digits((string)($_POST['sms_count'] ?? '0'))));
+    $quote = credit_purchase_quote($me, $count);
 
-    if ($credits < $minPurchase) {
-        flash('error', 'حداقل مبلغ خرید ' . to_persian_digits(number_format($minPurchase)) . ' ریال است.');
+    if (!$quote['ok']) {
+        flash('error', credit_purchase_error_message($quote));
     } elseif ($method !== 'online') {
         $kind = MANUAL_PAYMENT_DESTINATION_KIND[$method] ?? null;
         $input = [
@@ -38,14 +41,14 @@ if ($isPost) {
             'paid_on'        => jalali_request_to_gregorian('paid_on'),
             'cheque_due_on'  => jalali_request_to_gregorian('cheque_due'),
         ] + $_POST;
-        $result = manual_payment_submit($me, $method, $credits, $input, $_FILES['attachment'] ?? null);
+        $result = manual_payment_submit($me, $method, $count, $input, $_FILES['attachment'] ?? null);
         if ($result['ok']) {
-            flash('success', 'پرداخت شما ثبت شد و پس از بررسی و تأیید، ' . to_persian_digits(number_format($credits)) . ' ریال به اعتبار شما اضافه می‌شود. وضعیت آن را در فاکتور ' . $result['invoice_number'] . ' ببینید.');
+            flash('success', 'پرداخت شما ثبت شد و پس از بررسی و تأیید، ' . to_persian_digits(number_format((int)$result['credits'])) . ' ریال به اعتبار شما اضافه می‌شود. وضعیت آن را در فاکتور ' . $result['invoice_number'] . ' ببینید.');
             redirect('/invoices.php?id=' . (int)$result['invoice_id']);
         }
         flash('error', manual_payment_error_message($result['reason']));
     } else {
-        $started = payment_start_online_credit_purchase($me, $credits);
+        $started = payment_start_online_credit_purchase($me, $count);
         if ($started['ok']) redirect($started['redirect']);
         flash('error', $started['error']);
         if ($started['stage'] === 'invoice') redirect('/buy-credit.php');
@@ -54,7 +57,7 @@ if ($isPost) {
 
 // A failed POST re-renders the form with what the customer typed.
 $old = static fn(string $key, string $default = ''): string => $isPost ? (string)($_POST[$key] ?? $default) : $default;
-$creditsValue = $isPost ? max(0, (int)from_persian_digits((string)($_POST['credits'] ?? '0'))) : $minPurchase;
+$countValue = $isPost ? $count : ($packages[0] ?? $minCount);
 
 $pst = db()->prepare('SELECT * FROM ellsms_payments WHERE user_id=? ORDER BY id DESC LIMIT 30');
 $pst->execute([$me['id']]);
@@ -119,22 +122,23 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
     </section>
 
     <section class="card pay-step">
-      <h2 class="pay-step-title"><span class="pay-step-num">۲</span>مبلغ اعتبار</h2>
+      <h2 class="pay-step-title"><span class="pay-step-num">۲</span>تعداد پیامک</h2>
+      <?php if ($unitPrice === null): ?><div class="flash flash-error"><?= e(credit_purchase_error_message(['reason' => credit_purchase_available() ? 'no_tariff' : 'purchase_not_ready'])) ?></div><?php endif; ?>
       <?php if ($packages): ?>
-      <div class="pay-packages" role="group" aria-label="مبالغ پیشنهادی">
+      <div class="pay-packages" role="group" aria-label="تعدادهای پیشنهادی">
         <?php foreach ($packages as $p): ?>
-          <button type="button" class="pay-package" data-amount="<?= $p ?>" onclick="pickPackage(<?= $p ?>)"><?= to_persian_digits(number_format($p)) ?> <small>ریال</small></button>
+          <button type="button" class="pay-package" data-count="<?= $p ?>" onclick="pickPackage(<?= $p ?>)"><?= to_persian_digits(number_format($p)) ?> <small>پیامک</small></button>
         <?php endforeach; ?>
       </div>
       <?php endif; ?>
-      <label class="pay-amount" for="creditsInput">مبلغ دلخواه
+      <label class="pay-amount" for="countInput">تعداد دلخواه
         <span class="pay-amount-field">
-          <input type="number" name="credits" id="creditsInput" min="<?= $minPurchase ?>" value="<?= $creditsValue ?>" oninput="updatePrice()" inputmode="numeric" required>
-          <span class="pay-amount-unit">ریال</span>
+          <input type="number" name="sms_count" id="countInput" min="<?= $minCount ?>" max="<?= CREDIT_PURCHASE_MAX_COUNT ?>" step="1" value="<?= $countValue ?>" oninput="updatePrice()" inputmode="numeric" required>
+          <span class="pay-amount-unit">پیامک</span>
         </span>
       </label>
-      <div class="pay-amount-words" id="creditsWords"></div>
-      <p class="hint pay-amount-hint">حداقل مبلغ <?= to_persian_digits(number_format($minPurchase)) ?> ریال است و همین مبلغ به اعتبار شما اضافه می‌شود.</p>
+      <div class="pay-amount-words" id="countWords"></div>
+      <p class="hint pay-amount-hint">حداقل <?= to_persian_digits(number_format($minCount)) ?> پیامک. قیمت با <a href="/my-tariff.php">تعرفه‌ی همراه اول شما</a> (پیامک فارسی، هر بخش) حساب می‌شود و حاصل‌ضرب تعداد در تعرفه به ریال به اعتبار شما اضافه می‌شود. تعداد پیامکی که در عمل می‌فرستید به اپراتور گیرنده و طول متن بستگی دارد.</p>
     </section>
 
     <section class="card pay-step" data-section="online">
@@ -220,11 +224,14 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
       <strong><?= to_persian_digits(number_format((int)$me['credit'])) ?> <small>ریال</small></strong>
     </div>
     <dl class="pay-lines">
-      <div><dt>مبلغ اعتبار</dt><dd id="subtotalOut">۰ ریال</dd></div>
+      <div><dt>تعداد پیامک</dt><dd id="countOut">۰</dd></div>
+      <div><dt>تعرفه‌ی همراه اول</dt><dd><?= $unitPrice !== null ? to_persian_digits(credit_purchase_format_unit($unitPrice)) . ' ریال' : '—' ?></dd></div>
+      <div><dt>اعتباری که اضافه می‌شود</dt><dd id="subtotalOut">۰ ریال</dd></div>
       <div><dt>ارزش افزوده (<?= to_persian_digits((string)$taxPercent) ?>٪)</dt><dd id="taxOut">۰ ریال</dd></div>
+      <div><dt>درآمد عمومی دولت (هر پیامک <?= to_persian_digits((string)CREDIT_PURCHASE_PUBLIC_REVENUE_RIAL) ?> ریال)</dt><dd id="revenueOut">۰ ریال</dd></div>
       <div class="pay-total"><dt id="priceLabel">مبلغ قابل پرداخت</dt><dd id="priceOut">۰ ریال</dd></div>
     </dl>
-    <button type="submit" class="btn btn-primary pay-submit" id="paySubmit">پرداخت</button>
+    <button type="submit" class="btn btn-primary pay-submit" id="paySubmit"<?= $unitPrice === null ? ' disabled' : '' ?>>پرداخت</button>
     <p class="pay-consent">با پرداخت این صورت‌حساب، <a href="/terms" target="_blank" rel="noopener">قوانین و مقررات</a> و <a href="/refund" target="_blank" rel="noopener">شرایط انصراف و بازگشت وجه</a> را پذیرفته‌ام.</p>
     <p class="pay-secure"><?= $svg('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>') ?>پرداخت امن، با فاکتور رسمی و ارزش افزوده</p>
   </aside>
@@ -262,6 +269,8 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
 
 <script>
 const taxPercent = <?= $taxPercent ?>;
+const unitMillis = <?= (int)$unitPrice ?>; // thousandths of a Rial
+const revenuePerSms = <?= CREDIT_PURCHASE_PUBLIC_REVENUE_RIAL ?>;
 const manualMethods = <?= json_encode(array_keys($manualOptions)) ?>;
 const destinationKind = <?= json_encode(MANUAL_PAYMENT_DESTINATION_KIND) ?>;
 function faDigits(s) { return String(s).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]); }
@@ -288,23 +297,28 @@ function faWords(n) {
   return out.join(' و ');
 }
 function payable() {
-  const subtotal = Math.max(0, parseInt(document.getElementById('creditsInput').value || '0', 10));
+  // The same rounding as credit_purchase_amounts(); the server recomputes every figure.
+  const count = Math.max(0, parseInt(document.getElementById('countInput').value || '0', 10));
+  const subtotal = Math.ceil(count * unitMillis / 1000);
   const tax = Math.floor(subtotal * taxPercent / 100);
-  return { subtotal, tax, total: subtotal + tax };
+  const revenue = count * revenuePerSms;
+  return { count, subtotal, tax, revenue, total: subtotal + tax + revenue };
 }
 function currentMethod() { return (document.querySelector('input[name="method"]:checked') || {}).value || 'online'; }
 function updatePrice() {
   const p = payable();
+  document.getElementById('countOut').textContent = faDigits(p.count.toLocaleString('en-US'));
+  document.getElementById('revenueOut').textContent = money(p.revenue);
   document.getElementById('subtotalOut').textContent = money(p.subtotal);
   document.getElementById('taxOut').textContent = money(p.tax);
   document.getElementById('priceOut').textContent = money(p.total);
-  document.getElementById('creditsWords').textContent = p.subtotal ? faWords(p.subtotal / 10) + ' تومان' : '';
+  document.getElementById('countWords').textContent = p.count ? faWords(p.count) + ' پیامک' : '';
   const method = currentMethod();
   const callout = document.getElementById('payCallout');
   if (method === 'cash') callout.textContent = 'مبلغ ' + money(p.total) + ' را نقدی پرداخت کنید و شماره سند/رسید را وارد کنید. اعتبار پس از تأیید اضافه می‌شود.';
   else if (method === 'cheque') callout.textContent = 'چکی به مبلغ ' + money(p.total) + ' صادر کنید و مشخصات و تصویر آن را وارد کنید. اعتبار پس از تأیید اضافه می‌شود.';
   else callout.textContent = 'مبلغ ' + money(p.total) + ' را به ' + (method === 'card' ? 'کارت' : 'حساب') + ' انتخاب‌شده واریز کنید و مشخصات واریز را وارد کنید. اعتبار پس از تأیید اضافه می‌شود.';
-  document.querySelectorAll('.pay-package').forEach(b => b.classList.toggle('is-on', +b.dataset.amount === p.subtotal));
+  document.querySelectorAll('.pay-package').forEach(b => b.classList.toggle('is-on', +b.dataset.count === p.count));
   const cheque = document.getElementById('chequeAmount');
   if (cheque && method === 'cheque' && !cheque.dataset.touched) cheque.value = p.total;
 }
@@ -333,7 +347,7 @@ function applyMethod() {
   updatePrice();
 }
 function pickPackage(n) {
-  document.getElementById('creditsInput').value = n;
+  document.getElementById('countInput').value = n;
   updatePrice();
 }
 document.querySelectorAll('input[name="method"]').forEach(r => r.addEventListener('change', applyMethod));

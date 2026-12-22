@@ -123,7 +123,7 @@ require __DIR__ . '/../app/views/header.php';
   <div class="table-wrap">
   <?php if ($tab==='invoices'): ?>
     <table>
-      <tr><th>شماره</th><th>سازمان</th><th>نوع</th><th>روش پرداخت</th><th>مبلغ پایه</th><th>ارزش افزوده</th><th>مبلغ نهایی</th><th>وضعیت</th><th>تاریخ</th><th>عملیات</th></tr>
+      <tr><th>شماره</th><th>سازمان</th><th>نوع</th><th>روش پرداخت</th><th>مبلغ پایه</th><th>ارزش افزوده</th><th>درآمد عمومی دولت</th><th>مبلغ نهایی</th><th>وضعیت</th><th>تاریخ</th><th>عملیات</th></tr>
       <?php foreach($rows as $r): $adminState=invoice_admin_state($r); $rowManual=$rowManuals[(int)$r['payment_id']]??null; ?>
       <tr>
         <td class="num ltr"><?= e($r['invoice_number']) ?></td>
@@ -132,6 +132,7 @@ require __DIR__ . '/../app/views/header.php';
         <td><?= e(manual_payment_method_label($rowGateways[(int)$r['payment_id']] ?? 'zarinpal')) ?></td>
         <td class="num"><?= to_persian_digits(number_format((int)$r['subtotal_amount'])) ?></td>
         <td class="num"><?= to_persian_digits(number_format((int)$r['tax_amount'])) ?> <span class="hint">(۱۰٪)</span></td>
+        <td class="num"><?= to_persian_digits(number_format((int)($r['public_revenue_amount'] ?? 0))) ?></td>
         <td class="num"><strong><?= to_persian_digits(number_format((int)$r['total_amount'])) ?></strong></td>
         <td>
           <?php if ($rowManual !== null && in_array($rowManual['review_state'], ['pending','rejected'], true)): [$ml,$mb]=manual_payment_invoice_status($r,$rowManual); ?><span class="badge badge-<?= $mb ?>"><?= e($ml) ?></span>

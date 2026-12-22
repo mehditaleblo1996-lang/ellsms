@@ -128,13 +128,14 @@ if ($invoiceId > 0) {
   <h3 style="margin-top:20px">اقلام</h3>
   <div class="table-wrap"><table>
     <tr><th>شرح</th><th>تعداد</th><th>قیمت واحد</th><th>تخفیف</th><th>ارزش افزوده</th><th>جمع</th></tr>
-    <?php foreach($invoice['items'] as $item): ?><tr><td><?= e($item['description_snapshot']) ?></td><td class="num"><?= to_persian_digits((string)$item['quantity']) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['unit_price'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['discount_amount'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['tax_amount'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['line_total'])) ?></td></tr><?php endforeach; ?>
+    <?php foreach($invoice['items'] as $item): ?><tr><td><?= e($item['description_snapshot']) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['quantity'])) ?></td><td class="num"><?= to_persian_digits(isset($item['unit_price_millicredits']) ? credit_purchase_format_unit((int)$item['unit_price_millicredits']) : number_format((int)$item['unit_price'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['discount_amount'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['tax_amount'])) ?></td><td class="num"><?= to_persian_digits(number_format((int)$item['line_total'])) ?></td></tr><?php endforeach; ?>
   </table></div>
 
   <table style="margin-top:14px;max-width:340px;margin-inline-start:auto">
     <tr><th>جمع جزء</th><td><span class="num"><?= to_persian_digits(number_format((int)$invoice['subtotal_amount'])) ?></span> ریال</td></tr>
     <?php if((int)$invoice['discount_amount']>0): ?><tr><th>تخفیف<?= $invoice['coupon_code']?' ('.e($invoice['coupon_code']).')':'' ?></th><td><span class="num">-<?= to_persian_digits(number_format((int)$invoice['discount_amount'])) ?></span> ریال</td></tr><?php endif; ?>
     <tr><th>ارزش افزوده (۱۰٪)</th><td><span class="num"><?= to_persian_digits(number_format((int)$invoice['tax_amount'])) ?></span> ریال</td></tr>
+    <?php if((int)($invoice['public_revenue_amount']??0)>0): ?><tr><th>درآمد عمومی دولت</th><td><span class="num"><?= to_persian_digits(number_format((int)$invoice['public_revenue_amount'])) ?></span> ریال</td></tr><?php endif; ?>
     <tr><th><strong>مبلغ نهایی</strong></th><td class="num"><strong><?= to_persian_digits(number_format((int)$invoice['total_amount'])) ?> ریال</strong></td></tr>
   </table>
 

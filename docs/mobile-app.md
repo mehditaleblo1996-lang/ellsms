@@ -30,7 +30,7 @@ user can do in the panel is reachable from the app:
   file, a contact group or a typed list — «ارسال انبوه», «نظیر به نظیر», «پیامک هوشمند», now or gradually
   — and the bulk-send report; «ارسال با کد پستی»; «ارسال منطقه‌ای»; «ارسال مکان‌محور» with the area
   drawn on a map.
-- **Native credit purchase and operator report**: «خرید اعتبار» (packages, amount, VAT and total, the
+- **Native credit purchase and operator report**: «خرید اعتبار» (number of SMS, packages, VAT, public revenue and total, the
   user's recent payments; the bank page itself runs inside the app, see below) and «گزارش اپراتورها»
   (per-operator share, sent, delivered and parts for a date range and line; every status for platform
   admins).
@@ -160,8 +160,8 @@ as on the page.
 | `GET /aimed`, `GET /aimed/provinces/{code}/cities`, `POST /aimed/count`, `POST /aimed/requests`, `GET /aimed/requests/{id}`, `POST /aimed/requests/{id}/confirm`, `POST /aimed/requests/{id}/cancel` | «ارسال با کد پستی» | Number-bank send by postal code / province / city / prefix / SIM type, picked in bank order, at random or as a row range. Count polls while the bank counts; a request is staged and priced by the existing workers, then confirmed. Same menu and KYC gates as the page. |
 | `GET /regional`, `GET /regional/provinces/{code}/cities`, `POST /regional/count`, `POST /regional/requests`, `POST /regional/requests/{id}/confirm`, `POST /regional/requests/{id}/cancel` | «ارسال منطقه‌ای» | Operator-side regional send (province / city / postal code / prefix, MCI or MTN, SIM type). Only when the regional platform is configured. |
 | `GET /lba`, `POST /lba/requests`, `GET /lba/requests/{id}`, `POST /lba/requests/{id}/send`, `DELETE /lba/requests/{id}` | «ارسال مکان‌محور» (simple) | `{originator, title, operators[], start, end (Jalali "1405/09/11 10:00", ≤ 11 h apart), polygons [[[lon, lat], …]], from_age, to_age, gender[], residence_state}` → `lba_request_create()`. `GET` refreshes a pending audience count from the provider (at most every 20 s); `send` sends to one operator's audience (`lba_send_simple()`). Periodic and other LBA kinds stay on the web page. |
-| `GET /purchase` | `/buy-credit.php` | Balance, minimum, packages (`credit_packages`), VAT percent, gateway name, whether manual methods are offered, the last 20 payments. Menu `buy_credit` and `wallet.view` + `payments.view`. |
-| `POST /purchase` | `/buy-credit.php` «پرداخت آنلاین» | `{credits, preview?}`. `preview` → `{credits, tax, total}`, nothing created. Otherwise the payment, its invoice and the gateway request, exactly as the page does; answers `{payment_id, invoice_id, total, pay_path}`. Manual methods stay on the web page. |
+| `GET /purchase` | `/buy-credit.php` | Balance, `unit_price` (the user's Hamrah-e Aval tariff, Rial), `min_count`, `count_packages`, `public_revenue_per_sms`, the same minimum and packages in Rial before VAT (`min`, `packages`, for installed app versions), VAT percent, gateway name, whether manual methods are offered, the last 20 payments. Menu `buy_credit` and `wallet.view` + `payments.view`. |
+| `POST /purchase` | `/buy-credit.php` «پرداخت آنلاین» | `{count, preview?}` ([credit-purchase](credit-purchase.md)). `preview` → `{count, unit_price, credits, tax, public_revenue, total}`, nothing created. Installed app versions send `{credits}` (Rial before VAT) instead: it buys the fewest SMS whose price reaches that amount, on the same formula. Otherwise the payment, its invoice and the gateway request, exactly as the page does; answers `{payment_id, invoice_id, total, pay_path}`. Manual methods stay on the web page. |
 | `GET /purchase/{id}` | callback result | One of the user's own payments (status, reference, invoice) and the balance after it. |
 | `GET /reports/operators?from=&to=&sender=` | `/operator-reports.php` | `app/Reports/OperatorReport.php`, Gregorian dates (default the last 30 days): per operator sent, parts and — with delivery-based billing — received; for platform admins also every status. |
 
@@ -170,7 +170,8 @@ actions (`sms.send … (mobile)`, `mobile.login`, `mobile.sso`, …).
 
 ## Credit purchase in the app
 
-The amount, packages and invoice total are native. «پرداخت آنلاین» calls `POST /purchase`, which
+The purchase form and invoice total are native. The app itself is a separate repository; until a version
+that asks for a number of SMS is released, it keeps asking for a Rial amount (see `POST /purchase`). «پرداخت آنلاین» calls `POST /purchase`, which
 creates the payment and invoice and asks the gateway for an authority (as `/buy-credit.php` does), then
 the app opens `pay_path` (`/mobile/pay?payment_id=…`) in its web view through the one-time
 `/mobile/sso` hand-off. That page accepts only the signed-in user's own payment that is still

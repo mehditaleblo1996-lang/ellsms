@@ -41,7 +41,7 @@ Invoice `purpose` is `credit`, `subscription` or `number` (a number-shop purchas
 
 `ellsms_invoices`: one row per `ellsms_payments` row (`UNIQUE(payment_id)`), `status`
 `issued`→`paid`/`cancelled`/`expired`/`refunded`. `ellsms_invoice_items`: one or more line items,
-always present even for today's single-line purchases (schema is future-proof, not
+quantity = the number of SMS on a credit purchase, always present even for today's single-line purchases (schema is future-proof, not
 over-engineered — no multi-line purchase exists yet, so nothing multi-line is exercised).
 
 **Immutable by construction**: `billing_invoice_create()` snapshots `subtotal_amount`,
@@ -64,8 +64,13 @@ invoice rather than erroring or creating a second one.
 `BILLING_TAX_PERCENT` (env, default `0`, clamped `0`–`100`). Applied to the amount **after**
 discount (`billing_calculate_tax()`), never to the pre-discount subtotal. Integer division, floors
 — a fractional Rial from rounding is absorbed by the merchant, never charged to the customer.
-Distributed proportionally across line items so `SUM(line_total) === total_amount` exactly, always
+Distributed proportionally across line items so `SUM(line_total) + public_revenue_amount === total_amount` exactly, always
 (`tests/Integration/FinancialInvoiceTest.php::testInvoiceItemsLineTotalSumsToInvoiceTotal`).
+
+**Public revenue** («درآمد عمومی دولت»): an invoice for credit bought by number of SMS also carries
+`public_revenue_amount`, 40 Rial per SMS, outside the VAT base and outside the line items:
+`total_amount = subtotal − discount + tax + public_revenue_amount`. It is 0 on every other invoice. See
+[credit-purchase](credit-purchase.md).
 
 ## Coupons (FIN-10)
 
