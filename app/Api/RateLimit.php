@@ -31,14 +31,14 @@ function api_rate_limit_enforced(): bool {
 }
 
 /**
- * Counts one request of this key in the current minute and returns the count, this one included.
+ * Counts one request of this key (or, for /sms/url_send.html, of $userId with key 0) in the minute and returns the count, this one included.
  * One statement: LAST_INSERT_ID(expr) hands back the value the UPDATE wrote, so concurrent requests
  * each see their own number. A fresh row has no such value (0), hence the 1.
  */
-function api_traffic_record(int $apiKeyId, int $organizationId, string $minuteAt): int {
-    db()->prepare('INSERT INTO ellsms_api_traffic (minute_at, api_key_id, organization_id, requests) VALUES (?, ?, ?, 1)
+function api_traffic_record(int $apiKeyId, int $organizationId, string $minuteAt, int $userId = 0): int {
+    db()->prepare('INSERT INTO ellsms_api_traffic (minute_at, api_key_id, user_id, organization_id, requests) VALUES (?, ?, ?, ?, 1)
                    ON DUPLICATE KEY UPDATE requests = LAST_INSERT_ID(requests + 1)')
-        ->execute([$minuteAt, $apiKeyId, $organizationId]);
+        ->execute([$minuteAt, $apiKeyId, $userId, $organizationId]);
     return max(1, (int)db()->lastInsertId());
 }
 

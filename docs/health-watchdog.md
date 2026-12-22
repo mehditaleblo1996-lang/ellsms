@@ -56,6 +56,7 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
 | `queue:bulk`, `queue:schedule` | workers | an item the worker would claim right now has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck. Bulk: only items of jobs that are waiting to start or running (`pending` / `processing`); leftover `pending` rows of a `done` / `cancelled` job are ignored (the worker never sends them), and a gradual job's items count from when its next batch window opened. Scheduled sends: `active` rows past their due time | critical |
 | `load:*` | load | pressure: CPU load, memory, MySQL's running queries, slow app or API answers, 5xx share. Limits, settings and the «busiest customers» lines: [`docs/api-traffic-and-pressure.md`](api-traffic-and-pressure.md) | warning / critical |
+| `traffic:*` | load | one customer sends more than `HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE` (600) API requests in a minute; nothing is refused | warning |
 
 The `workers` checks need the database and are skipped while it is down; a skipped check keeps its
 state (it neither recovers nor re-alerts). SMS gateways themselves are watched by

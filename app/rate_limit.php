@@ -58,6 +58,23 @@ function rate_limit_hit(string $bucket, int $maxAttempts, int $windowSeconds): b
 }
 
 /**
+ * Whether $bucket already holds $maxAttempts hits in the window, without recording one: for limits
+ * that count only failures (rate_limit_hit() on the failure). Fails open like rate_limit_hit().
+ */
+function rate_limit_exhausted(string $bucket, int $maxAttempts, int $windowSeconds): bool {
+    try {
+        $st = db()->prepare(
+            'SELECT COUNT(*) FROM ellsms_rate_limits WHERE bucket = ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)'
+        );
+        $st->execute([$bucket, $windowSeconds]);
+        return (int)$st->fetchColumn() >= $maxAttempts;
+    } catch (Throwable $e) {
+        Logger::error('rate_limit.check_failed', ['bucket' => $bucket, 'exception' => $e]);
+        return false;
+    }
+}
+
+/**
  * Best-effort real client IP. Honors a reverse proxy's X-Forwarded-For ONLY when the direct
  * connecting peer is a configured trusted proxy (`TRUSTED_PROXY_IPS`, app/bootstrap.php, Phase 10)
  * — otherwise this is trivially spoofable: any client can set X-Forwarded-For to a fresh value on

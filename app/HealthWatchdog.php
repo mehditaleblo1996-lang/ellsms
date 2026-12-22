@@ -96,6 +96,8 @@ function health_watchdog_config(): array {
         'memory_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_MEMORY_CRITICAL_PERCENT', 95, 1),
         'db_running_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_RUNNING_WARN', 40, 1),
         'db_running_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_RUNNING_CRITICAL', 100, 1),
+        // One customer's API requests per minute above which the admin is told (0 = never).
+        'traffic_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE', 600),
         'app_slow_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_APP_SLOW_MS', 2000, 1),
         'api_slow_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_API_SLOW_MS', 3000, 1),
         'api_error_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_API_ERROR_WARN_PERCENT', 5, 1),
@@ -596,6 +598,45 @@ function health_watchdog_check_api_load(PDO $pdo, ?array &$previous, int $now, a
     ];
 }
 
+/** «webone (کلید 11، mainKey)», or «webone (url_send)» for the legacy URL API. */
+function health_watchdog_traffic_sender(array $row): string {
+    return ($row['username'] ?? '؟') . ((int)$row['api_key_id'] === 0 ? ' (url_send)'
+        : ' (کلید ' . $row['api_key_id'] . '، ' . mb_substr((string)$row['name'], 0, 40) . ')');
+}
+
+/**
+ * One warning per customer that sent more than HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE requests in the
+ * last full minute. Only tells the admin: the requests themselves are served. $incidents are the open
+ * ones: a customer that is back under the limit gets its passing result, i.e. the ✅ message.
+ */
+function health_watchdog_check_heavy_senders(PDO $pdo, array $incidents, int $now, array $cfg): array {
+    $results = [];
+    if ((int)$cfg['traffic_warn'] > 0) {
+        try {
+            $st = $pdo->prepare('SELECT t.api_key_id, t.user_id, t.requests, k.name, u.username FROM ellsms_api_traffic t
+                                 LEFT JOIN ellsms_api_keys k ON k.id = t.api_key_id
+                                 LEFT JOIN user_ u ON u.id = IF(t.api_key_id = 0, t.user_id, k.created_by_user_id)
+                                 WHERE t.minute_at = ? AND t.requests > ? ORDER BY t.requests DESC LIMIT 10');
+            $st->execute([date('Y-m-d H:i:00', $now - 60), (int)$cfg['traffic_warn']]);
+            foreach ($st->fetchAll() as $row) {
+                $key = (int)$row['api_key_id'] === 0 ? "traffic:user:{$row['user_id']}" : "traffic:key:{$row['api_key_id']}";
+                $results[$key] = health_watchdog_fail($key, 'warning', 'مصرف بالای API: ' . health_watchdog_traffic_sender($row),
+                    number_format((int)$row['requests']) . ' درخواست در دقیقه‌ی گذشته (حد هشدار: ' . number_format((int)$cfg['traffic_warn'])
+                    . '). درخواست‌ها رد نمی‌شوند؛ این پیام فقط برای اطلاع است.');
+            }
+        } catch (Throwable $e) {
+            Logger::info('health_watchdog.heavy_senders_skipped', ['message' => $e->getMessage()]);
+            return [];
+        }
+    }
+    foreach ($incidents as $key => $incident) {
+        if (str_starts_with((string)$key, 'traffic:') && !isset($results[$key])) {
+            $results[$key] = health_watchdog_ok((string)$key, (string)$incident['title']);
+        }
+    }
+    return array_values($results);
+}
+
 /** «Who is it?» for a pressure alert: requests of the last full minute and the five busiest keys. */
 function health_watchdog_api_traffic_text(PDO $pdo, int $now): string {
     try {
@@ -606,14 +647,14 @@ function health_watchdog_api_traffic_text(PDO $pdo, int $now): string {
         if ($total === 0) {
             return "\nترافیک API در دقیقه‌ی گذشته: بدون درخواست؛ فشار از جای دیگری است.";
         }
-        $st = $pdo->prepare('SELECT t.api_key_id, t.requests, k.name, u.username FROM ellsms_api_traffic t
+        $st = $pdo->prepare('SELECT t.api_key_id, t.user_id, t.requests, k.name, u.username FROM ellsms_api_traffic t
                              LEFT JOIN ellsms_api_keys k ON k.id = t.api_key_id
-                             LEFT JOIN user_ u ON u.id = k.created_by_user_id
+                             LEFT JOIN user_ u ON u.id = IF(t.api_key_id = 0, t.user_id, k.created_by_user_id)
                              WHERE t.minute_at = ? ORDER BY t.requests DESC LIMIT 5');
         $st->execute([$minute]);
         $text = "\nترافیک API در دقیقه‌ی گذشته: " . number_format($total) . ' درخواست. پرمصرف‌ترین‌ها:';
         foreach ($st->fetchAll() as $row) {
-            $text .= "\n• " . ($row['username'] ?? '؟') . ' (کلید ' . $row['api_key_id'] . '، ' . mb_substr((string)$row['name'], 0, 40) . '): ' . number_format((int)$row['requests']);
+            $text .= "\n• " . health_watchdog_traffic_sender($row) . ': ' . number_format((int)$row['requests']);
         }
         return $text;
     } catch (Throwable $e) {
@@ -656,6 +697,7 @@ function health_watchdog_check_load(?PDO $pdo, array &$runtime, array $nodeMetri
         }
         unset($r);
     }
+    $results = array_merge($results, health_watchdog_check_heavy_senders($pdo, $runtime['incidents'] ?? [], $now, $cfg));
     try {
         $pdo->prepare('DELETE FROM ellsms_api_traffic WHERE minute_at < ? LIMIT 5000')->execute([date('Y-m-d H:i:s', $now - 7 * 86400)]);
     } catch (Throwable) {

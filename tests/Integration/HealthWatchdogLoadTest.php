@@ -98,4 +98,21 @@ final class HealthWatchdogLoadTest extends IntegrationTestCase
             putenv('BILLING_ENABLED');
         }
     }
+
+    public function testAHeavySenderIsReportedAndItsAlertClosesWhenItCalmsDown(): void
+    {
+        $now = time();
+        $cfg = ['traffic_warn' => 100] + \health_watchdog_config();
+        db()->prepare('INSERT INTO user_ (username, active, deleted) VALUES (?, 1, 0)')->execute(['heavyuser']);
+        $userId = (int)db()->lastInsertId();
+        db()->prepare('INSERT INTO ellsms_api_traffic (minute_at, api_key_id, user_id, requests) VALUES (?, 0, ?, 101)')
+            ->execute([date('Y-m-d H:i:00', $now - 60), $userId]);
+        $key = 'traffic:user:' . $userId;
+        $r = array_column(\health_watchdog_check_heavy_senders(db(), [], $now, $cfg), null, 'key')[$key];
+        $this->assertSame([false, 'warning'], [$r['ok'], $r['severity']]);
+        $this->assertStringContainsString('heavyuser (url_send)', $r['title']);
+        $open = [$key => ['title' => $r['title']]];
+        $this->assertTrue(array_column(\health_watchdog_check_heavy_senders(db(), $open, $now + 60, $cfg), 'ok', 'key')[$key]);
+        $this->assertSame([], \health_watchdog_check_heavy_senders(db(), [], $now, ['traffic_warn' => 0] + $cfg));
+    }
 }

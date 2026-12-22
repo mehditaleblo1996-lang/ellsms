@@ -535,7 +535,8 @@ connections and has not logged «disk full»; that this server's disks (and the 
 through its node-exporter: `HEALTH_WATCHDOG_NODE_EXPORTERS`) are below 80% / 90%; that the
 app, smpp-bridge and any extra host:port answer; that the scheduler and the send queues are
 moving; and that the servers are not under pressure (CPU, memory, MySQL's running queries, slow or
-failing API answers — the alert names the busiest API customers). A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
+failing API answers — the alert names the busiest API customers), and tells when one customer sends more than 600 API
+requests in a minute (`HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE`). A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
 other alert**, repeats at the alert repeat interval while it lasts, and a ✅ message follows when it
 is fixed; a «✋ دیدم» button on each alert stops its repeats (until it gets worse or is fixed). It is independent of `AlertManager` and keeps alerting while the database is down; messages
 Telegram did not take are retried. The scheduler job `health-watchdog-heartbeat` alerts if the
@@ -637,7 +638,7 @@ The panel now has a real mobile navigation drawer instead of stacking the entire
 
 `GET`/`POST /sms/url_send.html?username=...&password=...&originator=...&destination=...&content=...` — a single-message send endpoint shaped like the URL API a lot of other Iranian SMS panels already expose, so an integration written against one of those can point at ELLSMS with just a URL change. Authentication is the request's own `username`/`password` against the shared `user_` table (same check as logging into the panel, including requiring `ellsms_meta.panel_access`) — it does **not** use the browser session/cookie, every request stands alone. Sending itself goes through the exact same `dispatch_message()` as the regular Send page, so credit accounting, transport choice (gateway or legacy API) and send records are identical to a normal panel send.
 
-The response is JSON: `{"status":"ok","reference_id":123456789,"error_code":null}` on success, or `{"status":"not ok","reference_id":null,"error_code":-2}` on failure. `error_code` is one of: `-1` missing parameter, `-2` authentication failed, `-3` account has no ELLSMS panel access, `-4` invalid destination, `-5` insufficient credit, `-6` the gateway rejected the send.
+The response is JSON: `{"status":"ok","reference_id":123456789,"error_code":null}` on success, or `{"status":"not ok","reference_id":null,"error_code":-2}` on failure. `error_code` is one of: `-1` missing parameter, `-2` authentication failed, `-3` account has no ELLSMS panel access, `-4` invalid destination, `-5` insufficient credit, `-6` the gateway rejected the send, `-7` originator not permitted, `-8` too many failed sign-ins (HTTP 429). Requests with the right password are not limited by rate (see [`docs/api-traffic-and-pressure.md`](docs/api-traffic-and-pressure.md)).
 
 `reference_id` is a random 9-digit token, deliberately **not** the real `outbound_message.id` — handing back a raw sequential id would let a caller estimate the total number of messages the whole system has ever sent. The actual row id is still recorded in `ellsms_audit_log` alongside the token (action `api.url_send`), so support can trace a reported reference back to the real message if needed.
 

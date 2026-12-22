@@ -25,20 +25,31 @@ they need not be raised. To go back, set `API_RATE_LIMIT_MODE=enforce` and recre
 
 What can still refuse a send, in either mode: the plan's message quota (429 `quota_exceeded`), a
 per-user send limit set on `/admin/users/send-policies`, the per-number repeat guards of OTP and voice
-(429), and credit. The older `/sms/url_send.html` has its own limit (`RATE_LIMIT_API_SEND_MAX`, 30 per
-300 s per IP and per username): it signs in with a password, so that limit is also its brute-force guard.
+(429), and credit.
+
+### `/sms/url_send.html`
+
+The same setting applies to the legacy URL API. In `alert` mode a request with the right username and
+password is not limited; only **failed sign-ins** count, `RATE_LIMIT_API_SEND_MAX` (30) per
+`RATE_LIMIT_API_SEND_WINDOW_SECONDS` (300) per IP and per username, because every request carries a
+password that could be guessed. Above that, that IP or username gets 429 (`error_code` -8) until the
+window has passed — also with the right password. In `enforce` mode every request counts, as before.
+
+Behind a reverse proxy set `TRUSTED_PROXY_IPS`; otherwise all customers share the proxy's address, and
+one customer's wrong password can block the others here.
 
 ## The count
 
-`ellsms_api_traffic` has one row per key and minute, incremented by each authenticated request. Kept 7
+`ellsms_api_traffic` has one row per key and minute (`user_id` 0), and one per user and minute for
+`/sms/url_send.html` (`api_key_id` 0), incremented by each authenticated request. Kept 7
 days (the watchdog prunes it, so does `make db-cleanup-apply`), not included in backups. Who sent how
 much, by minute:
 
 ```sql
-SELECT t.minute_at, u.username, k.id AS api_key_id, k.name, t.requests
+SELECT t.minute_at, u.username, t.api_key_id, IFNULL(k.name, 'url_send') AS name, t.requests
 FROM ellsms_api_traffic t
-JOIN ellsms_api_keys k ON k.id = t.api_key_id
-LEFT JOIN user_ u ON u.id = k.created_by_user_id
+LEFT JOIN ellsms_api_keys k ON k.id = t.api_key_id
+LEFT JOIN user_ u ON u.id = IF(t.api_key_id = 0, t.user_id, k.created_by_user_id)
 WHERE t.minute_at >= NOW() - INTERVAL 1 HOUR
 ORDER BY t.requests DESC LIMIT 50;
 ```
@@ -62,6 +73,7 @@ repeats, the «دیدم» button and the ✅ recovery like every other check (`d
 | `load:app` | answer time of the app's `/health`: slow when every web server process is busy | 2 s / 6 s | `APP_SLOW_MS` (critical at 3x) |
 | `load:api_latency` | average answer time of API requests since the last pass (at least 20). Sends include the SMS gateway's answer time | 3 s / 9 s | `API_SLOW_MS` (critical at 3x) |
 | `load:api_errors` | share of those requests that ended in 5xx | 5% / 20% | `API_ERROR_WARN_PERCENT`, `API_ERROR_CRITICAL_PERCENT` |
+| `traffic:key:<id>`, `traffic:user:<id>` | one customer sent more requests than this in the last full minute (API key, or `url_send`). Information only: nothing is refused | 600 / — | `TRAFFIC_WARN_PER_MINUTE` (0 = never) |
 
 Each pressure alert ends with the API traffic of the last full minute and the five busiest keys:
 
