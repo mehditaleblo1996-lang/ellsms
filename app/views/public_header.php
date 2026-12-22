@@ -21,6 +21,15 @@ $aboutMenu = [
     ['/about#values', 'ارزش‌های بنیادین', 'اعتماد، امنیت، نوآوری، مشتری‌مداری، کیفیت',
         '<circle cx="12" cy="9" r="6.2"/><path d="m8.4 14-1.6 7.5 5.2-3 5.2 3-1.6-7.5"/><path class="lp-mi-star" d="m12 5.8 1 2 2.2.3-1.6 1.6.4 2.2-2-1-2 1 .4-2.2-1.6-1.6 2.2-.3Z"/>'],
 ];
+// The «محصولات» submenu: the five product lines, sections of public/landing.php (which also draws its hero
+// labels from this list; the keys are the ids of its cables in $hxScene).
+$productsMenu = [
+    'sms'   => ['/landing.php#product-sms', 'پیامک و بازاریابی', 'ارسال انبوه، پیامک هوشمند، منشی هوشمند', '<rect x="2.5" y="5" width="19" height="14.5" rx="2"/><path d="m3 6.5 9 7 9-7"/>'],
+    'cloud' => ['/landing.php#product-cloud', 'خدمات ابری', 'سرور مجازی، هاست و دامنه، فضای ابری', '<path d="M7 19a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 18.8 10.6 4.3 4.3 0 0 1 17.7 19Z"/>'],
+    'ai'    => ['/landing.php#product-ai', 'هوش مصنوعی', 'تولید محتوا، اتوماسیون، چت‌بات', '<path class="lp-mi-spark" d="M12 2.5c1 5.7 3.8 8.5 9.5 9.5-5.7 1-8.5 3.8-9.5 9.5-1-5.7-3.8-8.5-9.5-9.5 5.7-1 8.5-3.8 9.5-9.5Z"/>'],
+    'it'    => ['/landing.php#product-it', 'فناوری اطلاعات', 'شبکه، سرور، امنیت زیرساخت', '<ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v13c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-13"/><path d="M4.5 10c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3M4.5 14.3c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>'],
+    'voip'  => ['/landing.php#product-voip', 'تلفن سازمانی', 'سانترال تحت شبکه، منشی گویا، صف تماس', '<path d="M21.5 16.6v2.8a2 2 0 0 1-2.2 2A18.6 18.6 0 0 1 2.6 4.7a2 2 0 0 1 2-2.2h2.8a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.4 2.1L8.4 10a15 15 0 0 0 5.6 5.6l1.1-1.2a2 2 0 0 1 2.1-.4c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2Z"/>'],
+];
 ?><!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -68,13 +77,26 @@ $lpBgLayers = [
 <header class="lp-nav">
   <div class="lp-nav-inner">
     <a href="/landing.php" class="lp-brand" aria-label="داتیس رایان گستر ایرانیان — پنل هوشمند پیامک">
+      <img class="lp-brand-mark" src="<?= e(asset_url('/assets/img/brand/mark.svg')) ?>" alt="" aria-hidden="true" width="321" height="204">
       <img class="lp-brand-logo" src="<?= e(asset_url('/assets/img/brand/logo.svg')) ?>" alt="" aria-hidden="true" width="1240" height="478" fetchpriority="high">
     </a>
     <nav class="lp-nav-links" id="lpNavLinks">
-      <a href="/landing.php#product-sms">محصولات</a>
-      <a href="/landing.php#faq">سوالات</a>
+      <?php // «محصولات» and «درباره ما» open a submenu (hover, or the chevron button). ?>
+      <div class="lp-nav-drop" data-lp-drop>
+        <a href="/landing.php#product-sms">محصولات</a>
+        <button type="button" class="lp-nav-drop-btn" aria-expanded="false" aria-controls="lpNavProducts" aria-label="زیرمنوی محصولات">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="lp-nav-menu" id="lpNavProducts">
+          <?php foreach (array_values($productsMenu) as $k => [$href, $title, $sub, $icon]): ?>
+            <a href="<?= e($href) ?>" style="--i:<?= $k ?>">
+              <span class="lp-nav-menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><?= $icon ?></svg></span>
+              <span class="lp-nav-menu-text"><b><?= e($title) ?></b><small><?= e($sub) ?></small></span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+      </div>
       <a href="/guide.php">راهنمای استفاده</a>
-      <?php // «درباره ما» opens a submenu (hover, or the chevron button) with the parts of /about; ?>
       <div class="lp-nav-drop" data-lp-drop>
         <a href="/about"<?= $navCurrent === 'about' ? ' aria-current="page"' : '' ?>>درباره ما</a>
         <button type="button" class="lp-nav-drop-btn" aria-expanded="false" aria-controls="lpNavAbout" aria-label="زیرمنوی درباره ما">

@@ -1,0 +1,178 @@
+/* The home page's first two sections (public/landing.php, docs/landing.md): the ecosystem scene with its
+   optical cables, and the graphite band «هر مشتری، پیام خودش» with the phone. Loaded only by landing.php.
+
+   Everything drawn over the picture uses the picture's own coordinates: 1487×770 for the scene (labels in
+   %, cables in the SVG's viewBox) and 488×316 for the phone (--u = one picture pixel). */
+
+/* ---------- the scene ---------- */
+.hx-hero { position: relative; overflow: hidden; background: #f6f4f4; }
+.hx-frame { position: relative; max-width: 1800px; margin: 0 auto; container-type: inline-size; }
+.hx-scene { position: relative; aspect-ratio: 1487 / 770; container-type: inline-size; }
+.hx-scene-img { display: block; width: 100%; height: 100%; }
+.hx-wires { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* Copy: over the picture's empty upper right corner. */
+.hx-copy { position: absolute; z-index: 3; top: 6%; right: 2%; width: 32.6%; }
+.hx-copy h1 { margin: 0; font-size: 3.24cqw; font-weight: 800; line-height: 1.6; letter-spacing: -.02em; color: var(--foreground); }
+.hx-copy h1 span { display: block; white-space: nowrap; }
+.hx-copy em { position: relative; display: inline-block; font-style: normal; color: #0aa9b0; }
+.hx-copy em svg { position: absolute; inset-inline: 0; bottom: -.12em; width: 100%; height: .26em; overflow: visible; }
+.hx-copy em path {
+  fill: none; stroke: #35ccd3; stroke-width: 5; stroke-linecap: round;
+  animation: hx-draw 1s .5s var(--ease) both;
+}
+@keyframes hx-draw { from { clip-path: inset(-20px -5px -20px 100%); } to { clip-path: inset(-20px -5px -20px -5px); } }
+.hx-copy p { margin: 1.3cqw 0 1.5cqw; font-size: max(15px, 1.25cqw); line-height: 1.9; color: #566063; }
+.hx-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.lp-body .hx-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px; padding: .82em 1.35em; border-radius: 12px;
+  font-size: clamp(14px, 1.12cqw, 18px); font-weight: 700; text-decoration: none; white-space: nowrap;
+  transition: background-color .25s var(--ease), border-color .25s var(--ease), transform .25s var(--ease), box-shadow .25s var(--ease);
+}
+.lp-body .hx-btn:hover { transform: translateY(-2px); text-decoration: none; }
+.hx-btn svg { width: 1.1em; height: 1.1em; transition: transform .25s var(--ease); }
+.hx-btn:hover svg { transform: translateX(-4px); }
+.lp-body .hx-btn-main { color: #fff; background: #087f8c; border: 1px solid #087f8c; box-shadow: 0 14px 26px -16px rgba(8, 127, 140, .9); }
+.lp-body .hx-btn-main:hover { color: #fff; background: #076f7a; }
+.lp-body .hx-btn-line { color: var(--foreground); background: #fff; border: 1px solid #dcdfe0; }
+.lp-body .hx-btn-line:hover { color: var(--foreground); border-color: var(--foreground); }
+
+/* ---------- optical cables ----------
+   The picture's cables are white tubes with a turquoise glow. A turquoise core covers the white one and
+   light packets run along it from each building to the plinth, then around the plinth's rim. */
+.hx-wire path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.hx-wire-base { stroke: #14b4bd; stroke-width: 6; }
+.hx-wire-halo { stroke: #6ff4f5; stroke-width: 13; opacity: .5; }
+.hx-wire-flow { stroke: #fff; stroke-width: 4.6; }
+.hx-wire-halo, .hx-wire-flow { stroke-dasharray: 18 32; animation: hx-flow var(--t, 1.6s) linear infinite; }
+@keyframes hx-flow { from { stroke-dashoffset: 50; } to { stroke-dashoffset: 0; } }
+.hx-wire.is-cloud { --t: 1.5s; }
+.hx-wire.is-sms, .hx-wire.is-voip { --t: 1.7s; }
+.hx-wire.is-rim { --t: 2.1s; }
+.hx-dot { fill: #fff; stroke: #2fe0e2; stroke-width: 2.5; }
+.hx-dot-ring { fill: none; stroke: #2fe0e2; stroke-width: 2.5; transform-box: fill-box; transform-origin: center; animation: hx-ring 1.6s ease-out infinite; }
+@keyframes hx-ring { from { transform: scale(.8); opacity: .9; } to { transform: scale(2.5); opacity: 0; } }
+
+/* ---------- the DATIS mark on the plinth: it switches on and off ---------- */
+.hx-mark { position: absolute; left: 36.8%; top: 54.2%; width: 6.9%; translate: -50% -50%; aspect-ratio: 321 / 204; pointer-events: none; }
+.hx-mark img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hx-mark-off { filter: grayscale(.85) brightness(1.05); opacity: .42; }
+.hx-mark-on { filter: drop-shadow(0 0 .35cqw rgba(47, 224, 226, .95)) drop-shadow(0 0 1.1cqw rgba(17, 200, 208, .75)); }
+.hx-mark-pool { position: absolute; inset: -42% -46%; border-radius: 50%; background: radial-gradient(closest-side, rgba(64, 226, 230, .6), rgba(64, 226, 230, .18) 55%, transparent); }
+.hx-mark-on, .hx-mark-pool { animation: hx-blink 3.2s ease-in-out infinite; }
+@keyframes hx-blink { 0%, 12% { opacity: 0; } 34%, 70% { opacity: 1; } 94%, 100% { opacity: 0; } }
+
+/* ---------- labels: links to each product line; hovering one speeds up its cable ---------- */
+.hx-label {
+  position: absolute; z-index: 2; height: 6.36%; display: flex; align-items: center; justify-content: center; gap: 1.1cqw;
+  border-radius: 1cqw; background: #fff; border: 1px solid #dfe2e3; box-shadow: 0 .3cqw .9cqw -.4cqw rgba(37, 41, 43, .3);
+  color: var(--foreground); font-size: 1.22cqw; font-weight: 700; white-space: nowrap; text-decoration: none;
+  transition: border-color .25s var(--ease), box-shadow .25s var(--ease), color .25s var(--ease);
+}
+.hx-label svg { width: 1.6em; height: 1.6em; fill: none; stroke: #0a9aa3; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.hx-label:hover, .hx-label:focus-visible { color: var(--primary-ink); border-color: #14b4bd; text-decoration: none; box-shadow: 0 0 0 .22cqw rgba(47, 224, 226, .28), 0 .5cqw 1.2cqw -.4cqw rgba(8, 127, 140, .5); }
+.hx-scene:has(.is-sms.hx-label:is(:hover, :focus-visible)) .hx-wire.is-sms,
+.hx-scene:has(.is-cloud.hx-label:is(:hover, :focus-visible)) .hx-wire.is-cloud,
+.hx-scene:has(.is-ai.hx-label:is(:hover, :focus-visible)) .hx-wire.is-ai,
+.hx-scene:has(.is-it.hx-label:is(:hover, :focus-visible)) .hx-wire.is-it,
+.hx-scene:has(.is-voip.hx-label:is(:hover, :focus-visible)) .hx-wire.is-voip { --t: .7s; }
+
+/* ---------- «هر مشتری، پیام خودش» ----------
+   The band is pulled up so its rounded corners cut into the scene's floor. */
+.hx-band {
+  position: relative; z-index: 1; margin-top: -28px; background: #272c30; color: #fff;
+  border-radius: 28px 28px 0 0; scroll-margin-top: calc(var(--lp-nav-h, 76px) + 40px);
+}
+.hx-band-inner { position: relative; max-width: 1800px; margin: 0 auto; container-type: inline-size; min-height: min(17vw, 306px); }
+.hx-streaks { position: absolute; inset-inline: 0; bottom: 0; width: 100%; aspect-ratio: 1487 / 252; }
+.hx-streaks path { fill: none; stroke-linecap: round; }
+.hx-streak { stroke-width: 3; }
+.hx-streak-glow { stroke-width: 14; opacity: .16; }
+.hx-streak-run { stroke: #d8ffff; stroke-width: 3; stroke-dasharray: 9 191; stroke-dashoffset: 10; opacity: .9; animation: hx-run 3.6s ease-in-out infinite; }
+.hx-streak-run.is-b { animation-delay: 1.3s; }
+@keyframes hx-run { 0% { stroke-dashoffset: 10; opacity: 0; } 15% { opacity: .9; } 55% { opacity: .9; } 70%, 100% { stroke-dashoffset: -100; opacity: 0; } }
+
+.hx-band-copy { position: absolute; top: 0; bottom: 0; right: 3.4%; width: 42%; display: flex; flex-direction: column; justify-content: center; }
+.hx-band-copy h2 { margin: 0; font-size: clamp(30px, 3.55cqw, 64px); font-weight: 800; line-height: 1.5; letter-spacing: -.02em; color: #fff; }
+.hx-band-copy em { font-style: normal; color: #1fc3cb; }
+.hx-band-copy p { max-width: 25em; margin: .7em 4.6% 0 0; padding-inline-start: 1.4em; border-inline-start: 3px solid #14b4bd; font-size: clamp(16px, 1.36cqw, 24px); line-height: 1.75; color: #dde2e4; }
+
+.hx-phone { position: absolute; left: 15.47%; bottom: 0; width: 32.82%; aspect-ratio: 488 / 316; container-type: inline-size; --u: calc(100cqw / 488); }
+.hx-phone > img { display: block; width: 100%; height: 100%; }
+/* Text on the glass: sheared to the phone's tilt. */
+.hx-phone-name {
+  position: absolute; left: calc(150 * var(--u)); top: calc(48 * var(--u)); display: flex; align-items: center; gap: calc(7 * var(--u));
+  transform: matrix(1, .03, .3, 1, 0, 0); transform-origin: 0 0; font-size: calc(17 * var(--u)); font-weight: 800; color: #1d2123; direction: ltr;
+}
+.hx-phone-name i { display: grid; place-items: center; width: calc(24 * var(--u)); height: calc(24 * var(--u)); border-radius: 50%; background: #0a9aa3; }
+.hx-phone svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hx-phone-name svg { width: 62%; color: #fff; }
+.hx-phone-screen { position: absolute; left: calc(110 * var(--u)); top: calc(86 * var(--u)); width: calc(194 * var(--u)); transform: matrix(1, .026, .325, 1, 0, 0); transform-origin: 0 0; }
+.hx-bubble {
+  position: relative; margin: calc(18 * var(--u)) calc(9 * var(--u)) 0 calc(13 * var(--u)); padding: calc(10 * var(--u)) calc(11 * var(--u)) calc(22 * var(--u));
+  border-radius: calc(12 * var(--u)); background: #e6e6eb; color: #1d2123;
+}
+.lp-reveal + .hx-phone .hx-bubble { transform: scale(.9); opacity: 0; transform-origin: 0 0; transition: transform .6s .35s var(--ease), opacity .4s .35s ease; }
+.lp-reveal.is-visible + .hx-phone .hx-bubble { transform: none; opacity: 1; }
+.hx-bubble p { margin: 0; font-size: calc(12.6 * var(--u)); font-weight: 700; line-height: 1.78; white-space: nowrap; }
+.hx-bubble-link {
+  display: flex; align-items: center; justify-content: space-between; margin: calc(8 * var(--u)) 0 0 calc(4 * var(--u)); padding: calc(5 * var(--u)) calc(12 * var(--u));
+  border-radius: 99px; background: #a5eeec; color: #0b7b83; font-size: calc(12.6 * var(--u)); font-weight: 700;
+}
+.hx-bubble-link svg { width: calc(17 * var(--u)); height: calc(17 * var(--u)); }
+.hx-bubble small { position: absolute; right: calc(9 * var(--u)); bottom: calc(4 * var(--u)); font-size: calc(9.5 * var(--u)); color: #42484b; }
+.hx-phone-tie { position: absolute; inset: 0; width: 100%; height: 100%; color: #d5f4f4; pointer-events: none; }
+.hx-phone-tie path { stroke-width: 1.6; stroke-dasharray: 5 4; animation: hx-tie 1.2s linear infinite; }
+@keyframes hx-tie { to { stroke-dashoffset: -9; } }
+.hx-phone-chip {
+  position: absolute; left: calc(387 * var(--u)); top: calc(92 * var(--u)); display: flex; align-items: center; gap: calc(12 * var(--u)); padding: calc(7 * var(--u)) calc(16 * var(--u));
+  border-radius: 99px; background: #fff; color: #0a8f98; font-size: calc(16 * var(--u)); font-weight: 700; line-height: 1.7; flex-direction: row-reverse;
+}
+.hx-phone-chip svg { width: calc(26 * var(--u)); }
+
+/* Off screen: hold every light. */
+.is-paused .hx-wire *, .is-paused .hx-mark *, .is-paused .hx-streak-run, .is-paused .hx-phone-tie path { animation-play-state: paused; }
+
+/* ---------- wide: beyond the frame the picture melts into the page ---------- */
+@media (min-width: 1801px) {
+  .hx-scene-img { -webkit-mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
+}
+
+/* ---------- tablet and phone: the copy first, then the scene cropped to its buildings ---------- */
+@media (max-width: 1080px) {
+  .hx-copy { position: relative; top: auto; right: auto; width: auto; padding: clamp(32px, 7vw, 64px) 24px 8px; text-align: center; }
+  .hx-copy h1 { font-size: clamp(27px, 8.3cqw, 62px); }
+  .hx-copy p { margin: 18px 0 22px; font-size: clamp(16px, 2.4cqw, 20px); }
+  .hx-actions { justify-content: center; }
+  .lp-body .hx-btn { font-size: 16px; }
+  .hx-view { overflow: hidden; direction: ltr; }
+  .hx-scene { direction: rtl; width: 121%; }
+  .hx-label { font-size: 1.36cqw; gap: .7cqw; }
+  .hx-band-inner { display: flex; flex-direction: column; align-items: center; }
+  .hx-band-copy { position: relative; right: auto; width: auto; padding: 44px 24px 0; text-align: start; }
+  .hx-band-copy p { margin-inline: 0; }
+  .hx-phone { position: relative; left: auto; width: min(560px, 118cqw); margin: 24px auto 0; }
+  .hx-streaks { width: 190%; left: 50%; right: auto; translate: -50% 0; }
+  .hx-band { overflow: hidden; }
+}
+@media (max-width: 640px) {
+  .hx-copy { padding-inline: 16px; }
+  .hx-actions .hx-btn { flex: 1 1 100%; }
+  /* Labels keep a readable size: centred on the picture's own, a little larger. */
+  .hx-label { width: auto !important; height: 25px; padding: 0 8px; gap: 5px; border-radius: 8px; font-size: 11px; translate: var(--dx, 0) -3px; }
+  .hx-label svg { width: 14px; height: 14px; }
+  .hx-label.is-it { --dx: -22px; }
+  .hx-label.is-cloud { --dx: 4px; }
+  .hx-label.is-sms { --dx: -12px; }
+  .hx-label.is-voip { --dx: -6px; }
+  .hx-phone-tie, .hx-phone-chip svg { display: none; }
+  .hx-phone-chip { left: calc(352 * var(--u)); top: calc(60 * var(--u)); }
+  .hx-band { border-radius: 22px 22px 0 0; margin-top: -20px; }
+}
+
+/* ---------- reduced motion: cables and mark stay lit, nothing travels ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .hx-wire *, .hx-mark *, .hx-phone-tie path, .hx-copy em path { animation: none !important; }
+  .hx-dot-ring, .hx-streak-run { display: none; }
+  .lp-reveal + .hx-phone .hx-bubble { transform: none; opacity: 1; transition: none; }
+}

@@ -841,31 +841,30 @@ label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--in
 }
 @media (prefers-contrast: more) { .lp-bg { display: none; } }
 
-/* ---------- Floating navigation (app/views/public_header.php) ----------
-   A light bar floating over the page: official DATIS logo on the right, links in the middle, the
-   panel CTA on the left. Frosted white with a hairline border; a little more opaque, with a soft
-   shadow, once the page scrolls (.is-scrolled from public_footer.php). */
+/* ---------- Navigation bar (app/views/public_header.php) ----------
+   A full-width white bar: official DATIS logo on the right, links in the middle, the panel CTA on the
+   left behind a short divider. It gets a soft shadow once the page scrolls (.is-scrolled from public_footer.php). */
 .lp-nav {
-  position: sticky; top: 0; z-index: 20; padding: 12px 20px 0;
-  pointer-events: none; /* only the bar itself takes clicks, not the margin around it */
+  position: sticky; top: 0; z-index: 20;
+  background: rgba(255, 255, 255, .97); box-shadow: 0 1px 0 rgba(37, 41, 43, .05);
+  transition: box-shadow .35s var(--ease);
 }
+.lp-nav.is-scrolled { box-shadow: 0 1px 0 rgba(37, 41, 43, .06), 0 14px 30px -24px rgba(37, 41, 43, .45); }
 .lp-nav-inner {
-  pointer-events: auto; position: relative;
-  max-width: 1200px; margin: 0 auto; padding: 8px 10px; padding-inline-start: 18px;
+  position: relative; max-width: 1800px; min-height: 74px; margin: 0 auto; padding: 10px clamp(20px, 3.6vw, 56px);
   display: flex; align-items: center; gap: 22px;
-  background: rgba(255, 255, 255, .74); border: 1px solid var(--border); border-radius: 18px;
-  backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
-  box-shadow: 0 1px 2px rgba(37, 41, 43, .03);
-  transition: background-color .35s var(--ease), box-shadow .35s var(--ease), border-color .35s var(--ease);
 }
-.lp-nav.is-scrolled .lp-nav-inner { background: rgba(255, 255, 255, .9); box-shadow: var(--shadow-soft); }
 .lp-brand { flex: 0 0 auto; display: flex; align-items: center; text-decoration: none; }
 .lp-brand:hover { text-decoration: none; }
 /* The official DATIS wordmark in its own colours (navy + the turquoise triangle). */
-.lp-brand-logo { display: block; height: 40px; width: auto; }
-.lp-nav-links { display: flex; gap: 2px; flex: 1; justify-content: center; align-items: center; }
+.lp-brand-logo { display: block; height: 52px; width: auto; }
+/* The mark on its own, before a short divider (wide screens only). */
+.lp-brand-mark { display: block; height: 42px; width: auto; }
+.lp-brand-mark + .lp-brand-logo { margin-inline-start: 18px; padding-inline-start: 18px; border-inline-start: 1px solid #aab4b6; height: 52px; box-sizing: content-box; }
+@media (max-width: 1080px) { .lp-brand-mark { display: none; } .lp-brand-mark + .lp-brand-logo { margin: 0; padding: 0; border: 0; } }
+.lp-nav-links { display: flex; gap: clamp(4px, 1.6vw, 26px); flex: 1; justify-content: center; align-items: center; }
 .lp-nav-links > a, .lp-nav-drop > a {
-  position: relative; color: var(--muted-foreground); font-weight: 500; font-size: 14.5px; padding: 9px 13px; border-radius: 11px; white-space: nowrap;
+  position: relative; color: var(--foreground); font-weight: 700; font-size: 15px; padding: 9px 13px; border-radius: 11px; white-space: nowrap;
   transition: color .2s var(--ease), background-color .2s var(--ease);
 }
 .lp-nav-links > a:hover, .lp-nav-drop > a:hover { color: var(--foreground); background: var(--background); text-decoration: none; }
@@ -932,10 +931,11 @@ label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--in
 .lp-nav-menu-foot a { color: var(--primary-ink); font-weight: 700; text-decoration: none; white-space: nowrap; }
 .lp-nav-menu-foot a:hover { color: var(--foreground); text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
-  .lp-nav-menu, .lp-nav-drop-btn svg, .lp-nav-inner { transition: none; }
+  .lp-nav-menu, .lp-nav-drop-btn svg, .lp-nav { transition: none; }
   .lp-nav-drop.is-open .lp-nav-menu > a, .lp-nav-menu > a:hover .lp-nav-menu-ico svg * { animation: none; }
 }
 .lp-nav-cta { flex: 0 0 auto; }
+@media (min-width: 981px) { .lp-nav-links::after { content: ""; width: 1px; height: 32px; margin-inline-start: auto; background: #cdd5d6; } .lp-nav-links::before { content: ""; margin-inline-end: auto; } }
 .lp-body .lp-nav-cta { border-radius: 12px; padding: 10px 20px; font-size: 14px; }
 .lp-nav-toggle {
   display: none; flex: 0 0 auto; width: 44px; height: 44px; align-items: center; justify-content: center;
@@ -1015,7 +1015,7 @@ label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--in
   /* Phone/tablet menu: a white card that unfolds under the bar. */
   .lp-nav-links {
     display: flex; flex-direction: column; align-items: stretch; gap: 0;
-    position: absolute; inset-inline: 0; top: calc(100% + 8px);
+    position: absolute; inset-inline: 12px; top: calc(100% + 8px);
     background: #fff; border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-lift);
     padding: 6px 14px; max-height: 0; overflow: hidden; opacity: 0; visibility: hidden;
     transition: max-height .3s var(--ease), opacity .2s ease, visibility 0s linear .3s;
@@ -1038,9 +1038,8 @@ label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--in
   .lp-nav-menu-ico { width: 36px; height: 36px; border-radius: 11px; }
 }
 @media (max-width: 560px) {
-  .lp-brand-logo { height: 34px; }
-  .lp-nav { padding: 8px 10px 0; }
-  .lp-nav-inner { gap: 8px; padding: 6px; padding-inline-start: 12px; border-radius: 16px; }
+  .lp-brand-mark + .lp-brand-logo { height: 42px; }
+  .lp-nav-inner { gap: 8px; min-height: 62px; padding: 8px 14px; }
   .lp-body .lp-nav-cta { padding: 9px 12px; font-size: 13px; }
 
   .lp-section { padding: 50px 20px; }

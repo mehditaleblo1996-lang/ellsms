@@ -9,7 +9,7 @@ if (reseller_brand_for_host() !== null) redirect('/login');
 // registration_verify_otp() — so it is described as approval too.)
 $registrationOpen = registration_enabled();
 $pageTitle = 'پنل هوشمند پیامک';
-$extraStyles = ['/assets/css/home.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css'];
+$extraStyles = ['/assets/css/home.css', '/assets/css/home-hero.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css'];
 $metaDescription = 'سامانه پیامکی و بازاریابی، خدمات ابری (VPS، هاست، دامنه و فضای ابری)، هوش مصنوعی و اتوماسیون، خدمات فناوری اطلاعات و تلفن سازمانی VoIP — ارسال مستقیم، دوره‌ای و تدریجی، پیامک هوشمند با قالب پویا، منشی هوشمند با هوش مصنوعی، منشی پیامک خودکار و گزارش لحظه‌ای — همه در یک پنل پیامکی یکپارچه.';
 // «مشتریان و همکاران»: one tile per customer (banks, ministries, companies). The logo is public/assets/img/customers/<slug>.(svg|webp|png|jpg);
 // until a file is there the tile shows a coloured monogram in the bank's colour instead.
@@ -39,7 +39,7 @@ unset($c);
 require __DIR__ . '/../app/views/public_header.php';
 ?>
 <?php
-  // Icons (24×24 line glyphs) shared by the hero core and the showcases.
+  // Icons (24×24 line glyphs) shared by the hero and the showcases.
   $dxIcons = [
       'send'   => '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/>',
       'cloud'  => '<path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 1 0 6 16.5"/><path d="M6 19h11.5"/>',
@@ -65,15 +65,6 @@ require __DIR__ . '/../app/views/public_header.php';
       'arrow'  => '<path d="M19 12H5"/><path d="m11 18-6-6 6-6"/>',
   ];
   $dxIcon = static fn (string $k, string $cls = ''): string => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"' . ($cls !== '' ? ' class="' . $cls . '"' : '') . '>' . $dxIcons[$k] . '</svg>';
-  // The five product lines: [anchor id, short name, icon, title, explanation, three main services] —
-  // the hero core's nodes and the explanation card a click on a node opens.
-  $dxLines = [
-      ['product-sms',   'پیامک و بازاریابی', 'send',   'سامانه پیامکی و بازاریابی', 'ارسال انبوه، شخصی‌سازی‌شده و زمان‌بندی‌شده، منشی هوشمند و گزارش لحظه‌ای تحویل هر پیام — همه در یک پنل.', ['ارسال انبوه و هدفمند', 'قالب پویا و زمان‌بندی', 'منشی هوشمند و وب‌سرویس']],
-      ['product-cloud', 'خدمات ابری',        'cloud',  'خدمات ابری و زیرساختی',     'سرور مجازی با منابع اختصاصی، هاست و دامنه و فضای ذخیره‌سازی ابری امن، با پشتیبانی فنی کارشناسان داتیس.', ['سرور مجازی (VPS)', 'هاست و دامنه', 'فضای ذخیره‌سازی ابری']],
-      ['product-ai',    'هوش مصنوعی',        'spark',  'هوش مصنوعی و اتوماسیون',    'محتوای تبلیغاتی را در چند ثانیه بسازید و کارهای تکراری کسب‌وکار را به گردش‌کارهای خودکار بسپارید.', ['تولید محتوا با هوش مصنوعی', 'اتوماسیون فرآیندها', 'چت‌بات و دستیار هوشمند']],
-      ['product-it',    'فناوری اطلاعات',    'shield', 'خدمات فناوری اطلاعات',      'راه‌اندازی، نگهداری و ایمن‌سازی شبکه، سرورها و نرم‌افزارهای سازمان شما؛ یک تیم فنی کامل بدون هزینه‌ی استخدام.', ['پشتیبانی شبکه', 'نصب و راه‌اندازی سرور', 'مشاوره‌ی امنیت زیرساخت']],
-      ['product-voip',  'تلفن سازمانی',      'phone',  'تلفن و ارتباطات سازمانی',   'سانترال تحت شبکه، منشی تلفنی گویا، صف تماس و اتصال شعب؛ تا هیچ تماس مشتری بی‌پاسخ نماند.', ['سانترال تحت شبکه (VoIP)', 'منشی تلفنی و صف تماس', 'اتصال شعب و ضبط مکالمات']],
-  ];
   // Scenes are rendered in their own scope so their loop variables cannot leak into this page.
   $renderProdScene = static function (string $file): void { require $file; };
   // A three-slide scene carousel (docs/landing.md#it-and-telephony-carousels): slides
@@ -100,104 +91,85 @@ require __DIR__ . '/../app/views/public_header.php';
       </div>
   <?php };
 ?>
-  <!-- Brand introduction (docs/landing.md#sections-top-to-bottom): the page's h1 and where to read more. -->
-  <section class="dx-section dx-intro" aria-labelledby="dxIntroTitle">
-    <div class="dx-intro-inner">
-      <p class="dx-eyebrow dx-rise"><span class="dx-eyebrow-dot" aria-hidden="true"></span>پنج خط خدمت، یک تیم پشتیبانی</p>
-      <h1 id="dxIntroTitle" class="dx-rise" style="--i:1">یک شریک فناوری برای <span class="dx-accent dx-swash">همه‌ی نیازهای<svg viewBox="0 0 300 18" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 13C70 4 170 2 296 9" pathLength="100"/></svg></span> کسب‌وکار شما</h1>
-      <p class="dx-intro-lead dx-rise" style="--i:2">از پیامک و بازاریابی تا زیرساخت ابری، هوش مصنوعی، پشتیبانی فناوری اطلاعات و تلفن سازمانی — داتیس رایان گستر ایرانیان همه را یکجا، با یک تیم پشتیبانی ارائه می‌دهد.</p>
-      <div class="dx-intro-actions dx-rise" style="--i:3">
-        <a href="/contact.php" class="btn btn-primary dx-btn-lg">مشاوره با کارشناسان</a>
-        <a href="<?= e($primaryHref) ?>" class="btn btn-ghost dx-btn-lg"><?= e($primaryLabel) ?></a>
-        <a href="/about" class="dx-link">آشنایی با داتیس رایان <?= $dxIcon('arrow') ?></a>
+  <!-- Hero (docs/landing.md#hero-the-ecosystem-scene): the DATIS ecosystem — five service buildings wired to
+       the DATIS plinth. The picture is one image; the cables' travelling light, the logo that switches
+       on and off and the five labels are drawn over it, in the picture's own 1487×770 coordinates. -->
+<?php
+  // One entry per product line, in the order of $productsMenu (public_header.php):
+  // cable from the building to the plinth, its node dots, and the label's box (left, top, width).
+  $hxScene = [
+      'sms'   => ['M386 532.7C391.1 531.1 407.6 525.3 416.6 523.2C425.5 521 432 521.2 439.7 519.9C447.5 518.5 455.9 517.4 463.2 514.9C470.4 512.4 477.4 509.2 483 504.9C488.6 500.7 494.4 491.9 496.7 489.3', [[416.6, 523.5], [496.7, 489.3]], [127, 378, 213]],
+      'cloud' => ['M535.7 267C536.3 268.4 536.6 272 539.5 275.2C542.4 278.3 549.3 282.1 553 285.7C556.7 289.3 560.2 293.1 561.9 296.9C563.6 300.7 562.8 302 563 308.7L563.6 364', [[539.7, 275.6]], [388, 29, 179]],
+      'ai'    => ['M729 353C726.3 353.7 718.6 355.4 712.7 357C706.8 358.6 699.6 360.4 693.6 362.7C687.7 365 680.8 367.1 677.1 370.8C673.3 374.5 673 380.6 671 385C669 389.3 668.5 393.6 665 397C661.5 400.4 655.7 402.3 649.9 405.1C644.1 407.9 633.3 412.2 630 413.7', [[712.7, 357]], [736, 109, 202]],
+      'it'    => ['M341 332C343.6 331.7 351.6 329.9 356.7 330.3C361.8 330.8 365.6 332.9 371.7 334.7C377.7 336.5 386.4 338.7 393.1 341C399.7 343.4 406.7 345.4 411.5 348.9C416.4 352.3 419.9 356.8 422.1 361.8C424.4 366.8 423.7 373.6 425 378.7C426.3 383.7 426.9 388.1 430 392C433.1 395.9 437.5 398.7 443.3 402C449.2 405.3 461.4 410.3 465 412', [[371.7, 334.7]], [97, 97, 196]],
+      'voip'  => ['M716.7 531.3C713.2 530.9 705.9 530.1 696 528.7C686.1 527.3 667.3 525.2 657 522.9C646.7 520.7 640.9 518.5 634.3 515.2C627.6 512 621.6 507.6 617 503.3C612.4 499 608.4 491.7 606.7 489.3', [[696, 528.7], [606.7, 489.3]], [868, 396, 204]],
+  ];
+  $hxRim = 'M447.3 466C451.7 468.2 465.2 475.2 473.4 479.1C481.7 483 488.3 486 496.7 489.3C505.1 492.6 515.5 496.3 523.8 498.9C532.1 501.5 539.1 504.3 546.7 504.8C554.3 505.4 561.4 504.2 569.7 502.2C577.9 500.2 590.2 495.2 596.4 493C602.5 490.8 601 491.5 606.6 489.1C612.2 486.7 623.3 482.1 630 478.7C636.7 475.3 644.2 470.3 647 468.7';
+  $hxPct = static fn (float $v, int $of): string => round($v / $of * 100, 3) . '%';
+?>
+  <section class="hx-hero" aria-labelledby="hxTitle" data-hx-live>
+    <div class="hx-frame">
+      <div class="hx-copy">
+        <h1 id="hxTitle"><span>یک اکوسیستم، برای</span> <span><em>همه نیازهای<svg viewBox="0 0 250 16" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M3 13C70 4 160 2 247 6"/></svg></em> فناوری شما</span></h1>
+        <p>ارتباطات، زیرساخت و هوشمندسازی؛ در یک مسیر.</p>
+        <div class="hx-actions">
+          <a href="/contact.php" class="btn hx-btn hx-btn-main">مشاوره با کارشناسان <?= $dxIcon('arrow') ?></a>
+          <a href="<?= e($primaryHref) ?>" class="btn hx-btn hx-btn-line"><?= e($primaryLabel) ?></a>
+        </div>
+      </div>
+      <div class="hx-view">
+        <div class="hx-scene">
+          <img class="hx-scene-img" src="<?= e(asset_url('/assets/img/home/ecosystem-scene.webp')) ?>" width="1487" height="770" alt="پنج ساختمان خدمات داتیس که با کابل‌های نوری به سکوی مرکزی داتیس وصل شده‌اند" fetchpriority="high">
+          <svg class="hx-wires" viewBox="0 0 1487 770" aria-hidden="true" focusable="false">
+            <g class="hx-wire is-rim"><path class="hx-wire-base" d="<?= $hxRim ?>"/><path class="hx-wire-halo" d="<?= $hxRim ?>" pathLength="100"/><path class="hx-wire-flow" d="<?= $hxRim ?>" pathLength="100"/></g>
+            <?php foreach ($hxScene as $k => [$d, $dots]): ?>
+            <g class="hx-wire is-<?= $k ?>">
+              <path class="hx-wire-base" d="<?= $d ?>"/><path class="hx-wire-halo" d="<?= $d ?>" pathLength="100"/><path class="hx-wire-flow" d="<?= $d ?>" pathLength="100"/>
+              <?php foreach ($dots as [$cx, $cy]): ?><circle class="hx-dot-ring" cx="<?= $cx ?>" cy="<?= $cy ?>" r="7"/><circle class="hx-dot" cx="<?= $cx ?>" cy="<?= $cy ?>" r="6"/><?php endforeach; ?>
+            </g>
+            <?php endforeach; ?>
+          </svg>
+          <span class="hx-mark" aria-hidden="true">
+            <span class="hx-mark-pool"></span>
+            <img class="hx-mark-off" src="<?= e(asset_url('/assets/img/brand/mark-teal.svg')) ?>" alt="" width="96" height="61">
+            <img class="hx-mark-on" src="<?= e(asset_url('/assets/img/brand/mark-teal.svg')) ?>" alt="" width="96" height="61">
+          </span>
+          <?php foreach ($productsMenu as $k => [$href, $title, , $icon]): [, , [$x, $y, $w]] = $hxScene[$k]; ?>
+          <a class="hx-label is-<?= $k ?>" href="<?= e(strstr($href, '#')) ?>" style="left:<?= $hxPct($x, 1487) ?>;top:<?= $hxPct($y, 770) ?>;width:<?= $hxPct($w, 1487) ?>"><?= e($title) ?><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><?= $icon ?></svg></a>
+          <?php endforeach; ?>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- Hero (docs/landing.md#hero): the signature «هسته‌ی داتیس» — a graphite-and-glass core with the
-       DATIS mark, a brushed-metal ring and the five product lines orbiting on it. Pure CSS 3D (no WebGL,
-       no library): it renders the same with or without a GPU, turns slowly, tilts a little toward the
-       pointer (damped), pauses off-screen and stands still for prefers-reduced-motion. Each node is a
-       button: a click stops the orbit, highlights the node and opens its explanation card under the
-       core (script at the end of this block). -->
-  <section class="dx-hero" aria-label="خدمات داتیس">
-    <div class="dx-stage" aria-hidden="true"><span class="dx-stage-aura"></span><span class="dx-stage-floor"></span><span class="dx-stage-beam"></span></div>
-    <div class="dx-hero-inner">
-      <div class="dx-core" data-dx-core>
-        <div class="dx-core-stage">
-          <div class="dx-core-world" data-dx-world>
-            <span class="dx-core-floor" aria-hidden="true"></span>
-            <span class="dx-core-light" aria-hidden="true"></span>
-            <div class="dx-ring dx-ring-b" aria-hidden="true"><span class="dx-ring-line"></span></div>
-            <div class="dx-ring dx-ring-a">
-              <span class="dx-ring-band" aria-hidden="true"></span>
-              <span class="dx-ring-line" aria-hidden="true"></span>
-              <div class="dx-dust" aria-hidden="true">
-                <?php foreach ([[8, 252, 0], [31, 236, 1], [57, 270, 2], [83, 248, 0], [104, 228, 1], [129, 262, 2], [151, 244, 0], [176, 274, 1], [198, 232, 2], [221, 258, 0], [247, 240, 1], [268, 268, 2], [293, 230, 0], [316, 254, 1], [339, 246, 2]] as [$da, $dr, $dv]): ?><i class="is-<?= $dv ?>" style="--a:<?= $da ?>deg;--r:<?= $dr ?>px"></i><?php endforeach; ?>
-              </div>
-              <div class="dx-orbit" aria-hidden="true">
-                <?php foreach ($dxLines as $k => [$id, $name, $ico]): ?>
-                <span class="dx-node" style="--a:<?= $k * 72 ?>deg"><span class="dx-node-anchor" data-dx-anchor></span></span>
-                <?php endforeach; ?>
-              </div>
-            </div>
-            <div class="dx-sphere">
-              <span class="dx-sphere-halo" aria-hidden="true"></span>
-              <span class="dx-sphere-pulse" aria-hidden="true"></span><span class="dx-sphere-pulse is-2" aria-hidden="true"></span><span class="dx-sphere-pulse is-3" aria-hidden="true"></span>
-              <span class="dx-sphere-wave" aria-hidden="true"></span>
-              <span class="dx-sphere-shell" aria-hidden="true"></span>
-            </div>
-          </div>
-        </div>
-        <div class="dx-core-faces" data-dx-faces role="group" aria-label="خدمات داتیس؛ برای توضیح هر خدمت روی آن بزنید، یا مدار را بکشید و بچرخانید">
-          <!-- The constellation links (docs/landing.md#the-constellation-links): drawn flat, in screen
-               pixels, from the projected positions the script measures each frame, so they stay crisp. -->
-          <svg class="dx-links" data-dx-links aria-hidden="true" focusable="false">
-            <defs>
-              <?php foreach ($dxLines as $k => $_): ?>
-              <linearGradient id="dxLinkGrad<?= $k ?>" gradientUnits="userSpaceOnUse" data-dx-grad><stop offset="0" stop-color="#11b8c5" stop-opacity=".15"/><stop offset=".5" stop-color="#11b8c5" stop-opacity=".6"/><stop offset="1" stop-color="#0b97a3" stop-opacity=".9"/></linearGradient>
-              <?php endforeach; ?>
-            </defs>
-            <path class="dx-web" data-dx-web/>
-            <?php foreach ($dxLines as $k => $_): ?>
-            <g class="dx-link" data-dx-link="<?= $k ?>" style="--n:<?= $k ?>">
-              <path class="dx-link-glow"/>
-              <path class="dx-link-line" stroke="url(#dxLinkGrad<?= $k ?>)"/>
-              <path class="dx-link-pulse" pathLength="100"/>
-              <path class="dx-link-pulse is-2" pathLength="100"/>
-              <circle class="dx-link-socket" r="2.5"/>
-              <circle class="dx-link-port" r="3.5"/>
-            </g>
-            <?php endforeach; ?>
-          </svg>
-          <?php foreach ($dxLines as $k => [$id, $name, $ico]): ?>
-          <button type="button" class="dx-node-face" data-dx-node="<?= $k ?>" style="--n:<?= $k ?>"
-                  aria-controls="dxCoreInfo" aria-pressed="false">
-            <span class="dx-node-ball"><?= $dxIcon($ico) ?></span><span class="dx-node-label"><?= e($name) ?></span>
-          </button>
-          <?php endforeach; ?>
-          <button type="button" class="dx-sphere-body" data-dx-sphere aria-label="هسته‌ی داتیس: نمایش همه‌ی خدمات و چرخش مدار">
-            <span class="dx-sphere-sweep" aria-hidden="true"></span>
-            <img class="dx-sphere-mark" src="<?= e(asset_url('/assets/img/brand/mark-light.svg')) ?>" alt="" width="84" height="54">
-            <?php foreach ($dxLines as $k => [$id, $name, $ico]): ?><span class="dx-sphere-icon" data-k="<?= $k ?>" aria-hidden="true"><?= $dxIcon($ico) ?></span><?php endforeach; ?>
-            <span class="dx-sphere-spec" aria-hidden="true"></span>
-          </button>
-        </div>
-      </div>
-      <div class="dx-core-info" id="dxCoreInfo" aria-live="polite">
-        <p class="dx-core-hint" data-dx-hint><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10V9a1.5 1.5 0 0 1 3 0v2"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.9-2.6L4.3 15a1.5 1.5 0 0 1 2.4-1.8L9 15.5"/></svg>روی هر خدمت بزنید تا معرفی شود؛ مدار را بکشید تا بچرخد، یا روی هسته بزنید.</p>
-        <?php foreach ($dxLines as $k => [$id, $name, $ico, $title, $desc, $items]): ?>
-        <div class="dx-core-card" data-dx-card="<?= $k ?>" hidden>
-          <div class="dx-core-card-head">
-            <span class="dx-core-card-ico"><?= $dxIcon($ico) ?></span>
-            <div><h2><?= e($title) ?></h2></div>
-            <button type="button" class="dx-core-close" data-dx-close aria-label="بستن توضیح">×</button>
-          </div>
-          <p><?= e($desc) ?></p>
-          <ul><?php foreach ($items as $f): ?><li><?= e($f) ?></li><?php endforeach; ?></ul>
-          <a href="#<?= e($id) ?>" class="dx-link">جزئیات <?= e($title) ?> <?= $dxIcon('arrow') ?></a>
-        </div>
+  <!-- «هر مشتری، پیام خودش»: the graphite band that opens the SMS line; the phone rises over the scene. -->
+  <section id="product-sms" class="hx-band" aria-labelledby="hxBandTitle" data-hx-live>
+    <div class="hx-band-inner">
+      <svg class="hx-streaks" viewBox="0 0 1487 252" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="hxStreakA" x1="0" x2="1"><stop offset="0" stop-color="#19d3d6" stop-opacity="0"/><stop offset=".7" stop-color="#19d3d6"/></linearGradient>
+          <linearGradient id="hxStreakB" x1="0" x2="1"><stop offset=".2" stop-color="#19d3d6"/><stop offset="1" stop-color="#19d3d6" stop-opacity="0"/></linearGradient>
+        </defs>
+        <?php foreach (['A' => 'M36 224C130 166 230 112 372 98', 'B' => 'M600 186C690 200 765 172 842 124'] as $g => $d): ?>
+        <path class="hx-streak-glow" d="<?= $d ?>" stroke="url(#hxStreak<?= $g ?>)"/><path class="hx-streak" d="<?= $d ?>" stroke="url(#hxStreak<?= $g ?>)"/><path class="hx-streak-run is-<?= strtolower($g) ?>" d="<?= $d ?>" pathLength="100"/>
         <?php endforeach; ?>
+      </svg>
+      <div class="hx-band-copy lp-reveal">
+        <h2 id="hxBandTitle">هر مشتری، <em>پیام خودش</em></h2>
+        <p>ارسال پیامک‌های هوشمند و شخصی‌سازی‌شده، با محتوای متناسب برای هر مشتری.</p>
+      </div>
+      <div class="hx-phone" aria-hidden="true">
+        <img src="<?= e(asset_url('/assets/img/home/sms-phone.webp')) ?>" alt="" width="488" height="316">
+        <div class="hx-phone-name"><i><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12.5" rx="1.5"/><path d="m4 7 8 6.5L20 7"/></svg></i>داتیس</div>
+        <div class="hx-phone-screen">
+          <div class="hx-bubble">
+            <p>مشتری عزیز،<br>پیشنهاد ویژه شما آماده است؛<br>برای مشاهده و استفاده،<br>روی لینک زیر کلیک کنید.</p>
+            <span class="hx-bubble-link">مشاهده پیشنهاد<svg viewBox="0 0 24 24"><path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l2.6-2.6a4.5 4.5 0 0 0-6.4-6.4l-1.4 1.4"/><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-2.6 2.6a4.5 4.5 0 0 0 6.4 6.4l1.4-1.4"/></svg></span>
+            <small>۱۰:۲۴</small>
+          </div>
+        </div>
+        <svg class="hx-phone-tie" viewBox="0 0 488 316"><path d="M326 164C356 154 338 124 386 112"/></svg>
+        <span class="hx-phone-chip">نمونه<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14.5" rx="2"/><path d="m3 6.5 9 7 9-7"/></svg></span>
       </div>
     </div>
   </section>
@@ -206,11 +178,11 @@ require __DIR__ . '/../app/views/public_header.php';
 
   <!-- Showcase 1 — the SMS platform: what it does, its channels, and a mock-up of a real flow
        (one template → a personal message per row, then the delivery report). -->
-  <section id="product-sms" class="dx-section dx-show dx-show-sms" aria-labelledby="product-sms-t">
+  <section class="dx-section dx-show dx-show-sms" aria-labelledby="product-sms-t">
     <div class="dx-show-grid">
       <div class="dx-show-copy lp-reveal">
         <p class="dx-kicker">سامانه پیامکی و بازاریابی</p>
-        <h2 id="product-sms-t">هر نفر، <span class="dx-accent">پیام خودش</span>؛ و گزارش هر پیام، همان لحظه</h2>
+        <h2 id="product-sms-t">از ارسال انبوه <span class="dx-accent">تا گزارش هر پیام</span>، همان لحظه</h2>
         <p class="dx-lead">پنل پیامک تحت وب برای ارسال انبوه، شخصی‌سازی‌شده و خودکار؛ از یک پیام تبلیغاتی ساده تا کمپین‌های هدفمند با قالب پویا، زمان‌بندی با تقویم شمسی، منشی هوشمند با هوش مصنوعی و گزارش لحظه‌ای تحویل هر پیام.</p>
         <ul class="dx-feats">
           <li><span class="dx-ico"><?= $dxIcon('send') ?></span><div><strong>ارسال انبوه و هدفمند</strong><span>ارسال به فایل مخاطبین، گروه‌ها، ارسال منطقه‌ای و نظیربه‌نظیر با خط اختصاصی.</span></div></li>
@@ -367,6 +339,11 @@ require __DIR__ . '/../app/views/public_header.php';
     });
   }, { threshold: 0.25 });
   els.forEach(function (s) { io.observe(s); });
+  // The hero and the SMS band pause their light (cables, logo, streaks) while they are off screen.
+  var hx = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) { en.target.classList.toggle('is-paused', !en.isIntersecting); });
+  });
+  document.querySelectorAll('[data-hx-live]').forEach(function (s) { hx.observe(s); });
   // Spotlight: cards marked .dx-spot light up under the pointer (--mx/--my, read by home.css).
   if (window.matchMedia && matchMedia('(hover: hover)').matches) {
     document.querySelectorAll('.dx-spot, .dx-feats li, .dx-ui, .dx-scene').forEach(function (el) {
@@ -415,228 +392,6 @@ require __DIR__ . '/../app/views/public_header.php';
       if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) go(cur + (dx > 0 ? 1 : -1));  // RTL: swipe right = next
     });
   });
-})();
-(function () {
-  // Hero core (docs/landing.md#the-signature-core-hero). One rAF loop drives the orbit angle --rot
-  // (degrees) on the 3D world: a slow auto-turn, drag/swipe with momentum, slow-down while a node is
-  // hovered, and a damped turn that brings a clicked service to the front. It also eases the pointer
-  // tilt (--px/--py). It runs only while the core is on screen and the tab is visible.
-  var core = document.querySelector('[data-dx-core]');
-  if (!core) return;
-  var world = core.querySelector('[data-dx-world]');
-  var nodes = core.querySelectorAll('[data-dx-node]');
-  var anchors = core.querySelectorAll('[data-dx-anchor]');
-  var faces = core.querySelector('[data-dx-faces]');
-  var sphere = core.querySelector('[data-dx-sphere]');
-  var info = document.getElementById('dxCoreInfo');
-  var hint = info && info.querySelector('[data-dx-hint]');
-  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var fine = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  var BASE = still ? 0 : 360 / 56;         // auto-turn, degrees per second
-  var rot = 0, vel = BASE, sel = null, target = null, hover = false, onScreen = true;
-  var tx = 0, ty = 0, px = 0, py = 0, raf = 0, last = 0;
-  var drag = null, dragged = false;
-
-  var links = core.querySelector('[data-dx-links]');
-  var web = links && links.querySelector('[data-dx-web]');
-  var grads = links ? links.querySelectorAll('[data-dx-grad]') : [];
-  var linkEls = links ? Array.from(links.querySelectorAll('[data-dx-link]'), function (g) {
-    return { g: g, paths: g.querySelectorAll('path'), socket: g.querySelector('.dx-link-socket'), port: g.querySelector('.dx-link-port') };
-  }) : [];
-
-  // Read all projected points together, then write. Everything in the flat layer (balls, icons,
-  // labels, links) is laid out in whole device pixels: a ball of an even pixel size centred on a
-  // snapped point keeps its SVG icon on the pixel grid, so it stays sharp while the orbit turns.
-  function placeFaces() {
-    var bounds = faces.getBoundingClientRect();
-    var points = Array.from(anchors, function (anchor) { return anchor.getBoundingClientRect(); });
-    var dpr = window.devicePixelRatio || 1;
-    function snap(v) { return Math.round(v * dpr) / dpr; }
-    // Compare projected scale with the responsive scale of the hub to order the faces by depth.
-    var anchorWidth = anchors[0].offsetWidth;
-    var hubScale = sphere.offsetWidth / 160;
-    var cx = snap(bounds.width / 2), cy = snap(bounds.height / 2), coreR = sphere.offsetWidth / 2;
-    var centres = [];
-    points.forEach(function (point, index) {
-      var scale = point.width / anchorWidth;
-      var ball = Math.max(24, Math.round(58 * scale / 2) * 2);   // even px
-      var ico = Math.round(ball * 0.21) * 2;                      // even px, ≈ 42 %
-      var x = snap(point.left + point.width / 2 - bounds.left), y = snap(point.top + point.height / 2 - bounds.top);
-      // A node passing behind the core fades out instead of being cut in half by the sphere's edge.
-      var dist = Math.hypot(x - cx, y - cy), behind = scale < hubScale;
-      var vis = behind ? Math.max(0, Math.min(1, (dist - coreR + ball * 0.15) / (ball * 0.9))) : 1;
-      var style = nodes[index].style;
-      style.setProperty('--face-x', x + 'px');
-      style.setProperty('--face-y', y + 'px');
-      style.setProperty('--face-scale', scale.toFixed(3));
-      style.setProperty('--ball', ball + 'px');
-      style.setProperty('--ico', ico + 'px');
-      style.opacity = vis >= 1 ? '' : vis.toFixed(3);
-      nodes[index].classList.toggle('is-hidden', vis < 0.5);
-      style.zIndex = String(Math.round(100 + (scale - hubScale) * 200));
-      centres.push({ x: x, y: y, r: ball / 2, vis: vis, depth: Math.max(0, Math.min(1, (scale - 0.8) / 0.4)) });
-    });
-    if (links) drawLinks(centres, cx, cy, coreR);
-    faces.style.setProperty('--px', px.toFixed(3));
-    faces.style.setProperty('--py', py.toFixed(3));
-    core.classList.add('is-in');
-  }
-
-  // Each link is a gentle arc from a socket on the core's rim to a port on the node's ball, all bowed
-  // the same way like the arms of a spiral; a faint dashed web joins neighbouring services.
-  function drawLinks(c, cx, cy, coreR) {
-    var bend = 1;
-    c.forEach(function (n, k) {
-      var L = linkEls[k], dx = n.x - cx, dy = n.y - cy, d = Math.hypot(dx, dy) || 1;
-      var ux = dx / d, uy = dy / d;
-      var sx = cx + ux * (coreR + 3), sy = cy + uy * (coreR + 3);
-      var ex = n.x - ux * (n.r + 3), ey = n.y - uy * (n.r + 3);
-      var len = Math.hypot(ex - sx, ey - sy);
-      var show = n.vis > 0.35 && (ex - sx) * ux + (ey - sy) * uy > 6;   // the node is clear of the core
-      var mx = (sx + ex) / 2 - uy * len * 0.16 * bend, my = (sy + ey) / 2 + ux * len * 0.16 * bend;
-      var dAttr = 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + 'Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1);
-      L.paths.forEach(function (p) { p.setAttribute('d', dAttr); });
-      L.socket.setAttribute('cx', sx.toFixed(1)); L.socket.setAttribute('cy', sy.toFixed(1));
-      L.port.setAttribute('cx', ex.toFixed(1)); L.port.setAttribute('cy', ey.toFixed(1));
-      var gr = grads[k];
-      gr.setAttribute('x1', sx.toFixed(1)); gr.setAttribute('y1', sy.toFixed(1));
-      gr.setAttribute('x2', ex.toFixed(1)); gr.setAttribute('y2', ey.toFixed(1));
-      L.g.style.opacity = show ? ((0.45 + 0.55 * n.depth) * n.vis).toFixed(3) : '0';
-    });
-    if (web) {
-      // Neighbours on the ring (0-1-2-3-4-0); an edge fades with the nodes it joins.
-      var dw = '';
-      for (var k = 0; k < c.length; k++) {
-        var a = c[k], b = c[(k + 1) % c.length];
-        if (a.vis < 0.5 || b.vis < 0.5) continue;
-        dw += 'M' + a.x.toFixed(1) + ' ' + a.y.toFixed(1) + 'L' + b.x.toFixed(1) + ' ' + b.y.toFixed(1);
-      }
-      web.setAttribute('d', dw);
-    }
-  }
-
-  // Node k sits at angle 72·k on the ring; with the ring tilted back, the point nearest the viewer
-  // is at +90°. A chosen service stops a little to the side of it (FRONT), large and in front but
-  // clear of the core, so its link stays visible. Choose the turn that gets there by the shortest way.
-  var FRONT = 90 - 38;
-  function frontAngle(k) {
-    var t = FRONT - k * 72, d = ((t - rot) % 360 + 540) % 360 - 180;
-    return rot + d;
-  }
-  function show(k) {
-    sel = k;
-    nodes.forEach(function (n) { n.setAttribute('aria-pressed', String(n.getAttribute('data-dx-node') === k)); });
-    linkEls.forEach(function (L, i) { L.g.classList.toggle('is-on', String(i) === k); });
-    if (info) info.querySelectorAll('[data-dx-card]').forEach(function (c) { c.hidden = c.getAttribute('data-dx-card') !== k; });
-    if (hint) hint.hidden = k !== null;
-    core.classList.toggle('is-held', k !== null);
-    if (k === null) { core.removeAttribute('data-sel'); target = null; }
-    else { core.setAttribute('data-sel', k); target = frontAngle(+k); if (still) rot = target; }
-    kick();
-  }
-  function burst() {
-    core.classList.remove('is-burst'); void core.offsetWidth; core.classList.add('is-burst');
-    setTimeout(function () { core.classList.remove('is-burst'); }, 1100);
-  }
-
-  nodes.forEach(function (n) {
-    n.addEventListener('click', function (e) {
-      if (dragged) { e.preventDefault(); return; }
-      var k = n.getAttribute('data-dx-node');
-      show(n.getAttribute('aria-pressed') === 'true' ? null : k);
-    });
-    n.addEventListener('pointerenter', function () { hover = true; });
-    n.addEventListener('pointerleave', function () { hover = false; });
-    n.addEventListener('focus', function () { hover = true; });
-    n.addEventListener('blur', function () { hover = false; });
-  });
-  function closeCard() {
-    if (sel === null) return;
-    var trigger = nodes[Number(sel)];
-    show(null);
-    trigger.focus({ preventScroll: true });
-  }
-  if (info) info.querySelectorAll('[data-dx-close]').forEach(function (b) { b.addEventListener('click', closeCard); });
-  core.closest('.dx-hero').addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeCard();
-  });
-  if (sphere) sphere.addEventListener('click', function () {
-    if (dragged) return;
-    show(null); burst();
-    if (!still) vel = BASE + 260;            // a spin boost that decays back to the slow turn
-  });
-
-  // Drag / swipe anywhere on the core to spin it (horizontal only; vertical swipes still scroll).
-  core.addEventListener('pointerdown', function (e) {
-    if (e.button !== 0) return;
-    drag = { x: e.clientX, y: e.clientY, t: performance.now(), v: 0, on: false, id: e.pointerId };
-    dragged = false;
-  });
-  core.addEventListener('pointermove', function (e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    var dx = e.clientX - drag.x;
-    if (!drag.on) {
-      if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(e.clientY - drag.y)) return;
-      drag.on = true; dragged = true; core.classList.add('is-dragging');
-      try { core.setPointerCapture(e.pointerId); } catch (err) {}
-      if (sel !== null) show(null);
-    }
-    var now = performance.now(), dt = Math.max(1, now - drag.t) / 1000;
-    var d = -dx * 0.42;                         // the front of the ring follows the finger
-    rot += d; drag.v = drag.v * 0.6 + (d / dt) * 0.4;
-    drag.x = e.clientX; drag.t = now; kick();
-  });
-  function endDrag() {
-    if (!drag) return;
-    if (drag.on) { vel = Math.max(-900, Math.min(900, drag.v)); core.classList.remove('is-dragging'); }
-    drag = null;
-    setTimeout(function () { dragged = false; }, 0);   // let the click that ends a drag be ignored
-  }
-  core.addEventListener('pointerup', endDrag);
-  core.addEventListener('pointercancel', endDrag);
-
-  if (fine && !still) window.addEventListener('pointermove', function (e) {
-    var r = core.getBoundingClientRect();
-    tx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (window.innerWidth / 2)));
-    ty = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (window.innerHeight / 2)));
-    kick();
-  }, { passive: true });
-
-  function frame(now) {
-    var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016; last = now;
-    if (!drag || !drag.on) {
-      if (target !== null) {
-        var remaining = target - rot;
-        rot = Math.abs(remaining) <= 0.05 ? target : rot + remaining * (1 - Math.exp(-dt * 6));
-        vel = 0;
-      } else {
-        var want = hover ? BASE * 0.2 : BASE;
-        vel += (want - vel) * (1 - Math.exp(-dt * 1.6));
-        rot += vel * dt;
-      }
-    }
-    if (rot > 7200 || rot < -7200) { var w = rot % 360; if (target !== null) target += w - rot; rot = w; }
-    px += (tx - px) * (1 - Math.exp(-dt * 4)); py += (ty - py) * (1 - Math.exp(-dt * 4));
-    world.style.setProperty('--rot', rot.toFixed(2));
-    world.style.setProperty('--px', px.toFixed(3));
-    world.style.setProperty('--py', py.toFixed(3));
-    placeFaces();
-    var moving = (!still && target === null) || (target !== null && target !== rot)
-      || Math.abs(tx - px) > 0.001 || Math.abs(ty - py) > 0.001;
-    raf = (onScreen && !document.hidden && moving) ? requestAnimationFrame(frame) : 0;
-    if (!raf) last = 0;
-  }
-  function kick() { if (!raf && onScreen && !document.hidden) raf = requestAnimationFrame(frame); }
-  if ('IntersectionObserver' in window) {
-    new IntersectionObserver(function (en) {
-      onScreen = en[0].isIntersecting; core.classList.toggle('is-paused', !onScreen); kick();
-    }).observe(core);
-  }
-  if ('ResizeObserver' in window) new ResizeObserver(kick).observe(core);
-  window.addEventListener('resize', kick, { passive: true });
-  document.addEventListener('visibilitychange', kick);
-  world.style.setProperty('--rot', '0');
-  kick();
 })();
 </script>
 
