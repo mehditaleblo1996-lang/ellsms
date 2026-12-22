@@ -4,9 +4,9 @@
   const $=s=>root.querySelector(s), form=$('#am-filters'), note=$('#am-note');
   const endpoint='/admin/api-monitor', fa=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2}), num=v=>v==null?'—':fa.format(Number(v));
   let filters={range:'1h',route:'all',method:'all',status:'all',reveal:false}, paused=false, timer, controller, generation=0, busy=false;
-  const privateFilter=()=>filters.reveal||['ip','ip_hash','organization_id','api_key_id','user_id'].some(k=>filters[k]);
+  const privateFilter=()=>filters.reveal||['ip','ip_hash','organization_id','api_key_id','user_id','authenticated_user_id'].some(k=>filters[k]);
   const states={healthy:'اتصال فعال',catching_up:'در حال همگام‌سازی',draining:'تخلیه صف محلی',backpressure:'ظرفیت صف محدود شده',disconnected:'قطع اتصال لبه',collector_stale:'گردآورنده پاسخ نمی‌دهد',unconfigured_or_disconnected:'گردآورنده آماده نیست',disabled:'پایش غیرفعال',unconfigured:'پایش پیکربندی نشده',unavailable:'سرویس پاسخ نمی‌دهد'};
-  function clear(){$('#am-second-status').textContent='پوشش تازه در دسترس نیست؛ مقدار نامعلوم است.';root.querySelectorAll('[data-kpi],[data-health]').forEach(x=>x.textContent='—'); ['live','history'].forEach(k=>chart($('#am-'+k),[])); ['second','by_ip_route','ips','routes','accounts','events'].forEach(k=>rows(k,[]));}
+  function clear(){$('#am-second-status').textContent='پوشش تازه در دسترس نیست؛ مقدار نامعلوم است.';root.querySelectorAll('[data-kpi],[data-health]').forEach(x=>x.textContent='—'); ['live','history'].forEach(k=>chart($('#am-'+k),[])); ['second','by_ip_route','ips','routes','accounts','actors','events'].forEach(k=>rows(k,[]));}
   function health(c={},fallback='unavailable'){
     const s=c.state||fallback; $('#am-state').textContent=states[s]||'وضعیت نامشخص';
     $('#am-state').parentElement.dataset.level=s==='healthy'?'ok':s==='disconnected'||s==='collector_stale'?'error':'warn';
@@ -28,17 +28,17 @@
     }
     for(const i of [0,Math.floor((data.length-1)/2),data.length-1]){make('text',{x:x(i),y:175,'text-anchor':i===0?'start':i===data.length-1?'end':'middle'},new Date(data[i].bucket*1000).toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit',...(step===1?{second:'2-digit'}:{})}));}
   }
-  const specs={second:['timestamp','ip_label','route','method','n','s2','s429','s5','avg_ms'],by_ip_route:['ip_label','route','method','n','rps','s429','s5'],routes:['route','method','n','s429','s5'],ips:['ip_label','ip_hash','n','s429','s5'],accounts:['organization_id','api_key_id','user_id','n','s429','s5'],events:['ts','route','status','total_ms','upstream_ms','ip_label','organization_id','api_key_id']};
+  const specs={second:['timestamp','ip_label','route','method','n','s2','s429','s5','avg_ms'],by_ip_route:['ip_label','route','method','n','rps','s429','s5'],routes:['route','method','n','s429','s5'],ips:['ip_label','ip_hash','n','s429','s5'],accounts:['organization_id','api_key_id','user_id','n','s429','s5'],actors:['authenticated_user_id','auth_kind','organization_id','n','s429','s5'],events:['ts','route','status','total_ms','upstream_ms','ip_label','organization_id','api_key_id','authenticated_user_id','auth_kind']};
   function rows(key,items){
     const body=$('#am-'+key), cols=specs[key];body.replaceChildren();
     if(!items.length){let r=body.insertRow(),c=r.insertCell();c.colSpan=cols.length;c.textContent='ردیفی برای نمایش نیست';return;}
-    for(const item of items){let r=body.insertRow();for(const k of cols){let c=r.insertCell();c.dir='ltr';let v=k==='rps'?item.n/60:item[k];let filter=({route:'route',ip_hash:'ip_hash',organization_id:'organization_id',api_key_id:'api_key_id'})[k];if(k==='ip_label'&&item.ip_hash){filter='ip_hash';v=item.ip_label;}
+    for(const item of items){let r=body.insertRow();for(const k of cols){let c=r.insertCell();c.dir='ltr';let v=k==='rps'?item.n/60:item[k];if(k==='authenticated_user_id'&&String(v)==='0')v=null;let filter=({route:'route',ip_hash:'ip_hash',organization_id:'organization_id',api_key_id:'api_key_id',authenticated_user_id:'authenticated_user_id'})[k];if(k==='ip_label'&&item.ip_hash){filter='ip_hash';v=item.ip_label;}
       if(filter&&v&&v!=='/api/other'||filter==='route'&&v){let b=document.createElement('button');b.type='button';b.textContent=String(v);b.addEventListener('click',()=>{let target=form.elements[filter];if(!target)return;target.value=k==='ip_label'?item.ip_hash:String(v);if(filter!=='route'){$('.am-private').open=true;if(form.elements.range.value==='30d')form.elements.range.value='7d';}form.requestSubmit();});c.append(b);}
-      else c.textContent=typeof v==='number'?num(v):v==null?'—':String(v);
+      else c.textContent=k==='auth_kind'?({legacy:'نام‌کاربری/رمز',mobile:'توکن موبایل',api_key:'کلید API',unknown:'نامشخص'}[v]||'—'):typeof v==='number'?num(v):v==null?'—':String(v);
     }}
   }
   function draw(data){
-    if(data.state!=='ok'){clear();health(data.collector,data.state);note.textContent=data.error==='invalid_filter'?'فیلتر نامعتبر است؛ بازه یا مقادیر را بررسی کنید.':'پایش هنوز داده معتبر ندارد؛ تنظیمات و اتصال بررسی شود.';return;}
+    if(data.state!=='ok'){clear();health(data.collector,data.state);note.textContent=data.state==='identity_schema_pending'?'فیلتر کاربر احرازشده نیاز به ارتقای پایگاه پایش دارد.':data.error==='invalid_filter'?'فیلتر نامعتبر است؛ بازه یا مقادیر را بررسی کنید.':'پایش هنوز داده معتبر ندارد؛ تنظیمات و اتصال بررسی شود.';return;}
     health(data.collector);
     let recent=data.live.filter(v=>v.complete&&v.rps!==null).at(-1), stats=data.totals||{};
     if(data.collector?.state!=='healthy'||!recent||data.snapshot_at-recent.bucket>6)recent=null;
@@ -51,7 +51,7 @@
     const stamp=fresh?new Date(second.bucket*1000).toLocaleTimeString('fa-IR'):'—';
     rows('second',fresh?second.rows.map(r=>({...r,timestamp:stamp})):[]);
     $('#am-second-status').textContent=fresh?stamp+' · '+(second.rows.length?'تعداد دقیق در یک ثانیه':'۰ درخواست تکمیل‌شده'):'پوشش تازه در دسترس نیست؛ مقدار نامعلوم است.';
-    note.textContent=(privateFilter()?'فیلتر خصوصی · به‌روزرسانی دستی':paused?'نمایش زنده متوقف است':'به‌روزرسانی هر ۲ ثانیه')+(top.state!=='ok'?' · جدول‌های تکمیلی در دسترس نیستند':'');
+    note.textContent=(privateFilter()?'فیلتر خصوصی · به‌روزرسانی دستی':paused?'نمایش زنده متوقف است':'به‌روزرسانی هر ۲ ثانیه')+(top.state!=='ok'?' · جدول‌های تکمیلی در دسترس نیستند':'')+(data.identity_schema===false?' · ثبت کاربر احرازشده نیاز به ارتقای پایگاه پایش دارد':'');
   }
   async function poll(force=false){
     if(document.hidden||((paused||privateFilter())&&!force))return;

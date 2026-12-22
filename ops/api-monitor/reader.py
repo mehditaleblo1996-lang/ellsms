@@ -14,7 +14,7 @@ TOP_TTL=15
 LIMITS=threading.BoundedSemaphore(2)
 
 def normalized(src):
-    if not isinstance(src,dict) or set(src)-{"range","route","method","status","ip","ip_hash","organization_id","api_key_id","user_id","reveal"}:raise ValueError("invalid filters")
+    if not isinstance(src,dict) or set(src)-{"range","route","method","status","ip","ip_hash","organization_id","api_key_id","user_id","authenticated_user_id","reveal"}:raise ValueError("invalid filters")
     out={"range":src.get("range","1h"),"route":src.get("route","all"),"method":src.get("method","all"),"status":src.get("status","all"),"reveal":src.get("reveal",False)}
     if out["range"] not in RANGES or out["route"] not in ROUTE_SET|{"all"} or out["method"] not in METHODS+("all",) or out["status"] not in STATUS or type(out["reveal"]) is not bool:raise ValueError("invalid filters")
     if src.get("ip"):
@@ -23,7 +23,7 @@ def normalized(src):
     if src.get("ip_hash"):
         if not isinstance(src["ip_hash"],str) or not re.fullmatch(r"[a-f0-9]{20}",src["ip_hash"]):raise ValueError("invalid pseudonym")
         out["ip_hash"]=src["ip_hash"]
-    for k in ("organization_id","api_key_id","user_id"):
+    for k in ("organization_id","api_key_id","user_id","authenticated_user_id"):
         if src.get(k):
             if not re.fullmatch(r"[1-9][0-9]{0,18}",str(src[k])) or int(src[k])>=2**63:raise ValueError("invalid internal ID")
             out[k]=int(src[k])
@@ -31,7 +31,7 @@ def normalized(src):
     if out.get("ip") and out.get("ip_hash"):raise ValueError("select IP or pseudonym, not both")
     return out
 
-def has_private(f):return any(k in f for k in ("ip","ip_hash","organization_id","api_key_id","user_id"))
+def has_private(f):return any(k in f for k in ("ip","ip_hash","organization_id","api_key_id","user_id","authenticated_user_id"))
 
 def where(f,raw,start,end):
     time_col="ts" if raw else "minute"
@@ -46,7 +46,7 @@ def where(f,raw,start,end):
             n=int(status[0])*100;cond.extend([f"status>={n}",f"status<{n+100}"])
         else:cond.append("status={status:UInt16}");params["status"]=int(status)
     if raw:
-        for k,col,typ in (("ip","ip","String"),("ip_hash","ip_hash","String"),("organization_id","organization_id","UInt64"),("api_key_id","api_key_id","UInt64"),("user_id","key_creator_user_id","UInt64")):
+        for k,col,typ in (("ip","ip","String"),("ip_hash","ip_hash","String"),("organization_id","organization_id","UInt64"),("api_key_id","api_key_id","UInt64"),("user_id","key_creator_user_id","UInt64"),("authenticated_user_id","authenticated_user_id","UInt64")):
             if k in f:cond.append(f"{col}={{{k}:{typ}}}");params[k]=f[k]
     return " AND ".join(cond),params
 
@@ -143,21 +143,24 @@ def fill(rows,start,end,step,status):
 
 def table_ids(row):
     # JSON values from ClickHouse may be encoded strings. Never return the signature, raw log or query.
-    return {k:int(v) if k in ("n","s2","s429","s5","organization_id","api_key_id","user_id","status") else v for k,v in row.items()}
+    return {k:str(v) if k=="authenticated_user_id" else int(v) if k in ("n","s2","s429","s5","organization_id","api_key_id","user_id","status") else v for k,v in row.items()}
 
 class Analytics:
     def __init__(self,ch,status_path):self.ch=ch;self.status_path=status_path
     def snapshot(self,f):
         status=status_now(self.status_path)
         now=int(time.time())
-        key=json.dumps(f,sort_keys=True,separators=(",",":"))
+        identity_ready=self.ch.identity_schema()
+        if "authenticated_user_id" in f and not identity_ready:
+            return {"state":"identity_schema_pending","collector":status,"identity_schema":False}
+        key=json.dumps([f,identity_ready],sort_keys=True,separators=(",",":"))
         result,cached=CACHE.get(key,CACHE_TTL,lambda:self.summary(f,now,status))
         # Expensive top analytics are separate, bounded and cached for 15s per normalized filter.
         try:
-            top,top_cached=TOP_CACHE.get(key,TOP_TTL,lambda:self.top(f,now))
+            top,top_cached=TOP_CACHE.get(key,TOP_TTL,lambda:self.top(f,now,identity_ready))
         except RuntimeError:
-            top={"state":"query_limit_or_unavailable","routes":[],"ips":[],"accounts":[],"by_ip_route":[],"events":[],"window_seconds":3600};top_cached=False
-        return {**result,"top":top,"cached":cached,"top_cached":top_cached,"collector":status,"routes":ROUTES,"generated_at":int(time.time()),"raw_days":7,"summary_days":90,"quantile_kind":"cumulative_histogram_upper_bound"}
+            top={"state":"query_limit_or_unavailable","routes":[],"ips":[],"accounts":[],"actors":[],"by_ip_route":[],"events":[],"window_seconds":3600};top_cached=False
+        return {**result,"top":top,"cached":cached,"top_cached":top_cached,"collector":status,"routes":ROUTES,"generated_at":int(time.time()),"raw_days":7,"summary_days":90,"quantile_kind":"cumulative_histogram_upper_bound","identity_schema":identity_ready}
     def summary(self,f,now,status):
         raw=has_private(f);step=BUCKETS[f["range"]]
         end=now//step*step;start=end-RANGES[f["range"]]
@@ -188,7 +191,7 @@ class Analytics:
                 sr=self.ch.select(sql,sp)
                 second={"state":"ok","bucket":candidate,"rows":[table_ids(r) for r in sr]}
         return {"state":"ok","filter":f,"history":history,"live":live,"second":second,"totals":total,"window":{"start":start,"end":end,"bucket_seconds":step,"raw":raw,"coverage_complete":covered(start,end,status)},"snapshot_at":now}
-    def top(self,f,now):
+    def top(self,f,now,identity_ready=True):
         # Top IPs/accounts are expressly a 1h raw window, even with 30d history. No cardinality
         # explosion or IP retention in aggregate table. Filters on private IDs use this same
         # bounded recent table; chart filter still honors chosen raw range (≤7d).
@@ -199,15 +202,19 @@ class Analytics:
         base=" FROM api_monitor.events FINAL WHERE "+w
         by_ip=self.ch.select(f"SELECT {cols},{small_metrics(True)}"+base+f" GROUP BY {ip},ip_hash ORDER BY n DESC LIMIT 20",ps)
         by_route=self.ch.select("SELECT route,method,"+small_metrics(True)+base+" GROUP BY route,method ORDER BY n DESC LIMIT 20",ps)
-        account=self.ch.select("SELECT organization_id,api_key_id,key_creator_user_id AS user_id,"+small_metrics(True)+base+" AND organization_id>0 GROUP BY organization_id,api_key_id,user_id ORDER BY n DESC LIMIT 25",ps)
+        account=self.ch.select("SELECT organization_id,api_key_id,key_creator_user_id AS user_id,"+small_metrics(True)+base+" AND api_key_id>0 GROUP BY organization_id,api_key_id,user_id ORDER BY n DESC LIMIT 25",ps)
+        actors=[]
+        if identity_ready:
+            actors=self.ch.select("SELECT authenticated_user_id,auth_kind,organization_id,"+small_metrics(True)+base+" AND authenticated_user_id>0 GROUP BY authenticated_user_id,auth_kind,organization_id ORDER BY n DESC LIMIT 25",ps)
         # Last 60 seconds table mirrors live CLI: exact counts and avg RPS per IP+route.
         lw,lp=where(f,True,end-60,end)
         grouped=self.ch.select(f"SELECT {cols},route,method,{small_metrics(True)} FROM api_monitor.events FINAL WHERE {lw} GROUP BY {ip},ip_hash,route,method ORDER BY n DESC LIMIT 40",lp)
         events=[]
         if has_private(f):
-            v=self.ch.select(f"SELECT ts,route,method,status,total_ms,upstream_ms,{cols},organization_id,api_key_id,key_creator_user_id AS user_id FROM api_monitor.events FINAL WHERE {lw} ORDER BY ts DESC LIMIT 100",lp)
+            identity_cols="authenticated_user_id,auth_kind" if identity_ready else "toUInt64(0) AS authenticated_user_id,if(api_key_id>0,'api_key','unknown') AS auth_kind"
+            v=self.ch.select(f"SELECT ts,route,method,status,total_ms,upstream_ms,{cols},organization_id,api_key_id,key_creator_user_id AS user_id,{identity_cols} FROM api_monitor.events FINAL WHERE {lw} ORDER BY ts DESC LIMIT 100",lp)
             events=[table_ids(x) for x in v]
-        return {"state":"ok","window_seconds":3600,"live_table_seconds":60,"generated_at":now,"routes":[table_ids(x) for x in by_route],"ips":[table_ids(x) for x in by_ip],"accounts":[table_ids(x) for x in account],"by_ip_route":[table_ids(x) for x in grouped],"events":events}
+        return {"state":"ok","window_seconds":3600,"live_table_seconds":60,"generated_at":now,"routes":[table_ids(x) for x in by_route],"ips":[table_ids(x) for x in by_ip],"accounts":[table_ids(x) for x in account],"actors":[table_ids(x) for x in actors],"by_ip_route":[table_ids(x) for x in grouped],"events":events}
 
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version="ELLSMSMonitor"

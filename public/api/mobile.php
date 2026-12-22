@@ -142,6 +142,9 @@ try {
         if ($org) $me['organization_id'] = (int)$org['organization_id'];
         $ctx['me'] = $me;
         $ctx['token'] = $token;
+        // The token and its active panel user were both verified above.
+        require_once __DIR__ . '/../../app/Observability/ApiMonitor.php';
+        api_monitor_emit_user((int)$token['user_id'], 'mobile', $org ? (int)$org['organization_id'] : 0);
     }
 
     // A file upload is multipart/form-data (read through $_FILES), every other write is JSON.

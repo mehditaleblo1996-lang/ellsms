@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-client 
  && useradd --uid 10002 --gid 10002 --create-home --home-dir /home/ellsms-reader --shell /usr/sbin/nologin --no-log-init ellsms-reader \
  && chmod 0750 /home/ellsms-collector /home/ellsms-reader \
  && install -d -o 10001 -g 10001 -m 0755 /state /status
+RUN python3 -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: cryptography==50.0.0
 WORKDIR /opt/monitor
 COPY *.py *.sql routes.json ./
 # Build gate: actually drop privileges to both runtime identities, resolve NSS, and exercise OpenSSH.

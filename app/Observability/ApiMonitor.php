@@ -30,6 +30,40 @@ function api_monitor_emit_principal(array $principal): void {
     if ($value !== null) header('X-ELLSMS-Monitor-Principal: ' . $value, true);
 }
 
+/**
+ * Opaque AES-256-GCM assertion, bound to the edge request ID as AAD.
+ * It carries no readable actor information even if an operator forgets to
+ * hide the response header. The trusted marker is still mandatory. Call only
+ * after the existing auth and panel access checks; never pass claimed identity.
+ */
+function api_monitor_user_value(int $userId, string $kind, int $organizationId, array $server, string $token, ?int $issuedAt = null): ?string {
+    $marker = $server['HTTP_X_ELLSMS_MONITOR_BRIDGE'] ?? '';
+    $rid = $server['HTTP_X_ELLSMS_MONITOR_REQUEST_ID'] ?? '';
+    if (!preg_match('/^[a-f0-9]{64}$/D', $token) || !is_string($marker) || !hash_equals($token, $marker)
+        || !is_string($rid) || !preg_match('/^[a-f0-9]{32}$/D', $rid)) return null;
+    if ($userId <= 0 || $organizationId < 0 || !in_array($kind, ['legacy', 'mobile'], true)
+        || ($kind === 'legacy' && $organizationId !== 0) || !function_exists('openssl_encrypt')) return null;
+    try {
+        $key = hash_hmac('sha256', 'ellsms-monitor-identity-v2', $token, true);
+        $nonce = random_bytes(12);
+        $plain = json_encode(['u'=>$userId,'k'=>$kind,'o'=>$organizationId,'iat'=>$issuedAt ?? time()], JSON_THROW_ON_ERROR);
+        $tag = '';
+        $cipher = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $nonce, $tag, 'ellsms.monitor.user.v2:' . $rid, 16);
+        if (!is_string($cipher) || strlen($tag) !== 16) return null;
+        return 'v2:' . $rid . ':' . bin2hex($nonce) . ':' . bin2hex($cipher) . ':' . bin2hex($tag);
+    } catch (Throwable $e) {
+        return null; // Optional observability must never break an API request.
+    }
+}
+
+function api_monitor_emit_user(int $userId, string $kind, int $organizationId = 0): void {
+    if (getenv('API_MONITOR_ENABLED') !== '1' || headers_sent()) return;
+    $token = api_monitor_secret('bridge-token');
+    if ($token === null) return;
+    $value = api_monitor_user_value($userId, $kind, $organizationId, $_SERVER, $token);
+    if ($value !== null) header('X-ELLSMS-Monitor-Principal: ' . $value, true);
+}
+
 function api_monitor_fetch(array $filters): array {
     if (getenv('API_MONITOR_ENABLED') !== '1') return ['state' => 'disabled'];
     $token = api_monitor_secret('reader-token');

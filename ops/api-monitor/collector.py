@@ -62,10 +62,25 @@ class Spool:
         # Ignore already-retained data after an outage >7 days; count loss explicitly.
         cutoff=time.strftime("%Y-%m-%d %H:%M:%S",time.gmtime(time.time()-7*86400))
         valid=[r for r in rows if r[1]>=cutoff]
+        identity_unpersisted=0
         if valid:
             # Retry safe even after network loss following a successful insert. Raw reads and
             # rollups always use FINAL over deterministic event IDs.
-            ch.run("INSERT INTO api_monitor.events (source,event_id,ts,route,method,status,total_ms,upstream_ms,ip,ip_mask,ip_hash,organization_id,api_key_id,key_creator_user_id) FORMAT JSONEachRow",data=("\n".join(r[2] for r in valid)+"\n").encode(),timeout=20)
+            identity_ready=ch.identity_schema()
+            columns="source,event_id,ts,route,method,status,total_ms,upstream_ms,ip,ip_mask,ip_hash,organization_id,api_key_id,key_creator_user_id"
+            if identity_ready:columns+=",authenticated_user_id,auth_kind"
+            payload=[]
+            for row in valid:
+                body=json.loads(row[2])
+                if identity_ready:
+                    body.setdefault("authenticated_user_id",0)
+                    body.setdefault("auth_kind","api_key" if body.get("api_key_id") else "unknown")
+                else:
+                    identity_unpersisted+=int(bool(body.pop("authenticated_user_id",0)))
+                    body.pop("auth_kind",None)
+                payload.append(json.dumps(body,separators=(",",":")))
+            ch.run(f"INSERT INTO api_monitor.events ({columns}) FORMAT JSONEachRow",data=("\n".join(payload)+"\n").encode(),timeout=20)
+
             # Absolute per-minute rolls, not additive MV. Group contiguous minutes into bounded
             # ranges. A crash between raw insert and rollup/dequeue replays the same batch.
             minutes=sorted({minute_of(r[1]) for r in valid})
@@ -88,6 +103,7 @@ class Spool:
             self.db.executemany("DELETE FROM spool WHERE id=?",[(r[0],) for r in rows])
             self.put("expired",self.get("expired",0)+len(rows)-len(valid))
             self.put("ingested",self.get("ingested",0)+len(valid))
+            self.put("identity_unpersisted",self.get("identity_unpersisted",0)+identity_unpersisted)
             self.put("last_drain",int(time.time()))
             self.db.commit()
         except BaseException:self.db.rollback();raise
@@ -139,7 +155,7 @@ def emit_status(spool,path,state):
     elif last and state=="healthy":lag=0
     info={"state":state,"updated_at":now,"last_success":last,"last_drain":spool.get("last_drain",0),"last_event":spool.get("last_event"),
           "pending":count,"spool_bytes":size,"lag_seconds":lag,"remote_more":remote_more,"gaps":spool.get("gaps",0),"last_gap":spool.get("last_gap"),
-          "dropped":spool.get("dropped",0),"parse_errors":spool.get("parse_errors",0),"expired":spool.get("expired",0),"ingested":spool.get("ingested",0),"initial_skipped":spool.get("initial_skipped",0),"coverage_start":spool.get("coverage_start"),"covered_through":spool.get("covered_through",0)}
+          "dropped":spool.get("dropped",0),"parse_errors":spool.get("parse_errors",0),"expired":spool.get("expired",0),"ingested":spool.get("ingested",0),"identity_unpersisted":spool.get("identity_unpersisted",0),"initial_skipped":spool.get("initial_skipped",0),"coverage_start":spool.get("coverage_start"),"covered_through":spool.get("covered_through",0)}
     tmp=path.with_suffix(".tmp");tmp.write_text(json.dumps(info,separators=(",",":")));os.chmod(tmp,0o644);os.replace(tmp,path)
 
 def main():

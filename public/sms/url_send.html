@@ -94,6 +94,9 @@ $meta = $m->fetch();
 if (!$meta || !$meta['panel_access']) {
     url_send_respond(false, null, -3);
 }
+// Only emit an opaque encrypted assertion after verified password and ELLSMS panel access.
+require_once __DIR__ . '/../../app/Observability/ApiMonitor.php';
+api_monitor_emit_user((int)$u['id'], 'legacy');
 
 try {
     api_traffic_record(0, 0, date('Y-m-d H:i:00'), (int)$u['id']);

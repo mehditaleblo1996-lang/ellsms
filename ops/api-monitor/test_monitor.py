@@ -4,7 +4,7 @@ import base64, datetime as dt, hashlib, hmac, importlib.machinery, json, os, tem
 from pathlib import Path
 from common import event, route_of, percentiles, BINS, ClickHouse
 from collector import Spool, EDGE, validate_frame
-from reader import normalized, Analytics, Cache, fill
+from reader import normalized, Analytics, Cache, fill, table_ids
 SALT='a'*64;BRIDGE='b'*64
 def make_record(i=0, status=200):
     rid=f'{i:032x}';v=f'{rid}:1:2:3';sig=hmac.new(BRIDGE.encode(),v.encode(),hashlib.sha256).hexdigest()
@@ -42,6 +42,61 @@ class TestMonitor(unittest.TestCase):
         self.assertEqual(normalized({'route':'/sms/other'})['route'],'/sms/other')
         raw=make_record(status=200);raw.update(uri='/sms/url_send.html?password=PRIVATE',principal='forged')
         self.assertEqual(parse(json.dumps(raw).encode())['api_key_id'],0)
+    def test_encrypted_user_identity_is_bound_and_expires(self):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        import os
+        raw=make_record();rid=raw["request_id"];now=int(time.time())
+        key=hmac.new(BRIDGE.encode(),b"ellsms-monitor-identity-v2",hashlib.sha256).digest()
+        def encrypted(payload, request_id=rid):
+            nonce=os.urandom(12)
+            text=json.dumps(payload,separators=(",",":")).encode()
+            cipher=AESGCM(key).encrypt(nonce,text,("ellsms.monitor.user.v2:"+request_id).encode())
+            return "v2:"+request_id+":"+nonce.hex()+":"+cipher[:-16].hex()+":"+cipher[-16:].hex()
+        payload={"u":987654321,"k":"legacy","o":0,"iat":now}
+        one=encrypted(payload);two=encrypted(payload)
+        self.assertNotEqual(one,two)
+        self.assertNotIn("987654321",one)
+        raw.update(uri="/sms/url_send.html?username=CLAIMED&password=SECRET",principal=one)
+        result=parse(json.dumps(raw).encode())
+        self.assertEqual((result["authenticated_user_id"],result["auth_kind"],result["api_key_id"],result["key_creator_user_id"]),(987654321,"legacy",0,0))
+        self.assertNotIn(one,json.dumps(result));self.assertNotIn("CLAIMED",json.dumps(result))
+        mobile={**raw,"uri":"/api/mobile/v1/me","principal":encrypted({**payload,"k":"mobile","o":55})}
+        result=parse(json.dumps(mobile).encode())
+        self.assertEqual((result["authenticated_user_id"],result["auth_kind"],result["organization_id"]),(987654321,"mobile",55))
+        for bad in [
+            {**raw,"principal":one[:-1]+("0" if one[-1]!="0" else "1")},
+            {**raw,"request_id":"f"*32},
+            {**raw,"uri":"/api/mobile/v1/me"},
+            {**raw,"principal":encrypted({**payload,"iat":now-301})},
+            {**raw,"principal":encrypted({**payload,"iat":now+30})},
+            {**raw,"principal":encrypted({**payload,"o":5})},
+            {**raw,"principal":encrypted({**payload,"u":True})},
+            {**raw,"principal":"v2:"+rid+":"+("a"*1024)},
+        ]:
+            self.assertEqual(parse(json.dumps(bad).encode())["authenticated_user_id"],0)
+        self.assertEqual(event("fixture","1"*32,item(json.dumps(raw).encode()),SALT,"c"*64,time.time())["authenticated_user_id"],0)
+        old=parse(line());self.assertEqual((old["authenticated_user_id"],old["auth_kind"],old["api_key_id"],old["key_creator_user_id"]),(0,"api_key",2,3))
+        self.assertEqual(normalized({"authenticated_user_id":"987654321"})["authenticated_user_id"],987654321)
+        # Decimal string over JSON preserves all 64-bit actor identifiers in browsers.
+        self.assertEqual(table_ids({"authenticated_user_id":9007199254740993})["authenticated_user_id"],"9007199254740993")
+        with self.assertRaises(ValueError):normalized({"range":"30d","authenticated_user_id":"1"})
+        with self.assertRaises(ValueError):normalized({"authenticated_user_id":"1 OR 1=1"})
+
+    def test_schema_pending_does_not_interrupt_request_counts(self):
+        from reader import Analytics
+        class Old:
+            def __init__(self):self.body=None
+            def identity_schema(self):return False
+            def run(self,query,params=None,data=None,timeout=None):
+                if query.startswith("INSERT INTO api_monitor.events"):self.body=json.loads(data)
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);f=root/"stage.log";f.write_bytes(line());frame=EDGE.pull(f,{"read_from":"backfill"})
+            record=parse(line());record.update(authenticated_user_id=1234,auth_kind="legacy",api_key_id=0,key_creator_user_id=0,organization_id=0)
+            sp=Spool(root/"spool.sqlite");sp.commit_pull(frame,[record],0);old=Old()
+            self.assertEqual(sp.drain(old,"fixture"),1)
+            self.assertEqual(sp.get("identity_unpersisted"),1)
+            self.assertNotIn("authenticated_user_id",old.body);self.assertNotIn("auth_kind",old.body)
+            self.assertEqual(Analytics(old,root/"status.json").snapshot(normalized({"authenticated_user_id":"1234"}))["state"],"identity_schema_pending")
     def test_quantiles(self):
         hist=[0 if b<50 else 50 if b<500 else 95 if b<1000 else 100 for b in BINS]
         self.assertEqual(percentiles(hist,100),[50,500,1000])
@@ -82,6 +137,7 @@ class TestMonitor(unittest.TestCase):
         a=fill([],9,14,1,status);self.assertEqual([x['n'] for x in a],[None,0,0,0,None])
     def test_spool_replay(self):
         class Fail:
+            def identity_schema(self):return True
             def run(self,*a,**kw):raise RuntimeError('simulated unavailable')
         with tempfile.TemporaryDirectory() as d:
             f=Path(d)/'stage.log';f.write_bytes(line());frame=EDGE.pull(f,{'read_from':'backfill'})

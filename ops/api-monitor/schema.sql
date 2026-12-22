@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS api_monitor.events (
  route LowCardinality(String), method LowCardinality(String), status UInt16,
  total_ms Float64, upstream_ms Nullable(Float64),
  ip String, ip_mask String, ip_hash FixedString(20),
- organization_id UInt64, api_key_id UInt64, key_creator_user_id UInt64
+ organization_id UInt64, api_key_id UInt64, key_creator_user_id UInt64,
+ authenticated_user_id UInt64 DEFAULT 0, auth_kind LowCardinality(String) DEFAULT if(api_key_id>0,'api_key','unknown')
 ) ENGINE=ReplacingMergeTree()
 PARTITION BY toDate(minute) ORDER BY (minute,source,event_id)
 TTL minute + INTERVAL 7 DAY DELETE

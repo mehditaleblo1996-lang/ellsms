@@ -1,5 +1,5 @@
 """Common strictly typed monitor schemas, normalization and ClickHouse HTTP client."""
-import base64, datetime as dt, hashlib, hmac, ipaddress, json, math, os, re, urllib.parse, urllib.request, urllib.error
+import base64, datetime as dt, hashlib, hmac, ipaddress, json, math, os, re, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
 UTC=dt.timezone.utc
@@ -12,6 +12,7 @@ MATCHERS=[(re.compile("^"+re.escape(x).replace(r"\{id\}",r"[^/]+").replace(r"\{c
 METHODS=("GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","OTHER")
 SOURCE_RE=re.compile(r"^[A-Za-z0-9_-]{1,48}$")
 ID_RE=re.compile(r"^[0-9a-f]{32}$")
+USER_CIPHER_RE=re.compile(r"^v2:([0-9a-f]{32}):([0-9a-f]{24}):([0-9a-f]{2,512}):([0-9a-f]{32})$")
 PRINCIPAL_RE=re.compile(r"^([0-9a-f]{32}):([1-9][0-9]{0,18}):([1-9][0-9]{0,18}):([0-9]{1,19}):([0-9a-f]{64})$")
 
 def secret(path):
@@ -57,14 +58,36 @@ def upstream_ms(value):
     f=sum(numeric_seconds(x) for x in tok)
     return f if f<=86400000 else None
 
-def identity_fields(principal,rid,bridge):
-    if not isinstance(principal,str) or not isinstance(rid,str):return (0,0,0)
+def identity_fields(principal,rid,bridge,route,event_time):
+    unknown=(0,0,0,0,"unknown")
+    if not isinstance(principal,str) or not isinstance(rid,str):return unknown
+    m=USER_CIPHER_RE.fullmatch(principal)
+    if m:
+        if m[1]!=rid or len(m[3])%2:return unknown
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            key=hmac.new(bridge.encode(),b"ellsms-monitor-identity-v2",hashlib.sha256).digest()
+            aad=("ellsms.monitor.user.v2:"+rid).encode()
+            plain=AESGCM(key).decrypt(bytes.fromhex(m[2]),bytes.fromhex(m[3]+m[4]),aad)
+            obj=json.loads(plain)
+            if not isinstance(obj,dict) or set(obj)!={"u","k","o","iat"}:return unknown
+            user,kind,org,iat=obj["u"],obj["k"],obj["o"],obj["iat"]
+            if any(type(x) is not int for x in (user,org,iat)):return unknown
+            if not 0<user<2**63 or not 0<=org<2**63:return unknown
+            # Verify against Nginx's completion timestamp, not ingest time: safely
+            # allow delayed collection but never stale/long-lived assertions.
+            if not -5<=event_time-iat<=300:return unknown
+            if kind=="legacy" and route=="/sms/url_send.html" and org==0:return (0,0,0,user,kind)
+            if kind=="mobile" and route.startswith("/api/mobile/v1/"):return (org,0,0,user,kind)
+        except Exception:
+            pass # Missing crypto, malformed ciphertext, wrong key/tag: no identity.
+        return unknown
     m=PRINCIPAL_RE.fullmatch(principal)
-    if not m or m[1]!=rid:return (0,0,0)
+    if not m or m[1]!=rid or not route.startswith("/api/v1/"):return unknown
     expected=hmac.new(bridge.encode(),":".join(m.groups()[:4]).encode(),hashlib.sha256).hexdigest()
     ids=tuple(int(x) for x in m.groups()[1:4])
-    if not hmac.compare_digest(expected,m[5]) or any(i>=2**63 for i in ids):return (0,0,0)
-    return ids
+    if not hmac.compare_digest(expected,m[5]) or any(i>=2**63 for i in ids):return unknown
+    return (*ids,0,"api_key")
 
 def event(source,stream,item,salt,bridge,now):
     if not SOURCE_RE.fullmatch(source) or not ID_RE.fullmatch(stream):raise ValueError("source")
@@ -82,14 +105,17 @@ def event(source,stream,item,salt,bridge,now):
     if not 100<=status<=599:raise ValueError("status")
     if isinstance(obj["status"],bool) or not re.fullmatch(r"[0-9]{3}",str(obj["status"])):raise ValueError("status format")
     method=str(obj.get("method","OTHER")).upper();method=method if method in METHODS else "OTHER"
-    org,key,creator=identity_fields(obj.get("principal",""),obj.get("request_id",""),bridge)
+    route=route_of(obj.get("uri",""))
+    ts=parse_timestamp(obj["time"],now)
+    event_time=dt.datetime.fromisoformat(ts).replace(tzinfo=UTC).timestamp()
+    org,key,creator,user,kind=identity_fields(obj.get("principal",""),obj.get("request_id",""),bridge,route,event_time)
     # Do not persist request headers, raw line/path, query, user-agent, body, request ID or signature.
-    return {"source":source,"event_id":hash_bytes(f"{source}:{stream}:{offset}"),"ts":parse_timestamp(obj["time"],now),
-            "route":route_of(obj.get("uri","")),"method":method,"status":status,"total_ms":numeric_seconds(obj["request_time"]),
+    return {"source":source,"event_id":hash_bytes(f"{source}:{stream}:{offset}"),"ts":ts,
+            "route":route,"method":method,"status":status,"total_ms":numeric_seconds(obj["request_time"]),
             "upstream_ms":upstream_ms(obj.get("upstream_time")),"ip":ip,
             "ip_mask":str(ipaddress.ip_network((ipobj,24 if ipobj.version==4 else 48),strict=False)),
             "ip_hash":hmac.new(salt.encode(),ip.encode(),hashlib.sha256).hexdigest()[:20],
-            "organization_id":org,"api_key_id":key,"key_creator_user_id":creator}
+            "organization_id":org,"api_key_id":key,"key_creator_user_id":creator,"authenticated_user_id":user,"auth_kind":kind}
 
 def hash_bytes(x):return hashlib.sha256(x.encode()).hexdigest()
 def minute_of(ts):return ts[:16]+":00"
@@ -103,6 +129,7 @@ class ClickHouse:
     def __init__(self,user,password,url=None):
         self.user=user;self.password=password
         self.url=url or "http://api-monitor-db:8123/"
+        self._identity_schema=None;self._identity_checked=0.0
     def run(self,query,params=None,data=None,timeout=10):
         qs={"database":"api_monitor","wait_end_of_query":"1"}
         for k,v in (params or {}).items():qs["param_"+k]=str(v)
@@ -118,3 +145,17 @@ class ClickHouse:
             raise RuntimeError("clickhouse query unavailable") from exc
     def select(self,query,params=None):
         return json.loads(self.run(query+" FORMAT JSON",params))["data"]
+
+    def identity_schema(self):
+        # No ALTER privilege for collector/reader. Safely remain compatible with
+        # an existing installation until the operator applies the additive SQL.
+        if self._identity_schema is True:return True
+        now=time.monotonic()
+        if self._identity_schema is False and now-self._identity_checked<15:return False
+        try:
+            cols={r["name"] for r in self.select("DESCRIBE TABLE api_monitor.events")}
+            self._identity_schema={"authenticated_user_id","auth_kind"}<=cols
+        except RuntimeError:
+            self._identity_schema=False
+        self._identity_checked=now
+        return self._identity_schema
