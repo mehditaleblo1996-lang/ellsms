@@ -41,17 +41,44 @@
    The picture's cables are white tubes with a turquoise glow. A turquoise core covers the white one and
    light packets run along it from each building to the plinth, then around the plinth's rim. */
 .hx-wire path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.hx-wire-base { stroke: #14b4bd; stroke-width: 6; }
-.hx-wire-halo { stroke: #6ff4f5; stroke-width: 13; opacity: .5; }
-.hx-wire-flow { stroke: #fff; stroke-width: 4.6; }
-.hx-wire-halo, .hx-wire-flow { stroke-dasharray: 18 32; animation: hx-flow var(--t, 1.6s) linear infinite; }
+.hx-wire-base { stroke: #45bfc6; stroke-width: 6; }
+.hx-wire-halo { stroke: #8feeef; stroke-width: 11; opacity: .22; }
+.hx-wire-flow { stroke: #e4fbfb; stroke-width: 4; opacity: .62; }
+.hx-wire-halo, .hx-wire-flow { stroke-dasharray: 18 32; animation: hx-flow var(--t, 5.2s) linear infinite; }
 @keyframes hx-flow { from { stroke-dashoffset: 50; } to { stroke-dashoffset: 0; } }
-.hx-wire.is-cloud { --t: 1.5s; }
-.hx-wire.is-sms, .hx-wire.is-voip { --t: 1.7s; }
-.hx-wire.is-rim { --t: 2.1s; }
+.hx-wire.is-cloud { --t: 5s; }
+.hx-wire.is-sms, .hx-wire.is-voip { --t: 5.6s; }
+.hx-wire.is-rim { --t: 6.8s; }
 .hx-dot { fill: #fff; stroke: #2fe0e2; stroke-width: 2.5; }
-.hx-dot-ring { fill: none; stroke: #2fe0e2; stroke-width: 2.5; transform-box: fill-box; transform-origin: center; animation: hx-ring 1.6s ease-out infinite; }
-@keyframes hx-ring { from { transform: scale(.8); opacity: .9; } to { transform: scale(2.5); opacity: 0; } }
+.hx-dot-ring { fill: none; stroke: #2fe0e2; stroke-width: 2.5; transform-box: fill-box; transform-origin: center; animation: hx-ring 4s ease-out infinite; }
+@keyframes hx-ring { from { transform: scale(.8); opacity: .5; } to { transform: scale(2.5); opacity: 0; } }
+
+/* ---------- rack lights and monitors (app/views/landing_ecosystem_live.php) ---------- */
+.hx-leds path { fill: none; stroke: #3feaf2; stroke-width: 1.7; stroke-linecap: round; animation: hx-led calc(1.7s + var(--n) * .37s) calc(var(--n) * -.9s) ease-in-out infinite; }
+@keyframes hx-led { 0%, 42% { opacity: 1; } 52%, 82% { opacity: .06; } 92%, 100% { opacity: 1; } }
+.hx-screens path { fill: none; stroke: #7ef0ec; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
+.hx-screens .hx-line { stroke-width: 7; opacity: .75; }
+.hx-screens .hx-bar { stroke-width: 29; stroke-linecap: butt; transform-box: fill-box; transform-origin: 50% 100%; animation: hx-bar 3.4s calc(var(--n) * -.75s) ease-in-out infinite alternate; }
+.hx-screens .hx-bar.is-thin { stroke-width: 21; }
+@keyframes hx-bar { 0% { transform: scaleY(.3); } 45% { transform: scaleY(.85); } 65% { transform: scaleY(.6); } 100% { transform: scaleY(1); } }
+/* Lines of text that write themselves, one after another, then clear. */
+.hx-screens .hx-type { stroke-width: 16; stroke-linecap: butt; stroke-dasharray: 100 120; animation: hx-type 8s calc(var(--n) * .75s) linear infinite backwards; }
+@keyframes hx-type { 0% { stroke-dashoffset: 100; opacity: 1; } 10%, 52% { stroke-dashoffset: 0; opacity: 1; } 58% { stroke-dashoffset: 0; opacity: 0; } 59%, 100% { stroke-dashoffset: 100; opacity: 0; } }
+.hx-trace path { stroke: #35b9bd; }
+.hx-trace-flow path { stroke: #c9fffb; stroke-dasharray: 34 166; animation: hx-trace 2.6s calc(var(--n) * -.5s) linear infinite; }
+@keyframes hx-trace { from { stroke-dashoffset: 34; } to { stroke-dashoffset: -166; } }
+.hx-screens .hx-chip { stroke: #45ece9; stroke-width: 17; fill: #23777a; }
+.hx-screens .hx-chip-core { stroke-width: 9; fill: #7ef0ec; animation: hx-core 2.6s ease-in-out infinite; }
+@keyframes hx-core { 0%, 100% { fill-opacity: .1; } 50% { fill-opacity: .9; } }
+.hx-screens .hx-scan { stroke: none; fill: #a5fff9; opacity: .13; animation: hx-scan 5s linear infinite; }
+@keyframes hx-scan { from { transform: translateY(-90px); } to { transform: translateY(460px); } }
+.hx-call { transform-box: fill-box; transform-origin: center; animation: hx-call 2.6s ease-in-out infinite; }
+.hx-screens .hx-call path { stroke: #eaffff; }
+.hx-screens .hx-call .is-cord { stroke-width: 46; stroke-linecap: butt; }
+.hx-screens .hx-call .is-ends { stroke-width: 66; }
+@keyframes hx-call { 0%, 44%, 100% { transform: none; } 6%, 18%, 30% { transform: rotate(-9deg); } 12%, 24%, 36% { transform: rotate(9deg); } }
+.hx-screens .hx-ringing { stroke: #39dfe2; stroke-width: 22; animation: hx-ringing 2.6s calc(var(--n, 0) * .22s) ease-out infinite backwards; }
+@keyframes hx-ringing { 0% { opacity: 0; } 12%, 40% { opacity: 1; } 60%, 100% { opacity: 0; } }
 
 /* ---------- the DATIS mark on the plinth: it switches on and off ---------- */
 .hx-mark { position: absolute; left: 36.8%; top: 54.2%; width: 6.9%; translate: -50% -50%; aspect-ratio: 321 / 204; pointer-events: none; }
@@ -75,7 +102,7 @@
 .hx-scene:has(.is-cloud.hx-label:is(:hover, :focus-visible)) .hx-wire.is-cloud,
 .hx-scene:has(.is-ai.hx-label:is(:hover, :focus-visible)) .hx-wire.is-ai,
 .hx-scene:has(.is-it.hx-label:is(:hover, :focus-visible)) .hx-wire.is-it,
-.hx-scene:has(.is-voip.hx-label:is(:hover, :focus-visible)) .hx-wire.is-voip { --t: .7s; }
+.hx-scene:has(.is-voip.hx-label:is(:hover, :focus-visible)) .hx-wire.is-voip { --t: 2.4s; }
 
 /* ---------- «هر مشتری، پیام خودش» ----------
    The band is pulled up so its rounded corners cut into the scene's floor. */
@@ -131,7 +158,7 @@
 .hx-phone-chip svg { width: calc(26 * var(--u)); }
 
 /* Off screen: hold every light. */
-.is-paused .hx-wire *, .is-paused .hx-mark *, .is-paused .hx-streak-run, .is-paused .hx-phone-tie path { animation-play-state: paused; }
+.is-paused .hx-wires *, .is-paused .hx-mark *, .is-paused .hx-streak-run, .is-paused .hx-phone-tie path { animation-play-state: paused; }
 
 /* ---------- wide: beyond the frame the picture melts into the page ---------- */
 @media (min-width: 1801px) {
@@ -172,7 +199,7 @@
 
 /* ---------- reduced motion: cables and mark stay lit, nothing travels ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .hx-wire *, .hx-mark *, .hx-phone-tie path, .hx-copy em path { animation: none !important; }
-  .hx-dot-ring, .hx-streak-run { display: none; }
+  .hx-wires *, .hx-mark *, .hx-phone-tie path, .hx-copy em path { animation: none !important; }
+  .hx-dot-ring, .hx-streak-run, .hx-scan, .hx-trace-flow { display: none; }
   .lp-reveal + .hx-phone .hx-bubble { transform: none; opacity: 1; transition: none; }
 }

@@ -121,6 +121,7 @@ require __DIR__ . '/../app/views/public_header.php';
         <div class="hx-scene">
           <img class="hx-scene-img" src="<?= e(asset_url('/assets/img/home/ecosystem-scene.webp')) ?>" width="1487" height="770" alt="پنج ساختمان خدمات داتیس که با کابل‌های نوری به سکوی مرکزی داتیس وصل شده‌اند" fetchpriority="high">
           <svg class="hx-wires" viewBox="0 0 1487 770" aria-hidden="true" focusable="false">
+            <?php require __DIR__ . '/../app/views/landing_ecosystem_live.php'; ?>
             <g class="hx-wire is-rim"><path class="hx-wire-base" d="<?= $hxRim ?>"/><path class="hx-wire-halo" d="<?= $hxRim ?>" pathLength="100"/><path class="hx-wire-flow" d="<?= $hxRim ?>" pathLength="100"/></g>
             <?php foreach ($hxScene as $k => [$d, $dots]): ?>
             <g class="hx-wire is-<?= $k ?>">

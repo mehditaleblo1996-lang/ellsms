@@ -13,7 +13,7 @@ three showcases (SMS, cloud, AI), the IT and telephony panels, customers, FAQ an
 | `app/views/public_header.php` / `public_footer.php` | Shared public chrome: the nav bar (with the «محصولات» submenu, `$productsMenu`, and the «درباره ما» submenu, see [about.md](about.md)), footer, scroll progress, `.lp-reveal` fade-in, and `--lp-nav-h` (the nav's measured height, used for anchor offsets). The header preloads the two main Estedad weights, takes an optional `$extraStyles` list of extra stylesheets for one page and an optional `$lpNavCurrent` (`'about'` / `'contact'`) that marks that nav link `aria-current="page"`. The footer's trust badges (ساماندهی، اینماد، the ecunion.ir «عضو اتحادیه کشوری کسب و کارهای مجازی» badge, which opens ecunion.ir's verification popup, and the «سازمان نظام صنفی رایانه‌ای کشور — استان تهران» badge, which for now links to the site's home page (`/`) — the company's member page on tehran.irannsr.org is kept commented out in `legal_nsr_badge_html()` to restore later; its green emblem and calligraphic caption are `public/assets/img/nsr-tehran-emblem.png` / `nsr-tehran-text.png`, the caption drawn as an SVG mask in the footer's text colour) come from `legal_trust_badges_html()` in `app/Legal.php` and are shared with the panel footer. The اینماد badge is the site's real eNamad seal (id `8308816`, constants `LEGAL_ENAMAD_ID` / `LEGAL_ENAMAD_CODE`): an image from `trustseal.enamad.ir` linked to its verification page, which is why the Content-Security-Policy `img-src` allows `https://trustseal.enamad.ir`. |
 | `public/assets/css/style.css` | Design tokens of the public pages (`.lp-body`), the nav bar, footer, FAQ list, customer rail, `.lp-reveal` |
 | `public/assets/css/home-hero.css` | The first two sections (prefix `.hx-`): the ecosystem scene with its cables, blinking mark and labels, and the graphite SMS band with the phone. Loaded only by `landing.php`. |
-| `public/assets/img/home/ecosystem-scene.webp`, `sms-phone.webp` | The two pictures: the scene (1487×770, with no text or centre logo in it) and the phone on its podium (488×316, transparent, empty screen) |
+| `public/assets/img/home/ecosystem-scene.webp`, `sms-phone.webp` | The two pictures: the scene (1487×770, with no text, centre logo, rack lights or screen content in it) and the phone on its podium (488×316, transparent, empty screen) |
 | `public/assets/img/brand/mark.svg`, `mark-teal.svg` | The DATIS mark alone: in the logo's colours for the nav bar, in turquoise for the plinth |
 | `public/assets/css/home.css` | The rest of the page (prefix `.dx-`): showcases, IT/telephony panels, the visual layer (glows, spotlight, floating chips), FAQ layout, CTA. Loaded only by `landing.php`. |
 | `public/assets/css/landing-ai.css` | The «منشی هوشمند» chat in the AI showcase (`.lp-banner-ai`, `.lp-ai-*`). Loaded only by `landing.php`. |
@@ -123,12 +123,18 @@ size. The frame is at most 1800px wide; beyond that the picture's sides fade int
 - **Optical cables** (`svg.hx-wires`, data in `$hxScene` / `$hxRim`): each cable is traced over the picture's
   own. A turquoise core (`.hx-wire-base`) covers the white tube and packets of white light with a halo
   (`.hx-wire-flow`, `.hx-wire-halo`: dashes on `pathLength="100"`, `hx-flow`) run from each building to the
-  plinth and around its rim. Node dots send out a ring (`hx-ring`).
+  plinth and around its rim, slowly and softly (5–7 s a cycle, `--t`). Node dots send out a ring (`hx-ring`).
+- **Rack lights** (`.hx-leds`): the servers' lights in the cloud and IT buildings, in six groups that blink out
+  of step (`hx-led`).
+- **Monitors** (`.hx-screens`): growing bars, text that writes itself, the chip with light on its traces and a
+  scan line, and a ringing phone on the operator's screen. Lights and monitors are in
+  `app/views/landing_ecosystem_live.php`; in the picture the racks are dark and the screens empty.
 - **The mark in the centre** (`.hx-mark`) switches on and off every 3.2 s (`hx-blink`): a dim grey copy under a
   lit turquoise one with a glow and a pool of light on the plinth. There is no wordmark on the plinth.
 - **Labels** (`a.hx-label`): the five product lines, from `$productsMenu`, each a link to its section
   (`#product-*`). Hovering or focusing one makes its cable run faster (`:has()`).
-- **Replacing the picture:** keep the size and re-trace the paths, dots and label boxes in `$hxScene`.
+- **Replacing the picture:** keep the size and re-trace the paths, dots and label boxes in `$hxScene`, and the
+  lights and screens in `landing_ecosystem_live.php`.
 - Up to 1080px the copy stands above the scene, which is cropped to its buildings (`.hx-scene` at 121% width);
   up to 640px the labels keep a fixed readable size.
 - The lights pause while the section is off screen (`.is-paused`, set by the script for `[data-hx-live]`). With
