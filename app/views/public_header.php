@@ -39,13 +39,18 @@ $productsMenu = [
 <?php if (!empty($metaDescription)): ?><meta name="description" content="<?= e($metaDescription) ?>"><?php endif; ?>
 <link rel="icon" href="<?= e(asset_url('/assets/img/favicon.png')) ?>">
 <?php // The public pages' type is Estedad (fonts.css): fetch its two main weights with the CSS, not after it. ?>
+<?php if (!empty($landingTypography)): ?>
+<link rel="preload" href="/assets/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/estedad/estedad-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<?php else: ?>
 <link rel="preload" href="/assets/fonts/estedad/estedad-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/estedad/estedad-arabic-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<?php endif; ?>
 <link rel="stylesheet" href="<?= e(asset_url('/assets/css/style.css')) ?>">
 <?php foreach (($extraStyles ?? []) as $extraStyle): ?><link rel="stylesheet" href="<?= e(asset_url($extraStyle)) ?>">
 <?php endforeach; ?>
 </head>
-<body class="lp-body">
+<body class="lp-body<?= !empty($landingTypography) ? ' lp-home' : '' ?>">
 <?php
 // Animated page background (docs/landing.md#animated-background): two soft turquoise glows, two layers
 // of thin wave lines that drift sideways at different speeds, and fine glowing light streaks gliding across. Layer a's lines use a repeating gradient (period 1600,

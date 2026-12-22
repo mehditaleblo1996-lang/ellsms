@@ -259,3 +259,16 @@ Only the SMS panel is sold inside the panel; the other four lines are services o
 Scenes are included through a closure (`$renderProdScene`), so their loop variables cannot leak into
 the page; they sit on graphite `.dx-scene` panels and show their fully drawn still frame when off
 screen.
+
+## Real photographs for public IT and VoIP showcases
+
+The six photographs are authentic documentary/source photos, not AI-generated, not Datis facilities; overlaid paths/labels illustrate example workflows, not telemetry. All WebP derivatives are cropped, resized, and compressed; their original licenses apply to the image derivatives, not application code. Public attributions appear immediately below the cards in the photo credits disclosure.
+
+- `services/it-1-{480,960}.webp` — [Cable racks at grid computing center, Fermilab with blue lights.jpg](https://commons.wikimedia.org/wiki/File:Cable_racks_at_grid_computing_center%2C_Fermilab_with_blue_lights.jpg) by ENERGY.GOV (U.S. Department of Energy); [public domain (U.S. Government work)](https://commons.wikimedia.org/wiki/File:Cable_racks_at_grid_computing_center%2C_Fermilab_with_blue_lights.jpg#Licensing).
+- `services/it-2-{480,960}.webp` — [Datacenter Server Racks (22370909788).jpg](https://commons.wikimedia.org/wiki/File:Datacenter_Server_Racks_%2822370909788%29.jpg) by Carl Lender; [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).
+- `services/it-3-{480,960}.webp` — [Technician monitoring room at NERSC data center.jpg](https://commons.wikimedia.org/wiki/File:Technician_monitoring_room_at_NERSC_data_center.jpg) by Derrick Coetzee; [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- `services/voip-1-{480,960}.webp` — [IP-телефон Cisco SPA303.jpg](https://commons.wikimedia.org/wiki/File:IP-%D1%82%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD_Cisco_SPA303.jpg) by Anton Pishchulin (Антон Пищулин) ; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- `services/voip-2-{480,960}.webp` — [Cisco phone.jpg](https://commons.wikimedia.org/wiki/File:Cisco_phone.jpg) by Garvid; [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- `services/voip-3-{480,960}.webp` — [Ip-phones.jpg](https://commons.wikimedia.org/wiki/File:Ip-phones.jpg) by Anton Pishchulin (Антон Пищулин); [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+Landing-specific typography uses the self-hosted Estedad 700 display face and Vazirmatn 400/500/600 for body and controls. Hero text shares a continuous scale across the tablet/desktop breakpoint. At compact widths, the complete ecosystem photograph stays visible and five readable links are grouped below it. The scene cards retain six selectable slides with hover/focus/visibility/offscreen pause, reduced-motion respect, explicit pause, arrow navigation and touch.

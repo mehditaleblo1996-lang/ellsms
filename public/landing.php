@@ -9,7 +9,8 @@ if (reseller_brand_for_host() !== null) redirect('/login');
 // registration_verify_otp() — so it is described as approval too.)
 $registrationOpen = registration_enabled();
 $pageTitle = 'پنل هوشمند پیامک';
-$extraStyles = ['/assets/css/home.css', '/assets/css/home-hero.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css'];
+$landingTypography = true;
+$extraStyles = ['/assets/css/home.css', '/assets/css/home-hero.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css', '/assets/css/landing-polish.css'];
 $metaDescription = 'سامانه پیامکی و بازاریابی، خدمات ابری (VPS، هاست، دامنه و فضای ابری)، هوش مصنوعی و اتوماسیون، خدمات فناوری اطلاعات و تلفن سازمانی VoIP — ارسال مستقیم، دوره‌ای و تدریجی، پیامک هوشمند با قالب پویا، منشی هوشمند با هوش مصنوعی، منشی پیامک خودکار و گزارش لحظه‌ای — همه در یک پنل پیامکی یکپارچه.';
 // «مشتریان و همکاران»: one tile per customer (banks, ministries, companies). The logo is public/assets/img/customers/<slug>.(svg|webp|png|jpg);
 // until a file is there the tile shows a coloured monogram in the bank's colour instead.
@@ -81,8 +82,9 @@ require __DIR__ . '/../app/views/public_header.php';
           <?php endforeach; ?>
         </div>
         <div class="pc-bar">
-          <p class="pc-title" aria-live="polite"><span data-pc-title><?= e($titles[0]) ?></span></p>
+          <p class="pc-title" aria-live="off"><span data-pc-title><?= e($titles[0]) ?></span></p>
           <div class="pc-dots">
+            <button type="button" class="pc-toggle" data-pc-toggle aria-pressed="false" aria-label="توقف نمایش خودکار"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path class="pc-pause-icon" d="M7 5v10M13 5v10"/><path class="pc-play-icon" d="m7 4 8 6-8 6z"/></svg></button>
             <?php foreach ($titles as $i => $t): ?>
             <button type="button" class="pc-dot<?= $i === 0 ? ' is-active' : '' ?>" data-pc-dot="<?= $i ?>" data-title="<?= e($t) ?>" aria-label="<?= e('اسلاید ' . to_persian_digits((string) ($i + 1)) . ': ' . $t) ?>"<?= $i === 0 ? ' aria-current="true"' : '' ?>><i></i></button>
             <?php endforeach; ?>
@@ -137,9 +139,15 @@ require __DIR__ . '/../app/views/public_header.php';
           </span>
           <?php foreach ($productsMenu as $k => [$href, $title, , $icon]): [, , [$x, $y, $w]] = $hxScene[$k]; ?>
           <a class="hx-label is-<?= $k ?>" href="<?= e(strstr($href, '#')) ?>" style="left:<?= $hxPct($x, 1487) ?>;top:<?= $hxPct($y, 770) ?>;width:<?= $hxPct($w, 1487) ?>"><?= e($title) ?><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><?= $icon ?></svg></a>
+          <span class="hx-mobile-pin" aria-hidden="true" style="left:<?= $hxPct($x, 1487) ?>;top:<?= $hxPct($y, 770) ?>;width:<?= $hxPct($w, 1487) ?>"><svg viewBox="0 0 24 24" focusable="false"><?= $icon ?></svg></span>
           <?php endforeach; ?>
         </div>
       </div>
+      <nav class="hx-mobile-products" aria-label="خدمات داتیس">
+        <?php foreach ($productsMenu as [$href, $title, , $icon]): ?>
+          <a href="<?= e(strstr($href, '#')) ?>"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><?= $icon ?></svg><?= e($title) ?></a>
+        <?php endforeach; ?>
+      </nav>
     </div>
   </section>
 
@@ -325,6 +333,7 @@ require __DIR__ . '/../app/views/public_header.php';
       </ul>
       <a href="/contact.php" class="btn btn-primary">درخواست مشاوره و قیمت</a>
     </article>
+    <?php require __DIR__ . '/../app/views/landing_product_scenes/photo-credits.php'; ?>
   </section>
 <script>
 (function () {
@@ -363,7 +372,18 @@ require __DIR__ . '/../app/views/public_header.php';
   document.querySelectorAll('[data-pc-car]').forEach(function (car) {
     var slides = car.querySelectorAll('[data-pc-slide]'), dots = car.querySelectorAll('[data-pc-dot]');
     var title = car.querySelector('[data-pc-title]'), cur = 0;
-    function go(k) {
+    var toggle = car.querySelector('[data-pc-toggle]'), manuallyPaused = false, hovering = false, focused = false;
+    var motion = matchMedia('(prefers-reduced-motion: reduce)');
+    function syncPause() {
+      car.classList.toggle('is-hold', hovering || focused || document.hidden || manuallyPaused || motion.matches);
+      car.classList.toggle('is-user-paused', manuallyPaused || motion.matches);
+      toggle.setAttribute('aria-pressed', String(manuallyPaused || motion.matches));
+      toggle.setAttribute('aria-label', manuallyPaused || motion.matches ? 'ادامه نمایش خودکار' : 'توقف نمایش خودکار');
+      // Keep browsing controls available whenever motion is disabled.
+      toggle.disabled = motion.matches;
+      toggle.title = motion.matches ? 'حرکت در تنظیمات دستگاه غیرفعال است' : '';
+    }
+    function go(k, user) {
       cur = (k + slides.length) % slides.length;
       slides.forEach(function (s, i) {
         var on = i === cur;
@@ -375,22 +395,35 @@ require __DIR__ . '/../app/views/public_header.php';
         d.classList.toggle('is-active', on);
         if (on) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current');
       });
+      title.parentElement.setAttribute('aria-live', user ? 'polite' : 'off');
       title.textContent = dots[cur].getAttribute('data-title');
     }
     dots.forEach(function (d, i) {
-      d.addEventListener('click', function () { go(i); });
-      d.querySelector('i').addEventListener('animationend', function () { if (i === cur) go(cur + 1); });
+      d.addEventListener('click', function () { go(i, true); });
+      d.querySelector('i').addEventListener('animationend', function (ev) {
+        if (ev.animationName === 'pc-clock' && i === cur && !car.classList.contains('is-hold') && car.classList.contains('is-live')) go(cur + 1, false);
+      });
     });
-    car.addEventListener('mouseenter', function () { car.classList.add('is-hold'); });
-    car.addEventListener('mouseleave', function () { car.classList.remove('is-hold'); });
-    car.addEventListener('focusin', function () { car.classList.add('is-hold'); });
-    car.addEventListener('focusout', function () { car.classList.remove('is-hold'); });
+    toggle.addEventListener('click', function () { manuallyPaused = !manuallyPaused; syncPause(); });
+    car.addEventListener('mouseenter', function () { hovering = true; syncPause(); });
+    car.addEventListener('mouseleave', function () { hovering = false; syncPause(); });
+    car.addEventListener('focusin', function () { focused = true; syncPause(); });
+    car.addEventListener('focusout', function (ev) { if (!car.contains(ev.relatedTarget)) { focused = false; syncPause(); } });
+    car.addEventListener('keydown', function (ev) {
+      if (!ev.target.matches('[data-pc-dot]') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+      ev.preventDefault();
+      go(ev.key === 'Home' ? 0 : ev.key === 'End' ? slides.length - 1 : cur + (ev.key === 'ArrowLeft' ? 1 : -1), true);
+      dots[cur].focus();
+    });
+    document.addEventListener('visibilitychange', syncPause);
+    if (motion.addEventListener) motion.addEventListener('change', syncPause); else motion.addListener(syncPause);
+    syncPause();
     var sx = null, sy = 0;
     car.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
     car.addEventListener('touchend', function (e) {
       if (sx === null) return;
       var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) go(cur + (dx > 0 ? 1 : -1));  // RTL: swipe right = next
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) go(cur + (dx > 0 ? 1 : -1), true);  // RTL: swipe right = next
     });
   });
 })();
