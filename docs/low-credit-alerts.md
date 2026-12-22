@@ -1,0 +1,74 @@
+# Low-credit alerts (هشدار اعتبار کم)
+
+A customer whose credit drops below a limit is told by SMS and/or email, and with a panel notification
+(`credit.low`). The platform has one default limit; a platform admin can give any customer its own
+limit or switch the alert off for it.
+
+## Which limit applies
+
+Each organization is in one mode (`low_credit_mode()`, `app/LowCreditAlerts.php`):
+
+| Mode | UI name | Limit and channels |
+|---|---|---|
+| `default` | «پیش‌فرض سامانه» | the platform default; also every organization that never saved a setting |
+| `custom` | «آستانه‌ی اختصاصی» | its own, in Rial (more than zero) |
+| `off` | «خاموش» | no alert |
+
+The default **is off until an admin saves it switched on**; its prefilled limit is 500,000 Rial, by SMS.
+It reaches only customers in use: an active organization whose owner has panel access and is not a
+platform admin, with a wallet transaction in the last 30 days (`LOW_CREDIT_DEFAULT_ACTIVE_DAYS`).
+Without that rule, switching it on would send an SMS to every abandoned zero-balance account. A custom
+limit has no such condition.
+
+## Where it is set
+
+- **Default:** «هشدارها» (`/admin/alerts`), card «هشدار اعتبار کم مشتری‌ها» — on/off, limit, SMS, email.
+  The card shows how many customers are in each mode and how many the default covers that are below the
+  saved limit now, i.e. who is alerted when it is switched on.
+- **One customer (admin):** «کاربران» → the customer → tab «هشدار اعتبار» (`/users.php?edit=<id>`).
+- **The customer itself:** «پروفایل» → tab «هشدار اعتبار» (`/profile.php`), with `settings.manage`.
+
+Both customer forms are `app/views/low_credit_form.php`, saved by `profile_notifications_save()`. The
+alert mobile and email apply in the default mode too; empty means the owner's.
+
+The limit in force also colours the credit box in the panel's top bar and the mobile app
+(`profile_credit_level_for()`).
+
+## When it is sent
+
+Balance = the `available_balance` of the organization's wallet accounts. The `worker` container checks
+every `LOW_CREDIT_ALERT_CHECK_SECONDS`; `make low-credit-alerts` and `make low-credit-alerts-dry-run` run
+the same pass by hand.
+
+- At most one alert per `LOW_CREDIT_ALERT_PERIOD_HOURS`, and `LOW_CREDIT_ALERT_MAX_COUNT` in all while the
+  balance stays low.
+- A balance back at or above the limit re-arms the alert. So does changing the customer's mode or its own
+  limit; saving the form unchanged does not.
+- Each alert is claimed with one conditional `UPDATE` before it is sent, so concurrent runs never
+  double-send.
+
+SMS go out from the system line (`default_originator`) and are not charged to the customer.
+
+## Settings
+
+| Where | Name | Default |
+|---|---|---|
+| `ellsms_settings` | `low_credit_default_enabled` | off |
+| | `low_credit_default_threshold` (Rial) | 500000 |
+| | `low_credit_default_sms` / `low_credit_default_email` | on / off |
+| | `low_credit_alert_template` — `{name}`, `{credit}`, `{threshold}` | built-in Persian text |
+| | `low_credit_alert_notify_admins` = `1` also tells the platform admins | off |
+| `.env` | `LOW_CREDIT_ALERT_CHECK_SECONDS` (0 = the worker never checks) | 300 |
+| | `LOW_CREDIT_ALERT_PERIOD_HOURS` | 24 |
+| | `LOW_CREDIT_ALERT_MAX_COUNT` | 3 |
+
+## Data
+
+`ellsms_organization_notification_preferences`: `low_credit_use_default`, `low_credit_alert_enabled`,
+`low_credit_threshold`, the channels and recipients, and the sender's `last_low_credit_alert_at` /
+`low_credit_alert_count`. Migrations: `2026_08_12_customer_profile.sql` (table),
+`2026_09_29_low_credit_alerts.sql` (bookkeeping), `2026_12_26_low_credit_default.sql`
+(`low_credit_use_default`). The last one keeps every saved choice, including «off»; only rows switched on
+with a zero limit, which could never alert, move to the default.
+
+No API route. Tests: `tests/Integration/LowCreditAlertsTest.php`, `CustomerProfileHttpTest.php`.

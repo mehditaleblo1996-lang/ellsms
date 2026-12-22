@@ -52,6 +52,9 @@ campaigns (`docs/ai-outreach.md`) and marks finished campaigns done.
 
 The `health-watchdog` container (`cron/health-watchdog.php --loop`) checks the database, disks, network, the scheduler itself and the send queues every `HEALTH_WATCHDOG_INTERVAL_SECONDS` (60) and alerts Telegram directly, also while the database is down (`docs/health-watchdog.md`).
 
+The `worker` container also sends the due low-credit alerts every `LOW_CREDIT_ALERT_CHECK_SECONDS`
+(`docs/low-credit-alerts.md`).
+
 The `worker` container also runs the aimed-bulk passes on every loop (`docs/aimed-bulk.md`):
 `aimed_bulk_count_pass()` counts the «شمارش شماره‌ها» requests the `/messages/aimed` page queued (up
 to five per loop, each at most 60 s, up to the per-request limit), and `aimed_bulk_stage_pass()`

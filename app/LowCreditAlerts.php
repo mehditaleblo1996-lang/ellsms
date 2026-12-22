@@ -1,10 +1,17 @@
 <?php
 /**
- * #35 — low-credit alerts.
+ * #35 — low-credit alerts (docs/low-credit-alerts.md).
  *
- * An organization can ask (Profile → اعلان‌ها, ellsms_organization_notification_preferences) to be
- * told when its credit drops below a threshold, by SMS and/or email. Until now that choice was
- * stored and shown but nothing ever sent the alert. This pass sends it.
+ * A customer is told by SMS and/or email, and in the panel, when its credit drops below a threshold.
+ * Each organization (ellsms_organization_notification_preferences) is in one of three modes, set by a
+ * platform admin on the customer's page or by the customer in its profile:
+ *  - default: the platform default (settings low_credit_default_*, /admin/alerts); also every
+ *             organization without a row;
+ *  - custom:  its own threshold and channels;
+ *  - off:     no alert.
+ * The default reaches only customers in use: owner with panel access who is not a platform admin, and
+ * a wallet transaction in the last LOW_CREDIT_DEFAULT_ACTIVE_DAYS days. Otherwise switching it on would
+ * send an SMS to every abandoned zero-balance account.
  *
  * Rules (same shape as Vesal's LowCreditNotificationJob):
  *  - balance = the organization's wallet accounts' available_balance (what it can still spend);
@@ -47,19 +54,116 @@ function low_credit_alert_text(string $name, int $credit, int $threshold): strin
     ]);
 }
 
-/** Organizations with the alert switched on, with their current spendable balance. */
-function low_credit_alert_candidates(PDO $db): array {
-    return $db->query(
-        "SELECT p.organization_id, p.low_credit_threshold, p.sms_alert_enabled, p.email_alert_enabled,
-                p.alert_mobile, p.alert_email, p.low_credit_alert_count, p.last_low_credit_alert_at,
+const LOW_CREDIT_DEFAULT_THRESHOLD = 500000;
+const LOW_CREDIT_DEFAULT_ACTIVE_DAYS = 30;
+
+/**
+ * The platform default. Off until an admin saves it. $fresh for the long-running worker, which must see
+ * an admin's change without a restart.
+ *
+ * @return array{enabled:bool, threshold:int, sms:bool, email:bool}
+ */
+function low_credit_default(bool $fresh = false): array {
+    $get = $fresh ? 'setting_fresh' : 'setting';
+    $threshold = (int)$get('low_credit_default_threshold', (string)LOW_CREDIT_DEFAULT_THRESHOLD);
+    return [
+        'enabled'   => $get('low_credit_default_enabled', '0') === '1' && $threshold > 0,
+        'threshold' => $threshold,
+        'sms'       => $get('low_credit_default_sms', '1') === '1',
+        'email'     => $get('low_credit_default_email', '0') === '1',
+    ];
+}
+
+function low_credit_default_save(bool $enabled, string $threshold, bool $sms, bool $email, int $actorUserId): bool {
+    $value = (int)profile_normalize_digits($threshold);
+    if ($value <= 0) {
+        return false;
+    }
+    set_setting('low_credit_default_threshold', (string)$value);
+    set_setting('low_credit_default_sms', $sms ? '1' : '0');
+    set_setting('low_credit_default_email', $email ? '1' : '0');
+    set_setting('low_credit_default_enabled', $enabled ? '1' : '0');
+    audit($actorUserId, 'low_credit.default_update', 'enabled=' . (int)$enabled . " threshold={$value} sms=" . (int)$sms . ' email=' . (int)$email);
+    return true;
+}
+
+/** 'default', 'custom' or 'off' for one organization's preferences (profile_notifications_get()). */
+function low_credit_mode(array $prefs): string {
+    if ((int)$prefs['low_credit_use_default'] === 1) {
+        return 'default';
+    }
+    return (int)$prefs['low_credit_alert_enabled'] === 1 ? 'custom' : 'off';
+}
+
+/** The threshold in force for an organization; 0 when it gets no alert. */
+function low_credit_threshold_for(array $prefs, array $default): int {
+    return match (low_credit_mode($prefs)) {
+        'default' => $default['enabled'] ? $default['threshold'] : 0,
+        'custom'  => (int)$prefs['low_credit_threshold'],
+        default   => 0,
+    };
+}
+
+/**
+ * How many active organizations are in each mode, for the admin card.
+ *
+ * @return array{default:int, custom:int, off:int}
+ */
+function low_credit_mode_counts(PDO $db): array {
+    $counts = ['default' => 0, 'custom' => 0, 'off' => 0];
+    $rows = $db->query(
+        "SELECT COALESCE(p.low_credit_use_default, 1) AS low_credit_use_default,
+                COALESCE(p.low_credit_alert_enabled, 0) AS low_credit_alert_enabled, COUNT(*) AS n
+         FROM ellsms_organizations o
+         LEFT JOIN ellsms_organization_notification_preferences p ON p.organization_id = o.id
+         WHERE o.status = 'active' GROUP BY 1, 2"
+    );
+    foreach ($rows as $row) {
+        $counts[low_credit_mode($row)] += (int)$row['n'];
+    }
+    return $counts;
+}
+
+/**
+ * Organizations that have an alert in force, with their current spendable balance; threshold and
+ * channels are already the ones in force (the default's or their own).
+ */
+function low_credit_alert_candidates(PDO $db, ?array $default = null): array {
+    $default ??= low_credit_default(true);
+    $followsDefault = $default['enabled']
+        ? "(COALESCE(p.low_credit_use_default, 1) = 1
+            AND EXISTS (SELECT 1 FROM ellsms_organization_memberships m
+                        JOIN ellsms_meta em ON em.user_id = m.user_id AND em.panel_access = 1 AND em.is_admin = 0
+                        WHERE m.organization_id = o.id AND m.role = 'owner' AND m.status = 'active')
+            AND EXISTS (SELECT 1 FROM ellsms_wallet_accounts wa
+                        JOIN ellsms_wallet_transactions t ON t.user_id = wa.user_id
+                         AND t.created_at >= CURRENT_TIMESTAMP - INTERVAL " . LOW_CREDIT_DEFAULT_ACTIVE_DAYS . " DAY
+                        WHERE wa.organization_id = o.id))"
+        : '0 = 1';
+    $rows = $db->query(
+        "SELECT o.id AS organization_id, COALESCE(p.low_credit_use_default, 1) AS low_credit_use_default,
+                COALESCE(p.low_credit_threshold, 0) AS low_credit_threshold,
+                COALESCE(p.sms_alert_enabled, 0) AS sms_alert_enabled, COALESCE(p.email_alert_enabled, 0) AS email_alert_enabled,
+                COALESCE(p.alert_mobile, '') AS alert_mobile, COALESCE(p.alert_email, '') AS alert_email,
+                COALESCE(p.low_credit_alert_count, 0) AS low_credit_alert_count, p.last_low_credit_alert_at,
                 o.name AS organization_name,
                 COALESCE((SELECT SUM(w.available_balance) FROM ellsms_wallet_accounts w
-                          WHERE w.organization_id = p.organization_id), 0) AS balance
-         FROM ellsms_organization_notification_preferences p
-         JOIN ellsms_organizations o ON o.id = p.organization_id AND o.status = 'active'
-         WHERE p.low_credit_alert_enabled = 1 AND p.low_credit_threshold > 0
-         ORDER BY p.organization_id"
+                          WHERE w.organization_id = o.id), 0) AS balance
+         FROM ellsms_organizations o
+         LEFT JOIN ellsms_organization_notification_preferences p ON p.organization_id = o.id
+         WHERE o.status = 'active'
+           AND ((p.low_credit_use_default = 0 AND p.low_credit_alert_enabled = 1 AND p.low_credit_threshold > 0)
+                OR {$followsDefault})
+         ORDER BY o.id"
     )->fetchAll();
+    foreach ($rows as &$row) {
+        if ((int)$row['low_credit_use_default'] === 1) {
+            $row['low_credit_threshold'] = $default['threshold'];
+            $row['sms_alert_enabled'] = (int)$default['sms'];
+            $row['email_alert_enabled'] = (int)$default['email'];
+        }
+    }
+    return $rows;
 }
 
 function low_credit_alert_owner(PDO $db, int $organizationId): ?array {
@@ -83,7 +187,7 @@ function low_credit_alert_claim(PDO $db, int $organizationId): bool {
     $st = $db->prepare(
         'UPDATE ellsms_organization_notification_preferences
          SET last_low_credit_alert_at = CURRENT_TIMESTAMP, low_credit_alert_count = low_credit_alert_count + 1
-         WHERE organization_id = ? AND low_credit_alert_enabled = 1
+         WHERE organization_id = ? AND (low_credit_use_default = 1 OR low_credit_alert_enabled = 1)
            AND low_credit_alert_count < ?
            AND (last_low_credit_alert_at IS NULL OR last_low_credit_alert_at <= CURRENT_TIMESTAMP - INTERVAL ? HOUR)'
     );
@@ -130,6 +234,11 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
             continue;
         }
 
+        if ((int)$row['low_credit_use_default'] === 1) {
+            // A customer who never opened these settings has no row yet; the claim needs one.
+            $db->prepare('INSERT IGNORE INTO ellsms_organization_notification_preferences (organization_id, low_credit_use_default) VALUES (?, 1)')
+               ->execute([$organizationId]);
+        }
         if (!low_credit_alert_claim($db, $organizationId)) {
             continue;
         }

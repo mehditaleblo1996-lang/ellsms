@@ -203,6 +203,44 @@ final class CustomerProfileHttpTest extends TestCase
         return (int)$row['id'];
     }
 
+    /* ================= Low-credit alert: the platform default and one customer's own ================= */
+
+    public function testAnAdminSetsTheDefaultLowCreditLimitAndOneCustomersOwn(): void
+    {
+        $admin = $this->sessionFor($this->adminId);
+        try {
+            $r = $this->request('POST', '/alerts.php', $admin, [
+                '_csrf' => $this->csrfFor($admin), 'do' => 'save_low_credit_default',
+                'low_credit_default_enabled' => '1', 'low_credit_default_threshold' => '750,000', 'low_credit_default_sms' => '1',
+            ]);
+            $this->assertSame(302, $r['code']);
+            $this->assertStringContainsString('value="750000"', $this->request('GET', '/alerts.php', $admin)['body']);
+
+            $owner = $this->sessionFor($this->ownerId, $this->organizationId);
+            $this->assertStringContainsString('پیش‌فرض سامانه (۷۵۰,۰۰۰ ریال)', $this->request('GET', '/profile.php', $owner)['body']);
+
+            $r = $this->request('POST', '/users.php', $admin, [
+                '_csrf' => $this->csrfFor($admin), 'do' => 'profile_notifications', 'id' => $this->ownerId,
+                'organization_id' => $this->organizationId, 'low_credit_mode' => 'custom',
+                'low_credit_threshold' => '120000', 'sms_alert_enabled' => '1',
+            ]);
+            $this->assertSame(302, $r['code']);
+            $prefs = profile_notifications_get($this->organizationId);
+            $this->assertSame('custom', low_credit_mode($prefs));
+            $this->assertSame(120000, (int)$prefs['low_credit_threshold']);
+            $page = $this->request('GET', '/users.php?edit=' . $this->ownerId, $admin)['body'];
+            $this->assertStringContainsString('<option value="custom" selected>', $page);
+
+            // A customer cannot reach the platform default.
+            $this->request('POST', '/alerts.php', $owner, [
+                '_csrf' => $this->csrfFor($owner), 'do' => 'save_low_credit_default', 'low_credit_default_threshold' => '1',
+            ]);
+            $this->assertSame('750000', setting_fresh('low_credit_default_threshold'));
+        } finally {
+            db()->exec("DELETE FROM ellsms_settings WHERE skey LIKE 'low\\_credit\\_default\\_%'");
+        }
+    }
+
     /* ================= Real multipart upload (STEP 46) ================= */
 
     public function testARealBrowserUploadIsStoredAndDownloadableByItsOwner(): void

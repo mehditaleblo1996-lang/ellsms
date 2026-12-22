@@ -541,7 +541,7 @@ function profile_address_save(int $organizationId, array $input, int $actorUserI
 
 function profile_notifications_get(int $organizationId): array {
     $empty = [
-        'organization_id' => $organizationId, 'low_credit_alert_enabled' => 0, 'low_credit_threshold' => 0,
+        'organization_id' => $organizationId, 'low_credit_use_default' => 1, 'low_credit_alert_enabled' => 0, 'low_credit_threshold' => 0,
         'email_alert_enabled' => 0, 'sms_alert_enabled' => 0, 'alert_email' => '', 'alert_mobile' => '',
     ];
     if ($organizationId <= 0) {
@@ -568,19 +568,22 @@ function profile_credit_level(int $credit, int $threshold): string {
     return '';
 }
 
-/** profile_credit_level() for the organization in use, by its saved low-credit alert threshold. */
+/** profile_credit_level() for the organization in use, by the low-credit threshold in force for it. */
 function profile_credit_level_for(int $credit, int $organizationId): string {
-    $prefs = profile_notifications_get($organizationId);
-    $threshold = (int)$prefs['low_credit_alert_enabled'] === 1 ? (int)$prefs['low_credit_threshold'] : 0;
-    return profile_credit_level($credit, $threshold);
+    return profile_credit_level($credit, low_credit_threshold_for(profile_notifications_get($organizationId), low_credit_default()));
 }
 
+/**
+ * Saves an organization's low-credit alert. $input['low_credit_mode'] is 'default', 'custom' or 'off'
+ * (low_credit_mode()); without it, the older low_credit_alert_enabled flag means custom or off.
+ */
 function profile_notifications_save(int $organizationId, array $input, int $actorUserId): array {
     if ($organizationId <= 0) {
         return ['ok' => false, 'reason' => 'invalid_organization'];
     }
     $threshold = (int)profile_normalize_digits((string)($input['low_credit_threshold'] ?? '0'));
-    if ($threshold < 0) {
+    $mode = (string)($input['low_credit_mode'] ?? (!empty($input['low_credit_alert_enabled']) ? 'custom' : 'off'));
+    if (!in_array($mode, ['default', 'custom', 'off'], true) || ($mode === 'custom' && $threshold <= 0)) {
         return ['ok' => false, 'reason' => 'invalid_threshold'];
     }
     $alertMobile = profile_normalize_digits((string)($input['alert_mobile'] ?? ''));
@@ -589,11 +592,13 @@ function profile_notifications_save(int $organizationId, array $input, int $acto
         return ['ok' => false, 'reason' => 'invalid_email'];
     }
 
+    $before = profile_notifications_get($organizationId);
     db()->prepare(
         'INSERT INTO ellsms_organization_notification_preferences
-           (organization_id, low_credit_alert_enabled, low_credit_threshold, email_alert_enabled, sms_alert_enabled, alert_email, alert_mobile)
-         VALUES (?,?,?,?,?,?,?)
+           (organization_id, low_credit_use_default, low_credit_alert_enabled, low_credit_threshold, email_alert_enabled, sms_alert_enabled, alert_email, alert_mobile)
+         VALUES (?,?,?,?,?,?,?,?)
          ON DUPLICATE KEY UPDATE
+           low_credit_use_default = VALUES(low_credit_use_default),
            low_credit_alert_enabled = VALUES(low_credit_alert_enabled),
            low_credit_threshold = VALUES(low_credit_threshold),
            email_alert_enabled = VALUES(email_alert_enabled),
@@ -601,7 +606,8 @@ function profile_notifications_save(int $organizationId, array $input, int $acto
            alert_email = VALUES(alert_email), alert_mobile = VALUES(alert_mobile)'
     )->execute([
         $organizationId,
-        !empty($input['low_credit_alert_enabled']) ? 1 : 0,
+        $mode === 'default' ? 1 : 0,
+        $mode === 'custom' ? 1 : 0,
         $threshold,
         !empty($input['email_alert_enabled']) ? 1 : 0,
         !empty($input['sms_alert_enabled']) ? 1 : 0,
@@ -609,8 +615,15 @@ function profile_notifications_save(int $organizationId, array $input, int $acto
         $alertMobile,
     ]);
 
-    audit($actorUserId, 'profile.notifications_update', "org={$organizationId} threshold={$threshold}");
-    Logger::info('profile.notifications_updated', ['organization_id' => $organizationId, 'actor_user_id' => $actorUserId, 'threshold' => $threshold]);
+    // A new threshold is a new alert: what was already sent for the old one must not hold it back.
+    if (low_credit_mode($before) !== $mode || ($mode === 'custom' && (int)$before['low_credit_threshold'] !== $threshold)) {
+        db()->prepare('UPDATE ellsms_organization_notification_preferences
+                       SET low_credit_alert_count = 0, last_low_credit_alert_at = NULL WHERE organization_id = ?')
+            ->execute([$organizationId]);
+    }
+
+    audit($actorUserId, 'profile.notifications_update', "org={$organizationId} mode={$mode} threshold={$threshold}");
+    Logger::info('profile.notifications_updated', ['organization_id' => $organizationId, 'actor_user_id' => $actorUserId, 'mode' => $mode, 'threshold' => $threshold]);
     return ['ok' => true];
 }
 
@@ -850,7 +863,7 @@ function profile_error_message(string $reason): string {
         'city_not_in_province'        => 'شهر انتخاب‌شده در استان انتخاب‌شده نیست.',
         'invalid_birth_city'          => 'شهر محل تولد را از فهرست انتخاب کنید.',
         'birth_date_in_future'        => 'تاریخ تولد نمی‌تواند در آینده باشد.',
-        'invalid_threshold'           => 'آستانه‌ی اعتبار نامعتبر است.',
+        'invalid_threshold'           => 'آستانه‌ی اعتبار نامعتبر است؛ برای آستانه‌ی اختصاصی مبلغی بیشتر از صفر (ریال) بنویسید.',
         'invalid_email'               => 'ایمیل اعلان معتبر نیست.',
         'expiry_before_start'         => 'تاریخ انقضا نمی‌تواند پیش از تاریخ شروع فعالیت باشد.',
         'representative_not_a_member' => 'نماینده‌ی قانونی باید عضو همین سازمان باشد.',

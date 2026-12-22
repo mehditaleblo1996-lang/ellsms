@@ -35,6 +35,8 @@ function profile_status_for_organization(int $organizationId): array {
     $profile = profile_organization_get($organizationId);
     $address = profile_address_get($organizationId);
     $notifications = profile_notifications_get($organizationId);
+    $lowCreditDefault = low_credit_default();
+    $lowCreditThreshold = low_credit_threshold_for($notifications, $lowCreditDefault);
     $completeness = profile_organization_completeness($profile, $address);
 
     $documents = profile_documents_list(['organization' => $organizationId], false);
@@ -54,10 +56,11 @@ function profile_status_for_organization(int $organizationId): array {
         'document_types'    => $presentTypes,
         'documents_missing' => array_values(array_diff(array_keys(PROFILE_ORGANIZATION_DOCUMENT_TYPES), $presentTypes)),
         'low_credit_alert'  => [
-            'enabled'   => (bool)$notifications['low_credit_alert_enabled'],
-            'threshold' => (int)$notifications['low_credit_threshold'],
-            'email'     => (bool)$notifications['email_alert_enabled'],
-            'sms'       => (bool)$notifications['sms_alert_enabled'],
+            'mode'      => low_credit_mode($notifications),
+            'enabled'   => $lowCreditThreshold > 0,
+            'threshold' => $lowCreditThreshold,
+            'email'     => low_credit_mode($notifications) === 'default' ? $lowCreditDefault['email'] : (bool)$notifications['email_alert_enabled'],
+            'sms'       => low_credit_mode($notifications) === 'default' ? $lowCreditDefault['sms'] : (bool)$notifications['sms_alert_enabled'],
         ],
     ];
 }
@@ -128,7 +131,7 @@ foreach (array_merge(isset($report['organization']) ? [$report['organization']] 
     printf("  active documents  %d\n", $o['documents_active']);
     if ($o['documents_missing']) printf("  missing documents %s\n", implode(', ', $o['documents_missing']));
     if ($o['missing'])           printf("  missing fields    %s\n", implode('، ', $o['missing']));
-    printf("  low-credit alert  %s (threshold %d)\n", $o['low_credit_alert']['enabled'] ? 'on' : 'off', $o['low_credit_alert']['threshold']);
+    printf("  low-credit alert  %s, %s (threshold %d)\n", $o['low_credit_alert']['enabled'] ? 'on' : 'off', $o['low_credit_alert']['mode'], $o['low_credit_alert']['threshold']);
 }
 
 foreach ($report['members'] ?? [] as $m) {
