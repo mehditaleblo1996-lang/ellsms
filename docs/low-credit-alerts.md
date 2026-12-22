@@ -56,7 +56,7 @@ SMS go out from the system line (`default_originator`) and are not charged to th
 | `ellsms_settings` | `low_credit_default_enabled` | off |
 | | `low_credit_default_threshold` (Rial) | 500000 |
 | | `low_credit_default_sms` / `low_credit_default_email` | on / off |
-| | `low_credit_alert_template` — `{name}`, `{credit}`, `{threshold}` | built-in Persian text |
+| | `low_credit_alert_template` — `{name}`, `{credit}`, `{threshold}` | «اعتبار شما {credit} میباشد و رو به اتمام است.» and «داتیس رایان» on the next line |
 | | `low_credit_alert_notify_admins` = `1` also tells the platform admins | off |
 | `.env` | `LOW_CREDIT_ALERT_CHECK_SECONDS` (0 = the worker never checks) | 300 |
 | | `LOW_CREDIT_ALERT_PERIOD_HOURS` | 24 |
