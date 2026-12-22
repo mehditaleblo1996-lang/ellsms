@@ -452,23 +452,23 @@ function manual_payment_validate_input(string $method, array $option, array $inp
 
 /**
  * Records a customer's manual payment: payment + invoice + manual row, in one transaction, then
- * tells whoever reviews it. $credits is the Rial added to the wallet on approval (before VAT); the
- * customer pays the invoice total. $attachment is the $_FILES entry of the receipt / cheque image
- * (required for a cheque, optional for card and account, not taken for cash).
+ * tells whoever reviews it. $count is the number of SMS bought (app/CreditPurchase.php): the
+ * wallet gets count × tariff on approval; the customer pays the invoice total. $attachment is the
+ * $_FILES entry of the receipt / cheque image (required for a cheque, optional for card and account, not taken
+ * for cash).
  *
  * @return array{ok:bool, reason?:string, invoice_id?:int, manual_id?:int, total?:int}
  */
-function manual_payment_submit(array $user, string $method, int $credits, array $input, ?array $attachment): array {
+function manual_payment_submit(array $user, string $method, int $count, array $input, ?array $attachment): array {
     if (!manual_payments_available()) return ['ok' => false, 'reason' => 'not_migrated'];
     $userId = (int)$user['id'];
     $options = manual_payment_options_for($userId);
     if (!isset($options[$method])) return ['ok' => false, 'reason' => 'method_unavailable'];
     $option = $options[$method];
-    if ($credits <= 0) return ['ok' => false, 'reason' => 'amount'];
-
-    $taxPercent = billing_tax_percent();
-    $total = $credits + billing_calculate_tax($credits, $taxPercent);
-    $validated = manual_payment_validate_input($method, $option, $input, $total);
+    $quote = credit_purchase_quote($user, $count);
+    if (!$quote['ok']) return $quote;
+    $credits = $quote['credits'];
+    $validated = manual_payment_validate_input($method, $option, $input, $quote['total']);
     if (!$validated['ok']) return $validated;
     $data = $validated['data'];
 
@@ -489,20 +489,15 @@ function manual_payment_submit(array $user, string $method, int $credits, array 
 
     $organizationId = isset($user['organization_id']) && $user['organization_id'] !== null ? (int)$user['organization_id'] : null;
     try {
-        $result = db_transaction(function (PDO $db) use ($userId, $organizationId, $method, $credits, $option, $data, $file): array {
+        $result = db_transaction(function (PDO $db) use ($userId, $organizationId, $method, $credits, $quote, $option, $data, $file): array {
             $db->prepare('INSERT INTO ellsms_payments (user_id, organization_id, credits, amount_rial, gateway) VALUES (?,?,?,?,?)')
-               ->execute([$userId, $organizationId, $credits, $credits, $method]);
+               ->execute([$userId, $organizationId, $credits, $quote['total'], $method]);
             $paymentId = (int)$db->lastInsertId();
-            $invoice = billing_invoice_create($paymentId, $organizationId, $userId, 'credit', [[
-                'item_type' => 'sms_credit', 'reference_code' => null,
-                'description' => 'خرید ' . number_format($credits) . ' ریال اعتبار پیامک (' . MANUAL_PAYMENT_METHODS[$method] . ')',
-                'quantity' => 1, 'unit_price' => $credits,
-            ]]);
+            $invoice = credit_purchase_invoice($paymentId, $organizationId, $userId, $quote, ' (' . MANUAL_PAYMENT_METHODS[$method] . ')');
             if (!$invoice['ok']) {
                 throw new RuntimeException('manual_payment_invoice_failed:' . ($invoice['reason'] ?? ''));
             }
             $total = (int)$invoice['total_amount'];
-            $db->prepare('UPDATE ellsms_payments SET amount_rial = ? WHERE id = ?')->execute([$total, $paymentId]);
 
             $columns = [
                 'payment_id' => $paymentId, 'user_id' => $userId, 'organization_id' => $organizationId, 'method' => $method,
@@ -510,7 +505,7 @@ function manual_payment_submit(array $user, string $method, int $credits, array 
             ] + $data;
             $db->prepare('INSERT INTO ellsms_manual_payments (' . implode(',', array_keys($columns)) . ') VALUES (' . implode(',', array_fill(0, count($columns), '?')) . ')')
                ->execute(array_values($columns));
-            return ['ok' => true, 'manual_id' => (int)$db->lastInsertId(), 'invoice_id' => (int)$invoice['invoice_id'],
+            return ['ok' => true, 'credits' => $credits, 'manual_id' => (int)$db->lastInsertId(), 'invoice_id' => (int)$invoice['invoice_id'],
                     'invoice_number' => (string)$invoice['invoice_number'], 'total' => $total, 'payment_id' => $paymentId];
         });
     } catch (Throwable $e) {
@@ -737,14 +732,13 @@ function manual_payment_error_message(string $reason): string {
     return [
         'not_migrated'             => 'روش‌های پرداخت دستی هنوز نصب نشده‌اند (مهاجرت 2026_10_25_manual_payments.sql).',
         'method_unavailable'       => 'این روش پرداخت در حال حاضر فعال نیست.',
-        'amount'                   => 'مبلغ معتبر نیست.',
         'destination'              => 'کارت یا حساب مقصد را انتخاب کنید.',
         'document_number'          => 'شماره سند / پیگیری را وارد کنید.',
         'paid_on'                  => 'تاریخ پرداخت معتبر نیست.',
         'paid_time'                => 'ساعت پرداخت را به شکل ۱۴:۳۰ وارد کنید.',
         'paid_in_future'           => 'تاریخ و ساعت پرداخت نمی‌تواند در آینده باشد.',
         'paid_too_old'             => 'تاریخ پرداخت بیش از یک سال پیش است.',
-        'cheque_amount'            => 'مبلغ چک باید دقیقاً برابر مبلغ قابل پرداخت (با ارزش افزوده) باشد.',
+        'cheque_amount'            => 'مبلغ چک باید دقیقاً برابر مبلغ قابل پرداخت (با ارزش افزوده و درآمد عمومی دولت) باشد.',
         'cheque_bank'              => 'بانک چک را انتخاب کنید.',
         'cheque_branch_code'       => 'کد شعبه را وارد کنید.',
         'cheque_owner_name'        => 'نام صاحب حساب را وارد کنید.',

@@ -9,14 +9,15 @@ Next to the online gateway (ZarinPal), a customer can buy credit on **/billing/c
 | نقدی | document/receipt number, date and time, description |
 | پرداخت چک | destination account, document number, date and time, cheque amount, bank, branch code, due date, owner name, national id / company id, owner Sheba, Sayad number, serial, series, cheque image (required), description |
 
-The customer enters the credit amount; VAT is added exactly as for an online purchase and the page
+The customer enters the number of SMS; it is priced, and VAT and public revenue are added, exactly as for
+an online purchase ([credit-purchase](credit-purchase.md)), and the page
 shows the amount to transfer (a cheque must be written for exactly that total).
 
 Page layout (`public/buy-credit.php`, styles under `.pay-*` in `public/assets/css/style.css`): the
-right column holds numbered steps — ۱ «روش پرداخت» (method tiles), ۲ «مبلغ اعتبار» (package chips
-from `credit_packages`, the amount field in Rial with its Toman value in words), ۳ «درگاه پرداخت»
+right column holds numbered steps — ۱ «روش پرداخت» (method tiles), ۲ «تعداد پیامک» (package chips
+from `sms_count_packages`, the count field with its value in words), ۳ «درگاه پرداخت»
 (online) or «مشخصات پرداخت» (manual fields). The left column is a sticky «خلاصه‌ی پرداخت» card:
-current credit, credit amount, VAT, the payable total, the pay button, and under it a small line saying that paying accepts «قوانین و مقررات» and «شرایط انصراف و بازگشت وجه» (both linked; there is no checkbox). Below
+current credit, number of SMS, Hamrah-e Aval tariff, credit to be added, VAT, public revenue, the payable total, the pay button, and under it a small line saying that paying accepts «قوانین و مقررات» and «شرایط انصراف و بازگشت وجه» (both linked; there is no checkbox). Below
 1100px the columns stack. «تاریخچه‌ی پرداخت‌ها» (last 30 payments with their invoice) follows the form.
 
 Code: `app/ManualPayments.php`, `public/buy-credit.php`, the review/settings page body

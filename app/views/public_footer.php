@@ -135,7 +135,7 @@
 })();
 
 (function () {
-  // «درباره ما» submenu. On a wide screen with a mouse it opens on hover; anywhere, the chevron
+  // «محصولات» and «درباره ما» submenus. On a wide screen with a mouse it opens on hover; anywhere, the chevron
   // button toggles it (aria-expanded). Escape closes it and returns focus to the button (and stops
   // there, so a second Escape is what closes the phone menu); a click or focus outside closes it.
   var wide = window.matchMedia ? window.matchMedia('(hover: hover) and (min-width: 981px)') : { matches: false };

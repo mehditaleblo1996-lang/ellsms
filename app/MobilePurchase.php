@@ -3,7 +3,7 @@
  * ELLSMS — credit purchase and the operator report in the Android app (docs/mobile-app.md
  * «Credit purchase» and «Operator report»).
  *
- * Purchase: the app shows the amount / packages / VAT natively and starts an online payment exactly as
+ * Purchase: the app shows the number of SMS, packages and invoice amounts natively and starts an online payment exactly as
  * public/buy-credit.php does (payment_start_online_credit_purchase()). The gateway itself runs inside
  * the app's web view: the app opens /mobile/pay?payment_id=… (public/mobile-pay.php) through the one-time /mobile/sso
  * hand-off, that page sends the (now signed-in) web view to the gateway, and the gateway returns to the
@@ -45,7 +45,7 @@ function mobile_payment_payload(array $p, ?array $manual = null): array {
     ];
 }
 
-/** GET /purchase — minimum, packages, VAT, the gateway, and the user's recent payments. */
+/** GET /purchase — tariff, minimum and suggested numbers of SMS, VAT and public revenue, the gateway, and the user's recent payments. */
 function mobile_handle_purchase_meta(array $ctx, array $params): void {
     $me = $ctx['me'];
     mobile_purchase_gate($me);
@@ -53,10 +53,19 @@ function mobile_handle_purchase_meta(array $ctx, array $params): void {
     $st->execute([(int)$me['id']]);
     $payments = $st->fetchAll();
     $manual = manual_payments_for_payments(array_column($payments, 'id'));
+    $unit = credit_purchase_available() ? credit_purchase_tariff($me) : null;
+    $minCount = $unit !== null ? credit_purchase_min_count($me, $unit) : 0;
+    $counts = $unit !== null ? credit_purchase_packages($minCount) : [];
+    $base = static fn(int $count): int => sms_pricing_cost_for_segments($count, (int)$unit);
     mobile_ok([
         'balance' => wallet_balance((int)$me['id']),
-        'min' => (int)setting('min_credit_purchase', '100000'),
-        'packages' => array_values(array_filter(array_map('intval', explode(',', (string)setting('credit_packages', ''))))),
+        'unit_price' => $unit !== null ? $unit / SMS_PRICE_SCALE : null,
+        'min_count' => $minCount,
+        'count_packages' => $counts,
+        'public_revenue_per_sms' => CREDIT_PURCHASE_PUBLIC_REVENUE_RIAL,
+        // The same two in Rial before VAT, for installed app versions that ask for an amount.
+        'min' => $unit !== null ? $base($minCount) : (int)setting('min_credit_purchase', '100000'),
+        'packages' => array_map($base, $counts),
         'tax_percent' => billing_tax_percent(),
         'gateway_label' => payment_gateway_label(payment_gateway_name()),
         'manual_available' => manual_payment_options_for((int)$me['id']) !== [],
@@ -65,24 +74,33 @@ function mobile_handle_purchase_meta(array $ctx, array $params): void {
 }
 
 /**
- * POST /purchase — {credits, preview?}. preview → {credits, tax, total} without creating anything;
+ * POST /purchase — {count, preview?}. preview → {count, unit_price, credits, tax, public_revenue, total}
+ * without creating anything;
  * otherwise starts the online payment and answers {payment_id, invoice_id, total, pay_path}.
+ *
+ * Installed app versions send {credits} (Rial before VAT) instead: it buys the fewest SMS whose price
+ * reaches that amount, on the same invoice formula.
  */
 function mobile_handle_purchase(array $ctx, array $params): void {
     $me = $ctx['me'];
     mobile_purchase_gate($me);
-    $credits = max(0, (int)str_replace([',', '٬'], '', from_persian_digits(mobile_str($ctx['body'], 'credits', 20))));
-    $min = (int)setting('min_credit_purchase', '100000');
-    if ($credits < $min) {
-        mobile_fail(422, ApiResponse::CODE_VALIDATION_FAILED, 'حداقل مبلغ خرید ' . to_persian_digits(number_format($min)) . ' ریال است.', ['credits' => 'min']);
+    $number = static fn(string $key): int => max(0, (int)str_replace([',', '٬'], '', from_persian_digits(mobile_str($ctx['body'], $key, 20))));
+    $field = isset($ctx['body']['count']) ? 'count' : 'credits';
+    $count = $number($field);
+    if ($field === 'credits') {
+        $unit = credit_purchase_available() ? credit_purchase_tariff($me) : null;
+        $count = $unit !== null ? credit_purchase_count_for_rial(min($count, 100_000_000_000), $unit) : 0;
     }
-    if ($credits > 100_000_000_000) mobile_fail(422, ApiResponse::CODE_VALIDATION_FAILED, 'مبلغ خرید بیش از حد مجاز است.', ['credits' => 'max']);
+    $quote = credit_purchase_quote($me, $count);
+    if (!$quote['ok']) {
+        mobile_fail(422, ApiResponse::CODE_VALIDATION_FAILED, credit_purchase_error_message($quote), [$field => (string)$quote['reason']]);
+    }
     if (!empty($ctx['body']['preview'])) {
-        $tax = billing_calculate_tax($credits, billing_tax_percent());
-        mobile_ok(['credits' => $credits, 'tax' => $tax, 'total' => $credits + $tax]);
+        mobile_ok(['count' => $count, 'unit_price' => $quote['unit_millicredits'] / SMS_PRICE_SCALE, 'credits' => $quote['credits'],
+            'tax' => $quote['tax'], 'public_revenue' => $quote['public_revenue'], 'total' => $quote['total']]);
         return;
     }
-    $r = payment_start_online_credit_purchase($me, $credits);
+    $r = payment_start_online_credit_purchase($me, $count);
     if (!$r['ok']) mobile_fail(502, ApiResponse::CODE_VALIDATION_FAILED, (string)$r['error']);
     mobile_ok([
         'payment_id' => (int)$r['payment_id'],

@@ -1,47 +1,66 @@
-<?php /* «خدمات ابری و زیرساختی» scene: a cloud above blinking server racks, data flowing both ways, a globe (domain) and a storage cylinder filling. */ ?>
-<svg viewBox="0 0 440 340" class="ps-svg" role="presentation">
-  <defs>
-    <linearGradient id="psCloudG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#15c3d2"/><stop offset="1" stop-color="#0e7c85"/></linearGradient>
-    <radialGradient id="psCloudGlow"><stop offset="0" stop-color="#12abb9" stop-opacity=".4"/><stop offset="1" stop-color="#12abb9" stop-opacity="0"/></radialGradient>
-    <clipPath id="psCloudDb"><path d="M318 236v52c0 8 18 14 40 14s40-6 40-14v-52"/></clipPath>
-  </defs>
-  <circle cx="220" cy="150" r="160" fill="url(#psCloudGlow)" class="ps-breathe"/>
-  <!-- cloud -->
-  <g class="ps-float">
-    <path d="M150 112c-22 0-38-15-38-34s16-33 36-33c6-22 26-36 50-36 26 0 47 17 52 40 3-1 7-1 10-1 22 0 39 15 39 32s-17 32-39 32Z" fill="rgba(18, 171, 185,.14)" stroke="url(#psCloudG)" stroke-width="3"/>
-    <text x="214" y="86" text-anchor="middle" class="ps-label" fill="#c5eef2">Cloud</text>
-  </g>
-  <!-- data lines -->
-  <?php foreach ([150, 220, 290] as $i => $x): ?>
-  <path d="M<?= $x ?> 120 V 176" class="ps-flow is-cyan" style="--d:<?= $i * .3 ?>s"/>
-  <path d="M<?= $x + 10 ?> 176 V 120" class="ps-flow is-cyan is-rev" style="--d:<?= $i * .3 + .5 ?>s"/>
-  <?php endforeach; ?>
-  <!-- racks -->
-  <?php foreach ([118, 188, 258] as $i => $x): ?>
-  <g transform="translate(<?= $x ?> 176)">
-    <rect width="64" height="112" rx="8" fill="#141618" stroke="rgba(21, 195, 210,.45)" stroke-width="1.5"/>
-    <?php for ($r = 0; $r < 4; $r++): $y = 10 + $r * 25; ?>
-    <rect x="7" y="<?= $y ?>" width="50" height="18" rx="4" fill="#1f2326"/>
-    <circle cx="16" cy="<?= $y + 9 ?>" r="3" fill="#48cbd7" class="ps-blink" style="--d:<?= ($i * 4 + $r) * .23 ?>s"/>
-    <circle cx="26" cy="<?= $y + 9 ?>" r="3" fill="#15c3d2" class="ps-blink" style="--d:<?= ($i * 4 + $r) * .37 + .2 ?>s"/>
-    <rect x="34" y="<?= $y + 7 ?>" width="18" height="4" rx="2" fill="#15464a"/>
-    <?php endfor; ?>
-  </g>
-  <?php endforeach; ?>
-  <!-- globe (domain) -->
-  <g transform="translate(70 230)">
-    <circle r="34" fill="rgba(18, 171, 185,.1)" stroke="url(#psCloudG)" stroke-width="2.5"/>
-    <ellipse rx="14" ry="34" fill="none" stroke="#93dfe6" stroke-width="1.5" class="ps-globe"/>
-    <path d="M-34 0h68M-30 -16h60M-30 16h60" stroke="#93dfe6" stroke-width="1.2" opacity=".7"/>
-    <rect x="-30" y="42" width="60" height="18" rx="9" fill="#141618" stroke="rgba(21, 195, 210,.45)"/>
-    <text y="55" text-anchor="middle" class="ps-label ps-small" fill="#93dfe6">www.ir</text>
-  </g>
-  <!-- storage -->
-  <g>
-    <rect x="318" y="236" width="80" height="66" fill="#141618" clip-path="url(#psCloudDb)"/>
-    <rect x="318" y="236" width="80" height="66" fill="url(#psCloudG)" opacity=".55" clip-path="url(#psCloudDb)" class="ps-fill"/>
-    <path d="M318 236v52c0 8 18 14 40 14s40-6 40-14v-52" fill="none" stroke="url(#psCloudG)" stroke-width="2.5"/>
-    <ellipse cx="358" cy="236" rx="40" ry="13" fill="#1f2326" stroke="url(#psCloudG)" stroke-width="2.5"/>
-    <path d="M330 262c8 6 48 6 56 0" stroke="#c5eef2" stroke-width="1.2" fill="none" opacity=".5"/>
-  </g>
-</svg>
+<?php
+/* Physical cloud infrastructure, two real documentary photographs with a conceptual
+   service network overlaid. No live telemetry or ownership claim. */
+$cloudServices = [
+    ['server', 'سرور مجازی (VPS)', 'منابع پردازشی', 'M3 4h18v7H3zM6 7.5h.01M10 7.5h8M3 14h18v6H3zM6 17h.01M10 17h8'],
+    ['web', 'هاست و دامنه', 'میزبانی وب', 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20zM2 12h20M12 2c5 5 5 15 0 20-5-5-5-15 0-20z'],
+    ['storage', 'فضای ذخیره‌سازی', 'نگهداری داده', 'M4 5c0-4 16-4 16 0s-16 4-16 0zM4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0'],
+    ['backup', 'پایش و پشتیبان‌گیری', 'تداوم سرویس', 'M3 12h4l3-7 4 14 3-7h4'],
+];
+?>
+<div class="dx-scene dx-cloud-photo" data-lp-prod-scene data-cloud-motion role="group" aria-label="نمایش مفهومی مسیر خدمات ابری">
+  <img class="cloud-rack-img" src="<?= e(asset_url('/assets/img/home/cloud/racks-480.webp')) ?>"
+    srcset="<?= e(asset_url('/assets/img/home/cloud/racks-480.webp')) ?> 480w, <?= e(asset_url('/assets/img/home/cloud/racks-960.webp')) ?> 960w"
+    sizes="(max-width:640px) 90vw,(max-width:960px) 620px,530px"
+    width="960" height="768" loading="lazy" decoding="async" alt="عکس نمونهٔ رک‌های واقعی مرکز پردازش داده؛ منبع CSIRO">
+  <div class="cloud-photo-shade" aria-hidden="true"></div>
+  <header class="cloud-scene-top">
+    <span class="cloud-demo-label"><i aria-hidden="true"></i> نمایش مفهومی</span>
+    <button class="cloud-motion-toggle" type="button" data-cloud-toggle aria-pressed="false" aria-label="توقف حرکت در نمایش خدمات ابری">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="cloud-pause-icon" d="M7 5v10M13 5v10"/><path class="cloud-play-icon" d="m7 4 8 6-8 6z"/></svg><span data-cloud-toggle-label>توقف حرکت</span>
+    </button>
+  </header>
+  <div class="cloud-physical-label"><span>زیرساخت واقعی</span><strong>رک‌های پردازش داده</strong></div>
+  <div class="cloud-power-inset">
+    <img src="<?= e(asset_url('/assets/img/home/cloud/power-200.webp')) ?>"
+      srcset="<?= e(asset_url('/assets/img/home/cloud/power-200.webp')) ?> 200w, <?= e(asset_url('/assets/img/home/cloud/power-400.webp')) ?> 400w"
+      sizes="(max-width:640px) 115px,165px" width="400" height="248" loading="lazy" decoding="async"
+      alt="عکس نمونهٔ تجهیزات مدیریت برق مرکز دادهٔ NERSC">
+    <span>نمونهٔ مدیریت برق</span>
+  </div>
+  <svg class="cloud-signal-map" viewBox="0 0 520 400" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <?php foreach ([
+      'M124 129H174L217 172H260V246L136 265',
+      'M124 129H174L217 172H260V246L384 265',
+      'M431 162V189L260 215V326L136 340',
+      'M431 162V189L260 215V326L384 340',
+    ] as $i => $path): ?>
+      <path d="<?= e($path) ?>" class="cloud-signal-base" pathLength="100"/>
+      <path d="<?= e($path) ?>" class="cloud-signal-flow" pathLength="100" style="--n:<?= $i ?>"/>
+    <?php endforeach; ?>
+    <?php foreach ([[124,129],[260,215],[431,162]] as $i => [$cx,$cy]): ?>
+      <circle cx="<?= $cx ?>" cy="<?= $cy ?>" r="4" class="cloud-signal-node"/>
+      <circle cx="<?= $cx ?>" cy="<?= $cy ?>" r="7" class="cloud-signal-ring" style="--n:<?= $i ?>"/>
+    <?php endforeach; ?>
+  </svg>
+  <div class="cloud-central-hub">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 19a5 5 0 0 1-.7-9.9A6.2 6.2 0 0 1 18 10.1 4.5 4.5 0 0 1 17.8 19z"/></svg>
+    <div><small>Cloud platform</small><strong>توزیع منابع ابری</strong></div>
+  </div>
+  <ul class="cloud-service-nodes" aria-label="اجزای نمونه خدمات ابری">
+    <?php foreach ($cloudServices as $i => [$key,$title,$sub,$d]): ?>
+      <li class="cloud-service-node" style="--n:<?= $i ?>">
+        <span class="cloud-service-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="<?= e($d) ?>"/></svg></span>
+        <span><strong><?= e($title) ?></strong><small><?= e($sub) ?></small></span><i aria-hidden="true"></i>
+      </li>
+    <?php endforeach; ?>
+  </ul>
+</div>
+<details class="dx-cloud-credits">
+  <summary>تصاویر نمونه هستند؛ اعتبار عکس‌های واقعی</summary>
+  <p>تصاویر برای نمایش مفهومی‌اند و به معنای مالکیت داتیس بر این تجهیزات نیستند. نسخه‌های وب برش، تغییر اندازه و فشرده شده‌اند.</p>
+  <ul>
+    <li>رک‌های سرور: <bdi dir="ltr">CSIRO</bdi> — <a href="https://commons.wikimedia.org/wiki/File:CSIRO_ScienceImage_2042_A_row_of_computer_servers_in_a_server_rack.jpg">عکس اصلی</a> | <a href="https://creativecommons.org/licenses/by/3.0/"><bdi dir="ltr">CC BY 3.0</bdi></a></li>
+    <li>تجهیزات برق: <bdi dir="ltr">Derrick Coetzee</bdi> — <a href="https://commons.wikimedia.org/wiki/File:UPS_Power_Management_Module,_racks_with_network_cabling_in_NERSC_data_center.jpg">عکس اصلی</a> | <a href="https://creativecommons.org/publicdomain/zero/1.0/"><bdi dir="ltr">CC0 1.0</bdi></a></li>
+  </ul>
+</details>

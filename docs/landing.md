@@ -3,15 +3,19 @@
 The marketing home page that visitors who are not logged in see at the site root. A reseller's own
 host has no landing page: it opens on the login (`reseller_brand_for_host()`).
 
-It is built as a short guided story rather than a catalogue: a brand statement (the page's h1), the cinematic hero core with a click-to-explain card per service line, three showcases (SMS, cloud, AI), the IT and
-telephony panels, customers, FAQ and a closing call to action.
+It opens on the **ecosystem scene**: five service buildings wired by optical cables to a central DATIS
+plinth, with the page's h1 beside it, then the graphite band «هر مشتری، پیام خودش» with a phone. Below come
+three showcases (SMS, cloud, AI), the IT and telephony panels, customers, FAQ and a closing call to action.
 
 | File | What |
 |---|---|
-| `public/landing.php` | The page: every section below, the `$customers` list, and two small inline scripts (on-screen animation trigger plus the cards' pointer spotlight; the hero core's orbit and pointer tilt) |
-| `app/views/public_header.php` / `public_footer.php` | Shared public chrome: the floating nav (with the «درباره ما» submenu, see [about.md](about.md)), footer, scroll progress, `.lp-reveal` fade-in, and `--lp-nav-h` (the nav's measured height, used for anchor offsets). The header preloads the two main Estedad weights, takes an optional `$extraStyles` list of extra stylesheets for one page and an optional `$lpNavCurrent` (`'about'` / `'contact'`) that marks that nav link `aria-current="page"`. The footer's trust badges (ساماندهی، اینماد، the ecunion.ir «عضو اتحادیه کشوری کسب و کارهای مجازی» badge, which opens ecunion.ir's verification popup, and the «سازمان نظام صنفی رایانه‌ای کشور — استان تهران» badge, which for now links to the site's home page (`/`) — the company's member page on tehran.irannsr.org is kept commented out in `legal_nsr_badge_html()` to restore later; its green emblem and calligraphic caption are `public/assets/img/nsr-tehran-emblem.png` / `nsr-tehran-text.png`, the caption drawn as an SVG mask in the footer's text colour) come from `legal_trust_badges_html()` in `app/Legal.php` and are shared with the panel footer. The اینماد badge is the site's real eNamad seal (id `8308816`, constants `LEGAL_ENAMAD_ID` / `LEGAL_ENAMAD_CODE`): an image from `trustseal.enamad.ir` linked to its verification page, which is why the Content-Security-Policy `img-src` allows `https://trustseal.enamad.ir`. |
-| `public/assets/css/style.css` | Design tokens of the public pages (`.lp-body`), the floating nav, footer, FAQ list, customer rail, `.lp-reveal` |
-| `public/assets/css/home.css` | Everything specific to this page (prefix `.dx-`): intro, hero stage and its 3D core with the explanation card, showcases, IT/telephony panels, the visual layer (glows, spotlight, floating chips), FAQ layout, CTA. Loaded only by `landing.php`. |
+| `public/landing.php` | The page: every section below, the `$customers` list, and two small inline scripts (on-screen animation triggers plus the cards' pointer spotlight; the IT / telephony carousels) |
+| `app/views/public_header.php` / `public_footer.php` | Shared public chrome: the nav bar (with the «محصولات» submenu, `$productsMenu`, and the «درباره ما» submenu, see [about.md](about.md)), footer, scroll progress, `.lp-reveal` fade-in, and `--lp-nav-h` (the nav's measured height, used for anchor offsets). The header preloads the two main Estedad weights, takes an optional `$extraStyles` list of extra stylesheets for one page and an optional `$lpNavCurrent` (`'about'` / `'contact'`) that marks that nav link `aria-current="page"`. The footer's trust badges (ساماندهی، اینماد، the ecunion.ir «عضو اتحادیه کشوری کسب و کارهای مجازی» badge, which opens ecunion.ir's verification popup, and the «سازمان نظام صنفی رایانه‌ای کشور — استان تهران» badge, which for now links to the site's home page (`/`) — the company's member page on tehran.irannsr.org is kept commented out in `legal_nsr_badge_html()` to restore later; its green emblem and calligraphic caption are `public/assets/img/nsr-tehran-emblem.png` / `nsr-tehran-text.png`, the caption drawn as an SVG mask in the footer's text colour) come from `legal_trust_badges_html()` in `app/Legal.php` and are shared with the panel footer. The اینماد badge is the site's real eNamad seal (id `8308816`, constants `LEGAL_ENAMAD_ID` / `LEGAL_ENAMAD_CODE`): an image from `trustseal.enamad.ir` linked to its verification page, which is why the Content-Security-Policy `img-src` allows `https://trustseal.enamad.ir`. |
+| `public/assets/css/style.css` | Design tokens of the public pages (`.lp-body`), the nav bar, footer, FAQ list, customer rail, `.lp-reveal` |
+| `public/assets/css/home-hero.css` | The first two sections (prefix `.hx-`): the ecosystem scene with its cables, blinking mark and labels, and the graphite SMS band with the phone. Loaded only by `landing.php`. |
+| `public/assets/img/home/ecosystem-scene.webp`, `sms-phone.webp` | The two pictures: the scene (1487×770, with no text, centre logo, rack lights or screen content in it) and the phone on its podium (488×316, transparent, empty screen) |
+| `public/assets/img/brand/mark.svg`, `mark-teal.svg` | The DATIS mark alone: in the logo's colours for the nav bar, in turquoise for the plinth |
+| `public/assets/css/home.css` | The rest of the page (prefix `.dx-`): showcases, IT/telephony panels, the visual layer (glows, spotlight, floating chips), FAQ layout, CTA. Loaded only by `landing.php`. |
 | `public/assets/css/landing-ai.css` | The «منشی هوشمند» chat in the AI showcase (`.lp-banner-ai`, `.lp-ai-*`). Loaded only by `landing.php`. |
 | `public/assets/css/landing-products.css` | The `.ps-*` primitives of the product scenes, and the IT / telephony carousels (`.pc-*`: carousel chrome and each slide's story). Loaded only by `landing.php`. |
 | `app/views/landing_product_scenes/cloud.php`, `it-{1,2,3}.php`, `voip-{1,2,3}.php` | Animated SVG scenes: the cloud showcase, and the three slides of each of the IT / telephony carousels |
@@ -65,9 +69,9 @@ logged-in panel keeps its own teal glass theme ([panel-ui-review.md](panel-ui-re
 
 | Anchor | Section |
 |---|---|
-| — | **Intro** (first, centred): a frosted eyebrow pill «پنج خط خدمت، یک تیم پشتیبانی» with a pinging turquoise dot; the page's `<h1>` «یک شریک فناوری برای همه‌ی نیازهای کسب‌وکار شما» (accent words in a turquoise gradient ink with a hand-drawn stroke drawn in under them); a short paragraph; and three actions: «مشاوره با کارشناسان» (→ `/contact.php`), the panel login («ورود به پنل پیامک» / «بازگشت به داشبورد») and «آشنایی با داتیس رایان» (→ `/about`) |
-| — | **Hero**: the signature core (below), centred on a stage (see «Visual layer»), with the hint pill «روی هر خدمت بزنید تا معرفی شود؛ …» (a small hand icon nudging sideways) under it. Clicking a service node opens its explanation card (see below). |
-| `#product-sms` | Showcase: the SMS platform — four features, its channels (پیامک، پیام صوتی، پیام در بله), and a mock-up of «قالب ← پیام شخصی هر ردیف ← گزارش تحویل» |
+| — | **Hero**: the ecosystem scene (below) with the `<h1>` «یک اکوسیستم، برای همه نیازهای فناوری شما», the line «ارتباطات، زیرساخت و هوشمندسازی؛ در یک مسیر.» and two actions: «مشاوره با کارشناسان» (→ `/contact.php`) and the panel login («ورود به پنل پیامک» / «بازگشت به داشبورد») |
+| `#product-sms` | Graphite band «هر مشتری، پیام خودش»: opens the SMS line, with the phone rising over the scene (below) |
+| — | Showcase: the SMS platform «از ارسال انبوه تا گزارش هر پیام، همان لحظه» — four features, its channels (پیامک، پیام صوتی، پیام در بله), and a mock-up of «قالب ← پیام شخصی هر ردیف ← گزارش تحویل» |
 | `#product-cloud` | Showcase: cloud and infrastructure, with the animated rack scene |
 | `#product-ai` | Showcase on a light full-width band (page background with a faint turquoise tint, hairline borders): AI and automation, with the «منشی هوشمند» chat as a light chat window (white card, grey customer bubble, pale-turquoise reply bubble, white chips; colours from the `.lp-body` tokens in `landing-ai.css`) (its button opens `/guide.php#guide-ai-secretary`) |
 | `#product-it`, `#product-voip` | Two companion panels: IT services and enterprise telephony, each with a three-slide animated carousel (below) and four sub-services |
@@ -75,11 +79,12 @@ logged-in panel keeps its own teal glass theme ([panel-ui-review.md](panel-ui-re
 | `#faq` | Questions (includes «منشی هوشمند چیست و چه هزینه‌ای دارد؟») |
 | — | Call to action: «مشاوره با کارشناسان» and the panel login |
 
-The nav is a light bar floating over the page (frosted white, hairline border, a soft shadow once the
-page scrolls): the DATIS logo on the right, «محصولات» (`/landing.php#product-sms`, the first showcase), «سوالات»
-(`/landing.php#faq`), «راهنمای استفاده», «درباره ما» (`/about`, with a submenu of that page's sections,
-see [about.md](about.md)) and «تماس با ما» in the middle, and «ورود به پنل پیامک» («بازگشت به داشبورد»
-when logged in) on the left. Under 980px the links fold into a card opened by the menu button.
+The nav is a full-width white bar that stays at the top (a soft shadow once the page scrolls): the DATIS mark
+and logo on the right (the mark only above 1080px); «محصولات» (`/landing.php#product-sms`, with a submenu of
+the five product lines, `$productsMenu` in `public_header.php`), «راهنمای استفاده», «درباره ما» (`/about`, with a
+submenu of that page's sections, see [about.md](about.md)) and «تماس با ما» in the middle; and «ورود به پنل
+پیامک» («بازگشت به داشبورد» when logged in) on the left. Under 980px the links fold into a card opened by the
+menu button. The FAQ (`#faq`) has no nav link; it is reached by scrolling.
 
 The content of the old seven-slide banner lives on in the showcases: bulk SMS, the smart template and
 the live report in `#product-sms` (with voice and Bale as channels), «منشی هوشمند» in `#product-ai`.
@@ -88,12 +93,8 @@ invented: the one number on the page (۱۲٬۴۸۰ in the report mock-up) is lab
 
 ### Visual layer (depth, light and hover)
 
-All in `home.css` (blocks «intro», «the stage under the core», «depth and light», «call to action»), no
-images or libraries; everything decorative is `aria-hidden` with no pointer events.
+All in `home.css` (blocks «depth and light», «call to action»), no images or libraries; everything decorative is `aria-hidden` with no pointer events.
 
-- **Hero stage** (`.dx-stage` in `.dx-hero`): a slowly turning turquoise aura (blurred conic + radial
-  gradient), a perspective grid floor that drifts towards the viewer under the core, and a soft white
-  light beam; the whole stage fades out at its top and bottom edges so no glow is cut off.
 - **Section kickers** (`.dx-kicker`) are small pale-turquoise pills with a dot instead of a dash;
   accent words (`.dx-accent`) use a deep-to-bright turquoise gradient ink (plain colour in forced-colours
   mode).
@@ -111,90 +112,41 @@ images or libraries; everything decorative is `aria-hidden` with no pointer even
   closed ones nudge sideways on hover.
 - **Closing CTA**: graphite gradient with a drifting turquoise aura, a faint grid fading from the ring
   side, and two brushed-metal rings (`.dx-cta-ring`, `.is-2`).
-- Reduced motion: the aura, floor, ping, swash, hint nudge, floating chips and CTA aura stand still (the
-  swash is shown drawn), and nothing lifts on hover.
+- Reduced motion: the floating chips and the CTA aura stand still, and nothing lifts on hover.
 
-### The signature core (hero)
+### Hero: the ecosystem scene
 
-A graphite sphere with a glass shell and the DATIS mark, a brushed-metal ring and a wide second ring in
-tilted planes, and the five service lines orbiting on the main ring. CSS 3D draws the rings and light
-effects. The hub and product buttons live on a separate flat layer so text and SVG glyphs are painted
-at their display size. Invisible anchors on the main ring supply each button's screen position, size
-and stacking order. The scene scales per breakpoint with `--k`.
+`section.hx-hero` in `landing.php`, styles in `home-hero.css`. One picture carries the buildings; everything
+that moves or is text is drawn over it in the picture's own 1487×770 coordinates, so it stays aligned at every
+size. The frame is at most 1800px wide; beyond that the picture's sides fade into the background.
 
-**Sharp icons.** Every frame the script snaps each button's position to whole device pixels and gives
-its ball an even whole-pixel size (`--ball`) and its icon an even whole-pixel size (`--ico`, ≈ 42 % of
-the ball), so the 24-unit SVG glyphs sit on the pixel grid and stay sharp while the orbit turns and
-after it stops. Nothing in the flat layer is scaled with `transform` (the core no longer grows on
-hover; its rim lights up instead). A node passing behind the core fades out (and stops taking clicks)
-instead of being cut in half by the sphere's edge.
+- **Optical cables** (`svg.hx-wires`, data in `$hxScene` / `$hxRim`): each cable is traced over the picture's
+  own. A turquoise core (`.hx-wire-base`) covers the white tube and packets of white light with a halo
+  (`.hx-wire-flow`, `.hx-wire-halo`: dashes on `pathLength="100"`, `hx-flow`) run from each building to the
+  plinth and around its rim, slowly and softly (5–7 s a cycle, `--t`). Node dots send out a ring (`hx-ring`).
+- **Rack lights** (`.hx-leds`): the servers' lights in the cloud and IT buildings, in six groups that blink out
+  of step (`hx-led`).
+- **Monitors** (`.hx-screens`): growing bars, text that writes itself, the chip with light on its traces and a
+  scan line, and a ringing phone on the operator's screen. Lights and monitors are in
+  `app/views/landing_ecosystem_live.php`; in the picture the racks are dark and the screens empty.
+- **The mark in the centre** (`.hx-mark`) switches on and off every 3.2 s (`hx-blink`): a dim grey copy under a
+  lit turquoise one with a glow and a pool of light on the plinth. There is no wordmark on the plinth.
+- **Labels** (`a.hx-label`): the five product lines, from `$productsMenu`, each a link to its section
+  (`#product-*`). Hovering or focusing one makes its cable run faster (`:has()`).
+- **Replacing the picture:** keep the size and re-trace the paths, dots and label boxes in `$hxScene`, and the
+  lights and screens in `landing_ecosystem_live.php`.
+- Up to 1080px the copy stands above the scene, which is cropped to its buildings (`.hx-scene` at 121% width);
+  up to 640px the labels keep a fixed readable size.
+- The lights pause while the section is off screen (`.is-paused`, set by the script for `[data-hx-live]`). With
+  `prefers-reduced-motion` the cables and mark stay lit and nothing moves.
 
-**Graphics.**
-- The core: a turquoise halo that breathes behind it; three energy pulses that ripple outwards, one
-  after another; a soft light sweep turning inside the graphite; a glassy highlight that slides opposite
-  the pointer (`--px`/`--py`), so the core reads as round.
-- Constellation links (`svg.dx-links`, see below): an arc from the core to each service with light
-  running along it, and a faint dotted web between neighbouring services.
-- Sparks (`.dx-dust`): fifteen tiny twinkling lights on a second, slower orbit turning the other way.
-- Entrance: the services pop out of the core one after another.
+### The SMS band («هر مشتری، پیام خودش»)
 
-**Interaction (the inline script after the hero).** One rAF loop sets `--rot` (the orbit angle, in
-degrees) on `.dx-core-world`; `.dx-orbit` turns by it and the buttons follow their projected anchors.
-- It turns slowly on its own (360° per 56 s) and slows to a fifth while a service is hovered or
-  focused.
-- **Drag / swipe** anywhere on the core to spin it, with momentum that eases back to the slow turn.
-  Only horizontal drags count (`touch-action: pan-y`), so vertical swipes still scroll the page. The
-  click that ends a drag is ignored.
-- **Click a service:** the orbit turns the shortest way to bring it to the front, a little to the side
-  of the nearest point (`FRONT` = 52° on the tilted ring, so it stays clear of the core and its link
-  shows); its white ball gets a turquoise rim, a halo, a light running round the rim and a ripple —
-  the icon keeps its colour family and stroke weight; its link thickens, glows and flows faster while
-  the other links thin out and stop; the core swaps the DATIS mark for that service's icon (48 px at
-  `--k` 1, thin stroke; `.dx-core[data-sel]`) and its card opens below (see «Click-to-explain»).
-  Clicking it again or «×» releases the orbit.
-- **Click the core** (a `<button>`): a shockwave ring, a thump, the card closes and the orbit gets a spin
-  boost that decays back.
-- The loop runs only while the core is on screen and the tab is visible; off screen the CSS animations
-  pause too (`.is-paused`).
-- `prefers-reduced-motion`: no auto-turn, no pulses, sparks, sweep or flowing light; a click still selects
-  and the service jumps to the front.
-
-### The constellation links
-
-`<svg class="dx-links" data-dx-links>` is the first child of the flat `.dx-core-faces` layer (z-index 0:
-under every button and under the core). Its geometry is written by the same rAF loop from the projected
-node positions, in screen pixels, so it is as sharp as the buttons:
-- per service (`g.dx-link[data-dx-link]`): a quadratic arc from a socket dot on the core's rim to a port
-  dot on the ball's edge, all bowed the same way like the arms of a spiral; a turquoise gradient
-  (`#dxLinkGrad<k>`, user-space, re-aimed every frame) fading towards the core; a soft wide glow path;
-  and two light pulses (a turquoise one and a small white one, `pathLength="100"`, dash-offset animation,
-  staggered per service) that run from the core out to the service;
-- a link fades with its node's depth, and hides when the node is behind or too close to the core;
-- `path.dx-web`: a dotted line between neighbouring services on the ring (0-1-2-3-4-0), skipping a node
-  that is hidden behind the core;
-- selected (`.dx-link.is-on`): thicker line, brighter glow, pulses about three times as fast, a beating
-  port; the other links thin out and their pulses stop.
-
-**Rendering rule.** A translucent layer that crosses the tilted ring's plane is split there by the
-browser and shows a seam. So the core's soft glows (`.dx-core-light`, `.dx-sphere-halo`) sit behind the
-whole ring (`translateZ(-300px)`, scaled up for the perspective), the selected-state glow is in the halo
-rather than on the shell, and the second ring is wide enough that its front arc passes around the core
-rather than across it.
-
-### Click-to-explain (the core's nodes)
-
-Each of the five nodes is a `<button data-dx-node>` (`$dxLines` in `landing.php` holds its anchor, short
-name, icon, title, one-paragraph explanation and three main services). A click turns the orbit to bring the node to the front and holds it there
-(`.dx-core.is-held`), highlights the node (`aria-pressed="true"`, turquoise rim and glow, graphite label) and shows
-its card in `#dxCoreInfo` under the core: title, explanation, the three services as
-chips and «جزئیات …» linking to its showcase (`#product-*`). Clicking the same node again, «×» or the core closes the
-card and the orbit turns again. The decorative 3D layers have `pointer-events: none` so only the nodes
-take clicks (plus the core and dragging on the core itself); nodes behind the sphere (faded out,
-`.is-hidden`) are not clickable until they come round. The card region is
-`aria-live="polite"`.
-
-The «محصولات و خدمات» bento grid (`#products`, «پنج خدمت، یک تیم») that used to sit between the hero and
-the showcases was removed; the page goes from the core to `#product-sms`.
+`section.hx-band#product-sms`: a graphite band pulled up over the scene's floor, with the headline, one
+sentence, and the phone standing on its podium above the band's top edge. The text on the phone's glass is HTML
+sheared to its tilt (`.hx-phone-*`, `--u` = one picture pixel), a sample message labelled «نمونه»; the bubble
+pops in when the band is reached. Light runs along two streaks behind it (`.hx-streaks`). The phone is
+`aria-hidden`. Under 1080px the copy stands above the phone.
 
 ### IT and telephony carousels
 
@@ -296,7 +248,7 @@ does nothing and the rail is replaced by one still, wrapped list of every custom
 
 | Anchor | Product line | Sub-services | Visual | Buttons |
 |---|---|---|---|---|
-| `#product-sms` | سامانه پیامکی و بازاریابی | ارسال انبوه و هدفمند، پیامک هوشمند با قالب پویا، زمان‌بندی و ارسال دوره‌ای، منشی هوشمند و وب‌سرویس | Template → personal messages → delivery report mock-up | Panel login, «راهنمای استفاده» |
+| `#product-sms` | سامانه پیامکی و بازاریابی | ارسال انبوه و هدفمند، پیامک هوشمند با قالب پویا، زمان‌بندی و ارسال دوره‌ای، منشی هوشمند و وب‌سرویس | Phone band, then template → personal messages → delivery report mock-up | Panel login, «راهنمای استفاده» |
 | `#product-cloud` | خدمات ابری و زیرساختی | سرور مجازی (VPS)، هاست و دامنه، فضای ذخیره‌سازی ابری، پایش و پشتیبان‌گیری | Cloud over blinking racks, globe, storage (`cloud.php`) | `/contact.php` |
 | `#product-ai` | هوش مصنوعی و اتوماسیون | تولید محتوا با هوش مصنوعی، اتوماسیون فرآیندهای کسب‌وکار، دستیار و چت‌بات هوشمند، گزارش و تحلیل خودکار | «منشی هوشمند» chat | `/guide.php#guide-ai-secretary`, `/contact.php` |
 | `#product-it` | خدمات فناوری اطلاعات | پشتیبانی شبکه، نصب و راه‌اندازی سرور، نگهداری و پشتیبانی نرم‌افزار، مشاوره‌ی امنیت زیرساخت | Network, shield, gears (`it.php`) | `/contact.php` |
@@ -307,3 +259,33 @@ Only the SMS panel is sold inside the panel; the other four lines are services o
 Scenes are included through a closure (`$renderProdScene`), so their loop variables cannot leak into
 the page; they sit on graphite `.dx-scene` panels and show their fully drawn still frame when off
 screen.
+
+## Real photographs for public IT and VoIP showcases
+
+The six photographs are authentic documentary/source photos, not AI-generated, not Datis facilities; overlaid paths/labels illustrate example workflows, not telemetry. All WebP derivatives are cropped, resized, and compressed; their original licenses apply to the image derivatives, not application code. Public attributions appear immediately below the cards in the photo credits disclosure.
+
+- `services/it-1-{480,960}.webp` — [Cable racks at grid computing center, Fermilab with blue lights.jpg](https://commons.wikimedia.org/wiki/File:Cable_racks_at_grid_computing_center%2C_Fermilab_with_blue_lights.jpg) by ENERGY.GOV (U.S. Department of Energy); [public domain (U.S. Government work)](https://commons.wikimedia.org/wiki/File:Cable_racks_at_grid_computing_center%2C_Fermilab_with_blue_lights.jpg#Licensing).
+- `services/it-2-{480,960}.webp` — [Datacenter Server Racks (22370909788).jpg](https://commons.wikimedia.org/wiki/File:Datacenter_Server_Racks_%2822370909788%29.jpg) by Carl Lender; [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).
+- `services/it-3-{480,960}.webp` — [Technician monitoring room at NERSC data center.jpg](https://commons.wikimedia.org/wiki/File:Technician_monitoring_room_at_NERSC_data_center.jpg) by Derrick Coetzee; [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- `services/voip-1-{480,960}.webp` — [IP-телефон Cisco SPA303.jpg](https://commons.wikimedia.org/wiki/File:IP-%D1%82%D0%B5%D0%BB%D0%B5%D1%84%D0%BE%D0%BD_Cisco_SPA303.jpg) by Anton Pishchulin (Антон Пищулин) ; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- `services/voip-2-{480,960}.webp` — [Cisco phone.jpg](https://commons.wikimedia.org/wiki/File:Cisco_phone.jpg) by Garvid; [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- `services/voip-3-{480,960}.webp` — [Ip-phones.jpg](https://commons.wikimedia.org/wiki/File:Ip-phones.jpg) by Anton Pishchulin (Антон Пищулин); [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+Landing-specific typography uses the self-hosted Estedad 700 display face and Vazirmatn 400/500/600 for body and controls. Hero text shares a continuous scale across the tablet/desktop breakpoint. At compact widths, the complete ecosystem photograph stays visible and five readable links are grouped below it. The scene cards retain six selectable slides with hover/focus/visibility/offscreen pause, reduced-motion respect, explicit pause, arrow navigation and touch.
+
+## Documentary cloud showcase
+
+The cloud section uses two new, distinct, authentic photo sources, separately from
+the IT and VoIP pictures. The responsive WebP photos are cropped/resized; the
+schematic overlay is a conceptual illustration rather than live customer
+telemetry or a claim that the facilities belong to Datis. The actual four service
+descriptions and CTAs are unchanged.
+
+- `cloud/racks-{480,960}.webp` — [CSIRO ScienceImage 2042 A row of computer servers in a server rack.jpg](https://commons.wikimedia.org/wiki/File:CSIRO_ScienceImage_2042_A_row_of_computer_servers_in_a_server_rack.jpg) by CSIRO, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- `cloud/power-{200,400}.webp` — [UPS Power Management Module, racks with network cabling in NERSC data center.jpg](https://commons.wikimedia.org/wiki/File:UPS_Power_Management_Module,_racks_with_network_cabling_in_NERSC_data_center.jpg) by Derrick Coetzee, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Attribution is available via the disclosure below the cloud visual. The signal
+paths are separate SVG overlays, aligned to the physical photo/inset, with CSS
+service-node emphasis. The existing landing intersection observer stops
+offscreen motion; the dedicated pause control also respects document visibility
+and OS reduced-motion preferences.

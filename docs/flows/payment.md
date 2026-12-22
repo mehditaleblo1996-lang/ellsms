@@ -8,23 +8,23 @@ adapter with its own callback (`docs/sep-payment.md`). This page describes the Z
 fits alongside the other places `user_.currentcredit` is touched.
 
 ## Entry point
-- `public/buy-credit.php` — authenticated POST, package selection or custom credit amount.
+- `public/buy-credit.php` — authenticated POST, a suggested or custom number of SMS (`sms_count`, [credit-purchase](../credit-purchase.md)).
 - `public/zarinpal-callback.php` — GET, reached only via ZarinPal's own redirect after checkout;
   carries `payment_id` (ELLSMS's own id, round-tripped through the callback URL), `Authority`
   (ZarinPal's transaction identifier), and `Status` (`OK`/anything else).
 
 ## Validation
-- `credits = max(0, (int)$_POST['credits'])`, rejected if below `min_credit_purchase` (an admin
-  setting). **No upper bound exists** — a user can request an arbitrarily large credit purchase.
-- The wallet is Rial-denominated (`docs/rial-currency.md`): `credits` is the Rial amount bought,
-  and the pre-VAT `amount_rial` equals it. VAT is added server-side by `billing_invoice_create()`,
+- `credit_purchase_quote()` prices the count server-side and rejects it below the minimum
+  (the user's own minimum count, else `min_credit_purchase` Rial at the customer's tariff) or above 100,000,000 SMS.
+- The wallet is Rial-denominated (`docs/rial-currency.md`): `credits` is
+  count × the customer's Hamrah-e Aval tariff. VAT and public revenue are added on the invoice only,
   and the gateway is charged the invoice's stored total, never a client-supplied figure.
 - Callback: ownership check (`ellsms_payments.user_id` must equal the logged-in user) and an
   authority-echo integrity check (`Authority` query param must match the row's stored
   `authority`) both must pass before any crediting logic is reached.
 
 ## Database reads
-- `ellsms_settings` — `min_credit_purchase` (Rial), `credit_packages` (Rial amounts, display only).
+- `ellsms_settings` — `min_credit_purchase` (Rial), `sms_count_packages` (numbers of SMS, display only).
 - `ellsms_payments` — by `id` on callback, to recover `user_id`, `credits`, `amount_rial`,
   `authority`, and current `status`.
 
@@ -98,7 +98,7 @@ fits alongside the other places `user_.currentcredit` is touched.
 ```mermaid
 flowchart TD
     A["POST /buy-credit.php"] --> B["csrf_check(), validate min purchase"]
-    B --> C["amount_rial = credits (1 credit = 1 Rial; VAT added by the invoice)"]
+    B --> C["credits = count × MCI tariff; amount_rial = credits + VAT + 40 Rial per SMS"]
     C --> D["INSERT ellsms_payments status=pending"]
     D --> E["zarinpal_request()"]
     E -->|fail| E1["UPDATE status=failed"]

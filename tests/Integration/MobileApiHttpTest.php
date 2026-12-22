@@ -469,17 +469,26 @@ final class MobileApiHttpTest extends TestCase
         $min = (int)$meta['json']['data']['min'];
         self::assertGreaterThan(0, $min);
 
-        $tooSmall = $this->api('POST', '/purchase', ['credits' => $min - 1], $token);
+        $minCount = (int)$meta['json']['data']['min_count'];
+        self::assertGreaterThan(0, $minCount);
+        self::assertSame(40, $meta['json']['data']['public_revenue_per_sms']);
+
+        $tooSmall = $this->api('POST', '/purchase', ['count' => $minCount - 1], $token);
         self::assertSame(422, $tooSmall['code']);
 
-        $preview = $this->api('POST', '/purchase', ['credits' => $min, 'preview' => true], $token);
+        $preview = $this->api('POST', '/purchase', ['count' => $minCount, 'preview' => true], $token);
         self::assertSame(200, $preview['code']);
         $total = (int)$preview['json']['data']['total'];
-        self::assertSame($min + (int)$preview['json']['data']['tax'], $total);
+        self::assertSame($min, (int)$preview['json']['data']['credits']);
+        self::assertSame($minCount * 40, (int)$preview['json']['data']['public_revenue']);
+        self::assertSame($min + (int)$preview['json']['data']['tax'] + $minCount * 40, $total);
+        // An installed app version asks for a Rial amount: the same purchase, the same invoice.
+        $legacy = $this->api('POST', '/purchase', ['credits' => $min, 'preview' => true], $token);
+        self::assertSame($preview['json']['data'], $legacy['json']['data']);
         self::assertSame(0, (int)db()->query('SELECT COUNT(*) FROM ellsms_payments WHERE user_id = ' . self::$userId)->fetchColumn(), 'a preview creates nothing');
 
         $before = wallet_balance(self::$userId)['available'];
-        $started = $this->api('POST', '/purchase', ['credits' => $min], $token);
+        $started = $this->api('POST', '/purchase', ['count' => $minCount], $token);
         self::assertSame(201, $started['code'], json_encode($started['json']));
         $pid = (int)$started['json']['data']['payment_id'];
         self::assertSame($total, (int)$started['json']['data']['total']);

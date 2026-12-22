@@ -17,7 +17,7 @@ unit and the stored data changed.
 | SMS price per segment (`price_per_segment_millicredits`) | thousandths of a credit | thousandths of a Rial (1200 Rial = `1200000`) |
 | Price/snapshot `currency` column | `credit` | `IRR` |
 | Legacy fallback price (no tariff found) | 1 credit | `sms_default_price_rial`, default **1200 Rial**, editable on the SMS-tariff page |
-| Buying credit | N credits × `rial_per_credit` | the Rial amount entered (before VAT) is added to the wallet as-is |
+| Buying credit | N credits × `rial_per_credit` | number of SMS × the customer's Hamrah-e Aval tariff, in Rial, is added to the wallet ([credit-purchase](credit-purchase.md)) |
 | `rial_per_credit` setting | Rial per credit | removed; the API still returns `rial_per_credit: 1` |
 | `GET /balance` `unit`, preview `currency` | `credits` / `credit` | `IRR` |
 | Reseller tariffs, transfers, reseller profit | credits | Rial (they work on the same numbers) |
@@ -65,7 +65,8 @@ Everything below is multiplied by `FACTOR` exactly once:
 - `ellsms_payments.credits`; a pending payment confirmed later credits Rial
 - landing-page package amounts and organizations' low-credit thresholds
 - the settings `min_credit_purchase`, `credit_packages`, `bale_price_credits` and
-  `regional_bulk_credits_per_price_unit`, when set
+  `regional_bulk_credits_per_price_unit`, when set (`credit_packages` is no longer read:
+  [credit-purchase](credit-purchase.md))
 
 `rial_per_credit` is deleted and its old value kept as `rial_conversion.old_rial_per_credit`.
 
