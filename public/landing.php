@@ -10,7 +10,7 @@ if (reseller_brand_for_host() !== null) redirect('/login');
 $registrationOpen = registration_enabled();
 $pageTitle = 'پنل هوشمند پیامک';
 $landingTypography = true;
-$extraStyles = ['/assets/css/home.css', '/assets/css/home-hero.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css', '/assets/css/landing-polish.css'];
+$extraStyles = ['/assets/css/home.css', '/assets/css/home-hero.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css', '/assets/css/landing-polish.css', '/assets/css/landing-cloud.css'];
 $metaDescription = 'سامانه پیامکی و بازاریابی، خدمات ابری (VPS، هاست، دامنه و فضای ابری)، هوش مصنوعی و اتوماسیون، خدمات فناوری اطلاعات و تلفن سازمانی VoIP — ارسال مستقیم، دوره‌ای و تدریجی، پیامک هوشمند با قالب پویا، منشی هوشمند با هوش مصنوعی، منشی پیامک خودکار و گزارش لحظه‌ای — همه در یک پنل پیامکی یکپارچه.';
 // «مشتریان و همکاران»: one tile per customer (banks, ministries, companies). The logo is public/assets/img/customers/<slug>.(svg|webp|png|jpg);
 // until a file is there the tile shows a coloured monogram in the bank's colour instead.
@@ -244,8 +244,8 @@ require __DIR__ . '/../app/views/public_header.php';
   <!-- Showcase 2 — cloud: the animated rack scene on a graphite panel, text on the other side. -->
   <section id="product-cloud" class="dx-section dx-show dx-show-cloud" aria-labelledby="product-cloud-t">
     <div class="dx-show-grid is-flip">
-      <div class="dx-show-visual lp-reveal" aria-hidden="true">
-        <div class="dx-scene" data-lp-prod-scene><?php $renderProdScene(__DIR__ . '/../app/views/landing_product_scenes/cloud.php'); ?></div>
+      <div class="dx-show-visual lp-reveal">
+        <?php $renderProdScene(__DIR__ . '/../app/views/landing_product_scenes/cloud.php'); ?>
       </div>
       <div class="dx-show-copy lp-reveal" style="--i:1">
         <p class="dx-kicker">خدمات ابری و زیرساختی</p>
@@ -528,4 +528,5 @@ require __DIR__ . '/../app/views/public_header.php';
       </div>
     </div>
   </section>
+<script src="<?= e(asset_url('/assets/js/landing-cloud.js')) ?>" defer></script>
 <?php require __DIR__ . '/../app/views/public_footer.php'; ?>

@@ -272,3 +272,20 @@ The six photographs are authentic documentary/source photos, not AI-generated, n
 - `services/voip-3-{480,960}.webp` — [Ip-phones.jpg](https://commons.wikimedia.org/wiki/File:Ip-phones.jpg) by Anton Pishchulin (Антон Пищулин); [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 Landing-specific typography uses the self-hosted Estedad 700 display face and Vazirmatn 400/500/600 for body and controls. Hero text shares a continuous scale across the tablet/desktop breakpoint. At compact widths, the complete ecosystem photograph stays visible and five readable links are grouped below it. The scene cards retain six selectable slides with hover/focus/visibility/offscreen pause, reduced-motion respect, explicit pause, arrow navigation and touch.
+
+## Documentary cloud showcase
+
+The cloud section uses two new, distinct, authentic photo sources, separately from
+the IT and VoIP pictures. The responsive WebP photos are cropped/resized; the
+schematic overlay is a conceptual illustration rather than live customer
+telemetry or a claim that the facilities belong to Datis. The actual four service
+descriptions and CTAs are unchanged.
+
+- `cloud/racks-{480,960}.webp` — [CSIRO ScienceImage 2042 A row of computer servers in a server rack.jpg](https://commons.wikimedia.org/wiki/File:CSIRO_ScienceImage_2042_A_row_of_computer_servers_in_a_server_rack.jpg) by CSIRO, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- `cloud/power-{200,400}.webp` — [UPS Power Management Module, racks with network cabling in NERSC data center.jpg](https://commons.wikimedia.org/wiki/File:UPS_Power_Management_Module,_racks_with_network_cabling_in_NERSC_data_center.jpg) by Derrick Coetzee, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Attribution is available via the disclosure below the cloud visual. The signal
+paths are separate SVG overlays, aligned to the physical photo/inset, with CSS
+service-node emphasis. The existing landing intersection observer stops
+offscreen motion; the dedicated pause control also respects document visibility
+and OS reduced-motion preferences.
