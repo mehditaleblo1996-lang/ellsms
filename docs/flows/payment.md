@@ -15,7 +15,7 @@ fits alongside the other places `user_.currentcredit` is touched.
 
 ## Validation
 - `credit_purchase_quote()` prices the count server-side and rejects it below the minimum
-  (`min_credit_purchase` Rial at the customer's tariff) or above 100,000,000 SMS.
+  (the user's own minimum count, else `min_credit_purchase` Rial at the customer's tariff) or above 100,000,000 SMS.
 - The wallet is Rial-denominated (`docs/rial-currency.md`): `credits` is
   count × the customer's Hamrah-e Aval tariff. VAT and public revenue are added on the invoice only,
   and the gateway is charged the invoice's stored total, never a client-supplied figure.

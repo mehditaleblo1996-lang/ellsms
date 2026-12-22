@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         audit((int)$me['id'], 'user.enable_2fa_all', (string)$n);
         flash('success', 'ورود دومرحله‌ای برای همه‌ی کاربران فعال شد.');
     } elseif (in_array($do, ['revoke', 'toggle_admin', 'toggle_2fa', 'originator', 'credit', 'password', 'ensure_organization', 'customer_save', 'menu_save', 'operator_prices_save',
-                               'price_change_confirm', 'price_change_discard', 'price_change_cancel', 'price_change_revert', 'delivery_billing_save', 'vip_save', 'p2p_auto_send_save', 'optout_suffix_save'], true)) {
+                               'price_change_confirm', 'price_change_discard', 'price_change_cancel', 'price_change_revert', 'delivery_billing_save', 'vip_save', 'p2p_auto_send_save', 'optout_suffix_save', 'min_purchase_save'], true)) {
         /*
          * Every action in this branch targets an EXISTING ELLSMS-managed
          * account only — an ELLSMS admin is not automatically a global
@@ -212,6 +212,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                      : 'از این پس «لغو۱۱» به پیام‌های این کاربر اضافه نمی‌شود.');
             } else {
                 flash('info', 'تغییری در «افزودن لغو۱۱» نبود.');
+            }
+        } elseif ($do === 'min_purchase_save') {
+            // The fewest SMS this user may buy at a time (app/CreditPurchase.php); empty = the general rule.
+            $raw = str_replace([',', '٬', ' '], '', trim(from_persian_digits((string)($_POST['min_purchase_count'] ?? ''))));
+            $count = $raw === '' ? null : (int)$raw;
+            if (!credit_purchase_user_min_available()) {
+                flash('error', 'برای این تنظیم ابتدا مهاجرت 2026_12_29_user_min_purchase_count.sql را اجرا کنید.');
+            } elseif ($raw !== '' && (!ctype_digit($raw) || $count < 1 || $count > CREDIT_PURCHASE_MAX_COUNT)) {
+                flash('error', 'حداقل تعداد خرید باید عددی بین ۱ و ' . to_persian_digits(number_format(CREDIT_PURCHASE_MAX_COUNT)) . ' باشد.');
+            } elseif (credit_purchase_user_min_set($id, $count, (int)$me['id'])) {
+                flash('success', $count !== null ? 'این کاربر از این پس کمتر از ' . to_persian_digits(number_format($count)) . ' پیامک نمی‌تواند بخرد.'
+                                                 : 'حداقل خرید این کاربر دوباره از تنظیمات عمومی پیروی می‌کند.');
+            } else {
+                flash('info', 'تغییری در «حداقل تعداد خرید» نبود.');
             }
         } elseif ($do === 'menu_save') {
             $roleId = (int)($_POST['menu_role_id'] ?? 0) ?: null;
@@ -629,6 +643,22 @@ require __DIR__ . '/../app/views/header.php';
       <div class="form-actions"><button class="btn btn-primary btn-sm">اعمال</button></div>
     </form>
   </div>
+  <?php if (credit_purchase_user_min_available()): ?>
+  <div class="card" id="uh-min-purchase">
+    <h2>حداقل تعداد خرید</h2>
+    <form method="post">
+      <?= csrf_field() ?>
+      <input type="hidden" name="do" value="min_purchase_save">
+      <input type="hidden" name="id" value="<?= (int)$editUser['id'] ?>">
+      <input type="hidden" name="back" value="1">
+      <label>حداقل تعداد پیامک در هر خرید اعتبار
+        <input type="number" name="min_purchase_count" min="1" max="<?= CREDIT_PURCHASE_MAX_COUNT ?>" step="1" value="<?= credit_purchase_user_min((int)$editUser['id']) ?? '' ?>" placeholder="طبق تنظیمات عمومی">
+        <span class="hint" style="display:block">مثلاً ۵۰۰۰۰ یعنی این کاربر در هر خرید کمتر از ۵۰ هزار پیامک نمی‌تواند بخرد. خالی بگذارید تا حداقل عمومی (تنظیمات پرداخت) اعمال شود.</span>
+      </label>
+      <div class="form-actions"><button class="btn btn-primary btn-sm">ذخیره</button></div>
+    </form>
+  </div>
+  <?php endif; ?>
 </div>
 </section>
 

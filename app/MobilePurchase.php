@@ -54,7 +54,7 @@ function mobile_handle_purchase_meta(array $ctx, array $params): void {
     $payments = $st->fetchAll();
     $manual = manual_payments_for_payments(array_column($payments, 'id'));
     $unit = credit_purchase_available() ? credit_purchase_tariff($me) : null;
-    $minCount = $unit !== null ? credit_purchase_min_count($unit) : 0;
+    $minCount = $unit !== null ? credit_purchase_min_count($me, $unit) : 0;
     $counts = $unit !== null ? credit_purchase_packages($minCount) : [];
     $base = static fn(int $count): int => sms_pricing_cost_for_segments($count, (int)$unit);
     mobile_ok([

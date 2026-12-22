@@ -12,7 +12,7 @@ if (!is_admin()) {
 // The customer asks for a number of SMS; app/CreditPurchase.php prices it at the customer's own Hamrah-e
 // Aval tariff. The wallet gets count × tariff; VAT and public revenue are only added to the invoice.
 $unitPrice     = credit_purchase_available() ? credit_purchase_tariff($me) : null;
-$minCount      = $unitPrice !== null ? credit_purchase_min_count($unitPrice) : 1;
+$minCount      = $unitPrice !== null ? credit_purchase_min_count($me, $unitPrice) : 1;
 $packages      = $unitPrice !== null ? credit_purchase_packages($minCount) : [];
 $taxPercent    = billing_tax_percent();
 

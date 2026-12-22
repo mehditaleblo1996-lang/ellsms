@@ -64,11 +64,33 @@ final class CreditPurchaseTest extends IntegrationTestCase
         self::assertSame(11_505_000, wallet_balance($customer)['available'], 'VAT and public revenue are never credited');
     }
 
+    public function testAnAdminSetMinimumReplacesTheGeneralOneForThatUserOnly(): void
+    {
+        $admin = $this->makeUser(['is_admin' => 1]);
+        $customer = $this->makeUser();
+        $other = $this->makeUser();
+        $this->price(null, $this->mci, 'fa', 1_000_000);
+
+        self::assertTrue(credit_purchase_user_min_set($customer, 50_000, $admin));
+        self::assertFalse(credit_purchase_user_min_set($customer, 50_000, $admin), 'nothing changed');
+        $refused = credit_purchase_quote(['id' => $customer], 49_999);
+        self::assertSame(['count_min', 50_000], [$refused['reason'], $refused['min_count']]);
+        self::assertTrue(credit_purchase_quote(['id' => $customer], 50_000)['ok']);
+        self::assertTrue(credit_purchase_quote(['id' => $other], 1_000)['ok'], 'other users keep the general minimum');
+        manual_payment_methods_save(0, ['cash'], $admin);
+        self::assertSame('count_min', manual_payment_submit(['id' => $customer, 'organization_id' => null], 'cash', 49_999, [], null)['reason']);
+        self::assertSame([50_000, 100_000], credit_purchase_packages(50_000));
+
+        self::assertFalse(credit_purchase_user_min_set($customer, 0, $admin));
+        self::assertTrue(credit_purchase_user_min_set($customer, null, $admin));
+        self::assertTrue(credit_purchase_quote(['id' => $customer], 1_000)['ok']);
+    }
+
     public function testACountBelowTheMinimumCreatesNothing(): void
     {
         $customer = $this->makeUser();
         $this->price($customer, $this->mci, 'fa', 1_000_000);
-        $min = credit_purchase_min_count(1_000_000);
+        $min = credit_purchase_min_count(['id' => $customer], 1_000_000);
         self::assertSame('count_min', credit_purchase_quote(['id' => $customer], $min - 1)['reason']);
         self::assertSame('quote', payment_start_online_credit_purchase(['id' => $customer], $min - 1)['stage']);
         self::assertSame('count_max', credit_purchase_quote(['id' => $customer], CREDIT_PURCHASE_MAX_COUNT + 1)['reason']);

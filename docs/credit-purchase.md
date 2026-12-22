@@ -39,10 +39,22 @@ depends on the recipient's operator, the language and the number of segments.
 
 | Setting | Meaning |
 |---|---|
-| `min_credit_purchase` | Minimum purchase in Rial before VAT (default 100000). The minimum count is this divided by the customer's tariff, rounded up. |
+| `min_credit_purchase` | Minimum purchase in Rial before VAT (default 100000). The minimum count is this divided by the customer's tariff, rounded up, unless the user has its own (below). |
 | `sms_count_packages` | Suggested counts, comma-separated (default `1000,5000,10000,50000,100000`). Those below the customer's minimum are hidden. Replaces `credit_packages`, which held Rial amounts and is no longer read. |
 
 One purchase is at most 100,000,000 SMS. The 40 Rial is `CREDIT_PURCHASE_PUBLIC_REVENUE_RIAL`.
+
+### Minimum per user
+
+A platform admin can set «حداقل تعداد خرید» for one user on **/users.php?edit=…**, tab «حساب و اعتبار»:
+the fewest SMS that user may buy at a time, e.g. 50,000. It **replaces** the general minimum for that
+user, whether higher or lower; empty returns to the general one. It applies to the online gateway, the
+manual methods and the app, and hides the suggested counts below it. The change is audited
+(`user.min_purchase_count`). It is per user: subsets and organization members have their own. An unpaid
+invoice issued before the change can still be paid.
+
+Stored in `ellsms_meta.min_purchase_count`, `db/migrations/2026_12_29_user_min_purchase_count.sql`; until
+it is applied the card is not shown and the general minimum applies.
 
 ## Schema
 
