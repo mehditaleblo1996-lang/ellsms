@@ -258,3 +258,105 @@ function backend_search_panel_users(string $q, int $limit, int $offset): array {
     $st->execute($args);
     return ['rows' => $st->fetchAll(), 'total' => (int)$count->fetchColumn()];
 }
+
+/* ==========================================================================
+   Direct account creation — for an install whose backend no longer serves
+   POST /api/users/. Off unless the admin chooses it («روش ساخت حساب» in
+   «تنظیمات»); see docs/service-boundaries.md §4.1.
+   ========================================================================== */
+
+/** 'api' (default): POST /api/users/. 'direct': ELLSMS inserts the user_ row itself. */
+function backend_account_creation_mode(): string {
+    return setting('account_creation_mode', 'api') === 'direct' ? 'direct' : 'api';
+}
+
+/** user_'s columns as information_schema describes them. */
+function backend_user_columns(): array {
+    return db()->query(
+        "SELECT COLUMN_NAME AS name, DATA_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS dflt, EXTRA AS extra
+         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_' ORDER BY ORDINAL_POSITION"
+    )->fetchAll();
+}
+
+/**
+ * Pure: which value goes into which column of user_, matched by name (case and underscores ignored,
+ * so national_id = nationalid). The backend owns this table and its exact columns differ between
+ * installs, so a column that must have a value and that ELLSMS does not know is never guessed: it is
+ * returned in `missing` and nothing may be inserted.
+ *
+ * @param array $data the same array backend_create_account() takes
+ * @return array{values: array<string,mixed>, missing: list<string>}
+ */
+function backend_user_insert_plan(array $columns, array $data): array {
+    $now = gmdate('Y-m-d H:i:s');
+    $known = [
+        'username' => $data['username'] ?? '', 'password' => backend_hash_password((string)($data['password'] ?? '')),
+        'firstname' => $data['first_name'] ?? '', 'lastname' => $data['last_name'] ?? '',
+        'email' => $data['email'] ?? '', 'mobile' => $data['mobile'] ?? '',
+        'nationalid' => $data['national_id'] ?? '', 'nationalcode' => $data['national_id'] ?? '',
+        'domainid' => $data['domain_id'] ?? 0, 'gender' => $data['gender'] ?? 'MALE', 'code' => $data['code'] ?? '',
+        'dailylimit' => $data['daily_limit'] ?? 0, 'mincreditnotify' => $data['min_credit_notify'] ?? 0,
+        'limittimefrom' => $data['limit_time_from'] ?? '00:00', 'limittimeto' => $data['limit_time_to'] ?? '23:59',
+        'active' => 1, 'deleted' => 0, 'currentcredit' => 0,
+    ];
+    $dates = ['createdat', 'createdate', 'createddate', 'creationdate', 'created', 'updatedat', 'updatedate', 'registerdate'];
+    $values = [];
+    $missing = [];
+    foreach ($columns as $c) {
+        $name = (string)$c['name'];
+        $key = str_replace('_', '', strtolower($name));
+        $hasDefault = $c['dflt'] !== null || $c['nullable'] === 'YES'
+            || preg_match('/auto_increment|(?:virtual|stored|persistent) generated/i', (string)$c['extra']) === 1;
+        if (array_key_exists($key, $known)) {
+            $values[$name] = $known[$key];
+        } elseif (in_array($key, $dates, true) && in_array(strtolower((string)$c['type']), ['datetime', 'timestamp', 'date'], true)) {
+            if ($c['dflt'] === null) $values[$name] = $now;
+        } elseif (!$hasDefault) {
+            $missing[] = $name;
+        }
+    }
+    foreach (['username', 'password'] as $required) {
+        if (!in_array($required, array_map('strtolower', array_keys($values)), true)) $missing[] = $required;
+    }
+    return ['values' => $values, 'missing' => $missing];
+}
+
+/** Columns of user_ that stop direct creation on this install; [] when it can be used. */
+function backend_direct_creation_missing_columns(): array {
+    return backend_user_insert_plan(backend_user_columns(), [])['missing'];
+}
+
+/**
+ * Inserts the account into user_. Same contract as backend_create_account():
+ * [ok, message, createdUserOrNull].
+ */
+function backend_insert_user(array $data): array {
+    $username = (string)($data['username'] ?? '');
+    try {
+        $plan = backend_user_insert_plan(backend_user_columns(), $data);
+        if ($plan['missing'] !== []) {
+            return [false, 'ساخت مستقیم حساب ممکن نیست؛ این ستون‌های اجباری جدول کاربران برای پنل ناشناخته‌اند: ' . implode('، ', $plan['missing']) . '.', null];
+        }
+        // Deleted accounts count too: the username is still theirs.
+        $st = db()->prepare('SELECT COUNT(*) FROM user_ WHERE username = ?');
+        $st->execute([$username]);
+        if ((int)$st->fetchColumn() > 0) return [false, 'این نام کاربری قبلاً ثبت شده است.', null];
+
+        $names = array_map(static fn(string $n): string => '`' . str_replace('`', '``', $n) . '`', array_keys($plan['values']));
+        $st = db()->prepare('INSERT INTO user_ (' . implode(',', $names) . ') VALUES (' . implode(',', array_fill(0, count($names), '?')) . ')');
+        foreach (array_values($plan['values']) as $i => $value) {
+            $st->bindValue($i + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR); // a BIT column needs a real integer
+        }
+        $st->execute();
+        $id = (int)db()->lastInsertId();
+    } catch (PDOException $e) {
+        // Never the exception itself: a driver message can quote the row's values.
+        Logger::error('backend.user_insert_failed', ['sqlstate' => (string)$e->getCode(), 'driver_code' => (int)($e->errorInfo[1] ?? 0)]);
+        return (int)($e->errorInfo[1] ?? 0) === 1062
+            ? [false, 'نام کاربری یا ایمیل (یا مشخصه‌ی یکتای دیگری) قبلاً برای حساب دیگری ثبت شده است.', null]
+            : [false, 'ثبت حساب در پایگاه داده ناموفق بود (کد ' . (int)($e->errorInfo[1] ?? 0) . ').', null];
+    }
+    if ($id <= 0) return [false, 'ثبت حساب در پایگاه داده شناسه‌ای برنگرداند.', null];
+    Logger::info('backend.user_inserted_directly', ['user_id' => $id]);
+    return [true, 'حساب ساخته شد.', ['id' => $id, 'username' => $username]];
+}

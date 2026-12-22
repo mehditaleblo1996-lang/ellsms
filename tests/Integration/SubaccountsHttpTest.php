@@ -97,6 +97,8 @@ final class SubaccountsHttpTest extends TestCase
             $orgs = $db->prepare('SELECT organization_id FROM ellsms_organization_memberships WHERE user_id = ?');
             $orgs->execute([$id]);
             foreach ($orgs->fetchAll(\PDO::FETCH_COLUMN) as $orgId) {
+                $db->prepare('DELETE FROM ellsms_organization_addresses WHERE organization_id = ?')->execute([$orgId]);
+                $db->prepare('DELETE FROM ellsms_user_profiles WHERE user_id = ?')->execute([$id]);
                 $db->prepare('DELETE FROM ellsms_organization_profiles WHERE organization_id = ?')->execute([$orgId]);
                 $db->prepare('DELETE FROM ellsms_organization_memberships WHERE organization_id = ?')->execute([$orgId]);
                 $db->prepare('UPDATE ellsms_wallet_accounts SET organization_id = NULL WHERE organization_id = ?')->execute([$orgId]);
@@ -239,6 +241,42 @@ final class SubaccountsHttpTest extends TestCase
             'email' => $refusedName . '@example.com', 'mobile' => '09121234567', 'national_id' => '0012345678',
         ]);
         $this->assertNull(backend_find_user_id_by_username($refusedName));
+    }
+
+    /** The backend's API is gone (404) and the admin switches «روش ساخت حساب» on the settings page. */
+    public function testTheAdminCreatesAnAccountDirectlyWhenTheApiAnswers404(): void
+    {
+        db()->prepare('INSERT INTO domain (name) VALUES (?)')->execute(['direct-test-domain']);
+        $this->domainId = (int)db()->lastInsertId();
+        $session = $this->sessionFor($this->makeUser(true));
+        $username = 'direct_' . bin2hex(random_bytes(4));
+        $create = fn(): array => $this->request('POST', '/users.php', $session, [
+            '_csrf' => $this->csrfFor($session, '/users.php'), 'do' => 'create_account', 'account_type' => 'individual',
+            'username' => $username, 'password' => 'Secret1234', 'first_name' => 'علی', 'last_name' => 'رضایی',
+            'email' => $username . '@example.com', 'mobile' => '09121234567', 'national_code' => '0012345679',
+            'domain_id' => (string)$this->domainId, 'daily_limit' => '1000', 'gender' => 'male',
+        ]);
+        $settings = fn(string $mode): array => $this->request('POST', '/settings.php', $session, [
+            '_csrf' => $this->csrfFor($session, '/settings.php'), 'do' => 'general',
+            'api_base_url' => "http://127.0.0.1:{$this->apiPort}/nowhere", 'default_originator' => IntegrationTestCase::SYSTEM_ORIGINATOR,
+            'account_creation_mode' => $mode,
+        ]);
+        try {
+            $settings('api');
+            $this->assertStringContainsString('HTTP 404', $create()['body'] . $this->request('GET', '/users.php', $session)['body']);
+            $this->assertNull(backend_find_user_id_by_username($username));
+
+            $settings('direct');
+            $r = $create();
+            $userId = backend_find_user_id_by_username($username);
+            $this->assertNotNull($userId, 'the account was inserted');
+            $this->createdUserIds[] = $userId;
+            $this->assertStringContainsString('/users.php?edit=' . $userId, (string)$r['location']);
+            $this->assertNotNull(user_default_organization_id($userId));
+            $this->assertTrue(account_password_verify($userId, 'Secret1234'));
+        } finally {
+            db()->exec("DELETE FROM ellsms_settings WHERE skey IN ('api_base_url','account_creation_mode')");
+        }
     }
 
     private const MENU_DENIED = 'دسترسی به این بخش برای حساب شما فعال نیست';

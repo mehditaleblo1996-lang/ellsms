@@ -1521,7 +1521,21 @@ function verify_2fa_code(int $userId, string $code): bool {
    ========================================================================== */
 
 /**
- * Create a real backend account. $data must match CreateUserRequest in
+ * A new account starts with the backend's SHA-256 of its password. With PASSWORD_HASH_MODE=argon2id
+ * that is converted to an Argon2id verifier at once, not left until the first sign-in.
+ */
+function backend_adopt_new_account_password(int $userId): void {
+    if ($userId <= 0) return;
+    try {
+        account_password_adopt_backend_hash($userId);
+    } catch (Throwable $e) {
+        Logger::error('auth.password_convert_failed', ['user_id' => $userId, 'exception' => $e]);
+    }
+}
+
+/**
+ * Create a real backend account — through the backend's API, or by inserting the row when the admin
+ * chose «مستقیم در پایگاه داده» (backend_account_creation_mode(), app/Backend/identity.php). $data must match CreateUserRequest in
  * rest_api/routers/users.py: username, password, first_name, last_name,
  * email, mobile (int), national_id, domain_id (int), gender
  * ('MALE'|'FEMALE'), code, daily_limit, min_credit_notify,
@@ -1529,22 +1543,18 @@ function verify_2fa_code(int $userId, string $code): bool {
  * Returns [ok, message, createdUserOrNull].
  */
 function backend_create_account(array $data): array {
+    if (backend_account_creation_mode() === 'direct') {
+        [$ok, $info, $created] = backend_insert_user($data);
+        if ($ok) backend_adopt_new_account_password((int)$created['id']);
+        return [$ok, $info, $created];
+    }
     // Phase 8: transport delegated to backend_api_request() (app/Backend/ApiClient.php) — 20s
     // request timeout preserved exactly. Success still requires HTTP 201 specifically (not any 2xx),
     // matching this function's original, stricter contract with POST /api/users/.
     $result = backend_api_request('POST', '/api/users/', $data, 5, 20);
 
     if ($result['ok'] && $result['http'] === 201) {
-        // The backend stores its own SHA-256 of the new password. With PASSWORD_HASH_MODE=argon2id
-        // that is converted to an Argon2id verifier at once, not left until the first sign-in.
-        $createdId = (int)(is_array($result['data']) ? ($result['data']['id'] ?? 0) : 0);
-        if ($createdId > 0) {
-            try {
-                account_password_adopt_backend_hash($createdId);
-            } catch (Throwable $e) {
-                Logger::error('auth.password_convert_failed', ['user_id' => $createdId, 'exception' => $e]);
-            }
-        }
+        backend_adopt_new_account_password((int)(is_array($result['data']) ? ($result['data']['id'] ?? 0) : 0));
         return [true, 'حساب ساخته شد.', $result['data']];
     }
     if ($result['http'] === 0) {
@@ -1552,7 +1562,7 @@ function backend_create_account(array $data): array {
     }
     if ($result['http'] === 404) {
         // Not a problem with the form: whatever answers at the base URL has no account endpoint.
-        return [false, 'سروری که در «آدرس پایه‌ی API» تنظیم شده، سرویس ساخت حساب (/api/users/) را ندارد (HTTP 404). مدیر سامانه باید این آدرس را در «تنظیمات» بررسی و اصلاح کند.', null];
+        return [false, 'سروری که در «آدرس پایه‌ی API» تنظیم شده، سرویس ساخت حساب (/api/users/) را ندارد (HTTP 404). مدیر سامانه باید در «تنظیمات» این آدرس را اصلاح کند یا «روش ساخت حساب» را روی «مستقیم در پایگاه داده» بگذارد.', null];
     }
     return [false, describe_api_error($result['http'], is_string($result['error']) ? $result['error'] : null), null];
 }

@@ -13,7 +13,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($do === 'general') {
         set_setting('api_base_url',       backend_api_normalize_base_url((string)($_POST['api_base_url'] ?? '')));
         set_setting('default_originator', trim($_POST['default_originator'] ?? ''));
-        audit((int)$me['id'], 'settings.update');
+        $creationMode = ($_POST['account_creation_mode'] ?? '') === 'direct' ? 'direct' : 'api';
+        set_setting('account_creation_mode', $creationMode);
+        audit((int)$me['id'], 'settings.update', 'account_creation_mode=' . $creationMode);
         flash('success', 'تنظیمات ذخیره شد.');
     }
 
@@ -175,6 +177,15 @@ require __DIR__ . '/../app/views/header.php';
         <div class="hint">فقط برای کد یکبارمصرف (OTP)، ورود دومرحله‌ای و پیام‌های سامانه به کاربران استفاده می‌شود. کاربران نمی‌توانند با این خط پیامک بفرستند؛ هر کاربر تا وقتی از صفحه‌ی «شماره‌ها» خطی به او تخصیص داده نشود، امکان ارسال ندارد.</div>
       </label>
     </div>
+    <?php $creationMode = backend_account_creation_mode(); $creationMissing = backend_direct_creation_missing_columns(); ?>
+    <label>روش ساخت حساب
+      <select name="account_creation_mode">
+        <option value="api"<?= $creationMode === 'api' ? ' selected' : '' ?>>از طریق API سامانه‌ی مرکزی</option>
+        <option value="direct"<?= $creationMode === 'direct' ? ' selected' : '' ?>>مستقیم در پایگاه داده</option>
+      </select>
+      <div class="hint">اگر سامانه‌ی مرکزی دیگر سرویس ساخت حساب ندارد (خطای 404)، «مستقیم در پایگاه داده» را انتخاب کنید.</div>
+      <?php if ($creationMissing): ?><div class="hint"><b>روش مستقیم روی این سرور آماده نیست.</b> ستون‌های اجباری ناشناخته: <span class="ltr"><?= e(implode(', ', $creationMissing)) ?></span></div><?php endif; ?>
+    </label>
     <button class="btn btn-primary">ذخیره‌ی تنظیمات</button>
   </form>
 </div>

@@ -23,7 +23,8 @@ history and validation evidence.
 | `inbound_message` | the backend platform's own `/mo` (inbound SMS) and delivery-report endpoints only | `app/Backend/messages.php` |
 
 ELLSMS never writes `outbound_message` or `inbound_message` at all (see §7, Invariant E). The one
-exception across all four tables is `user_.currentcredit`, described in §4.
+exceptions across all four tables are on `user_`: `currentcredit` (§4), the password (§3) and, only when the
+admin turns it on, a new account's row (§4.1).
 
 ## 2. Approved boundary exceptions
 
@@ -83,6 +84,21 @@ directly instead of ELLSMS's own wallet ledger (`ellsms_wallet_accounts` /
 - Drift between the two is detectable, never auto-corrected: `wallet_drift_report()` /
   `make wallet-audit` compares `ellsms_wallet_accounts.available_balance` against
   `user_.currentcredit` for every account and reports any mismatch.
+
+### 4.1 Creating accounts without the backend API
+
+«تنظیمات» → «روش ساخت حساب» (`ellsms_settings.account_creation_mode`):
+
+- `api` (default) — `POST {api_base_url}/api/users/`, as always.
+- `direct` («مستقیم در پایگاه داده») — for an install whose backend no longer serves that endpoint.
+  `backend_insert_user()` (`app/Backend/identity.php`) inserts the `user_` row itself.
+
+It applies to every place that creates an account (admin, registration approval, reseller sub-accounts and
+staff), because all of them call `backend_create_account()`. Columns are read from `information_schema`
+and matched by name; a required column (no default, not nullable) that ELLSMS does not know is never
+guessed: nothing is inserted and the message, and the settings page beforehand, name it. Add it to
+`backend_user_insert_plan()` once its meaning is known. The new account starts with credit 0 and the same
+SHA-256 password format the login checks. It never falls back from `api` to `direct` on its own. No migration.
 
 ## 5. Message repositories — `app/Backend/messages.php`
 
@@ -202,7 +218,7 @@ a real socket and there is no HTTP mocking library in this project's dependencie
 
 **Account creation and HTTP 404.** `backend_create_account()` posts to `{api_base_url}/api/users/`. A 404
 there means the server at that address has no account endpoint (wrong host, or a web server in front
-that does not route it), so the message tells the admin to check «آدرس پایه‌ی API» in «تنظیمات» instead of
+that does not route it), so the message tells the admin to check «آدرس پایه‌ی API» in «تنظیمات» (or to switch «روش ساخت حساب», §4.1) instead of
 printing the server's HTML page. That page shows the two full addresses in use. A pasted
 `/api/messages/send` or `/api/users/` at the end of the setting is removed
 (`backend_api_normalize_base_url()`); any other path prefix is kept.

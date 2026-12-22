@@ -75,7 +75,7 @@ platform. ELLSMS's `app/backend.php` is a thin client over it:
 - `POST /api/messages/send` — the single choke point for actually sending a message
   (`backend_api_send()`, called by `dispatch_message()`). The API performs the real gateway call
   and writes the resulting `outbound_message` rows; ELLSMS reads them back from the HTTP response.
-- `POST /api/users/` — account creation, so the backend's own password hashing and uniqueness
+- `POST /api/users/` — account creation (unless «روش ساخت حساب» is «مستقیم در پایگاه داده», `docs/service-boundaries.md` §4.1), so the backend's own password hashing and uniqueness
   rules apply instead of ELLSMS guessing at them (`backend_create_account()`).
 
 ### SMS Provider/Gateway
