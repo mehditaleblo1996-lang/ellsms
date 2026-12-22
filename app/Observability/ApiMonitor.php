@@ -1,0 +1,46 @@
+<?php
+/** Optional monitor bridge; never authenticates a caller or changes API availability. */
+declare(strict_types=1);
+
+function api_monitor_secret(string $name): ?string {
+    if (!in_array($name, ['reader-token', 'bridge-token'], true)) return null;
+    $value = @file_get_contents('/run/ellsms-api-monitor/' . $name);
+    $value = is_string($value) ? trim($value) : '';
+    return preg_match('/^[a-f0-9]{64}$/D', $value) ? $value : null;
+}
+
+function api_monitor_principal_value(array $principal, array $server, string $token): ?string {
+    $marker = $server['HTTP_X_ELLSMS_MONITOR_BRIDGE'] ?? '';
+    $rid = $server['HTTP_X_ELLSMS_MONITOR_REQUEST_ID'] ?? '';
+    if (!preg_match('/^[a-f0-9]{64}$/D', $token) || !is_string($marker) || !hash_equals($token, $marker)
+        || !is_string($rid) || !preg_match('/^[a-f0-9]{32}$/D', $rid)) return null;
+    $org = $principal['organization_id'] ?? 0;
+    $key = $principal['api_key_id'] ?? 0;
+    $creator = $principal['created_by_user_id'] ?? 0;
+    if (!is_int($org) || !is_int($key) || !is_int($creator) || $org <= 0 || $key <= 0 || $creator < 0) return null;
+    $value = "$rid:$org:$key:$creator";
+    return $value . ':' . hash_hmac('sha256', $value, $token);
+}
+
+function api_monitor_emit_principal(array $principal): void {
+    if (getenv('API_MONITOR_ENABLED') !== '1' || headers_sent()) return;
+    $token = api_monitor_secret('bridge-token');
+    if ($token === null) return;
+    $value = api_monitor_principal_value($principal, $_SERVER, $token);
+    if ($value !== null) header('X-ELLSMS-Monitor-Principal: ' . $value, true);
+}
+
+function api_monitor_fetch(array $filters): array {
+    if (getenv('API_MONITOR_ENABLED') !== '1') return ['state' => 'disabled'];
+    $token = api_monitor_secret('reader-token');
+    if ($token === null) return ['state' => 'unconfigured'];
+    $json = json_encode((object)$filters, JSON_THROW_ON_ERROR);
+    $context = stream_context_create(['http' => [
+        'method' => 'POST', 'header' => "Content-Type: application/json\r\nX-ELLSMS-Monitor-Reader: $token\r\n",
+        'content' => $json, 'timeout' => 16, 'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 0,
+    ]]);
+    $result = @file_get_contents('http://api-monitor-reader:8099/snapshot', false, $context, 0, 4*1024*1024+1);
+    if (!is_string($result) || strlen($result) > 4*1024*1024) return ['state' => 'unavailable'];
+    $response = json_decode($result, true);
+    return is_array($response) ? $response : ['state' => 'unavailable'];
+}

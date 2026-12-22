@@ -161,6 +161,8 @@ register_shutdown_function(static function () use ($metricRoute, $metricMethod, 
 
 // Basic auth (API key as the password) only where the caller cannot send a Bearer token.
 $principal = ApiAuth::authenticate($isWebEngage);
+require_once __DIR__ . '/../../app/Observability/ApiMonitor.php';
+if ($principal !== null) api_monitor_emit_principal($principal);
 $authFailureCategory = $principal === null ? (ApiAuth::authorizationHeader() === null ? 'no_credentials' : 'invalid_credentials') : null;
 
 $rateLimit = api_rate_limit_check($principal);
