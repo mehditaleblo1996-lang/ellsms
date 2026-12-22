@@ -451,85 +451,166 @@ $sections = [
     ],
 ];
 
+// The public and signed-in shells remain distinct. The expanded guide below only changes
+// this page, not the article content, operator controls or the dashboard theme.
+$guideTypography = true;
+$extraStyles = ['/assets/css/guide.css'];
+$guideGroups = [
+    'start' => ['title' => 'شروع کار با پنل', 'summary' => 'معرفی پنل، ثبت‌نام، ورود و تنظیمات اولیه', 'icon' => 'book', 'sections' => ['start','dashboard','profile-kyc']],
+    'send' => ['title' => 'ارسال پیامک', 'summary' => 'آموزش ارسال پیامک تکی، گروهی و از روی فایل', 'icon' => 'send', 'sections' => ['send-basic','optout-suffix','send-advanced','shared-service','telegram','lba','aimed-bulk','schedules']],
+    'advanced' => ['title' => 'امکانات پیشرفته', 'summary' => 'مخاطبین، منشی هوشمند، شماره اختصاصی و اتوماسیون', 'icon' => 'layers', 'sections' => ['contacts','inbox-autoreply','ai-secretary','number-shop']],
+    'reports' => ['title' => 'گزارش‌ها و آمار', 'summary' => 'مشاهدهٔ گزارش ارسال و مدیریت اعتبار حساب', 'icon' => 'chart', 'sections' => ['reports','status-report','billing']],
+    'api' => ['title' => 'رابط برنامه‌نویسی (API)', 'summary' => 'اتصال سامانه پیامکی، وب‌هوک و مستندات فنی', 'icon' => 'code', 'sections' => ['api']],
+    'support' => ['title' => 'پشتیبانی و ارتباط با ما', 'summary' => 'راه‌های دریافت کمک، اعلان‌ها و امنیت حساب', 'icon' => 'headset', 'sections' => ['notifications','support','mobile-app','security']],
+];
+if ($articles) {
+    $guideGroups['custom'] = ['title' => 'راهنماهای تکمیلی', 'summary' => 'نکات اختصاصی که توسط مدیر سامانه منتشر شده‌اند', 'icon' => 'book', 'sections' => []];
+}
+$guideGroupById = [];
+foreach ($guideGroups as $groupKey => $group) foreach ($group['sections'] as $sid) $guideGroupById[$sid] = $groupKey;
+$guideIconPaths = [
+    'home'=>'<path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3z"/>',
+    'book'=>'<path d="M4 3h7a2 2 0 0 1 2 2v16a4 4 0 0 0-3-1H4zM13 5a2 2 0 0 1 2-2h5v17h-5a3 3 0 0 0-2 1"/>',
+    'send'=>'<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
+    'layers'=>'<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+    'chart'=>'<path d="M3 21h18M5 17v-6h4v6M10 17V7h4v10M15 17V3h4v14"/>',
+    'code'=>'<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-14-4 16"/>',
+    'headset'=>'<path d="M3 13v-3a9 9 0 0 1 18 0v3M3 12h4v8H4a1 1 0 0 1-1-1zM21 12h-4v8h2a2 2 0 0 0 2-2zM17 20c0 2-3 2-5 2"/>',
+    'user'=>'<circle cx="10" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M20 6v8M16 10h8"/>',
+    'shield'=>'<path d="M12 2 3 6v6c0 5 3.5 8 9 10 5.5-2 9-5 9-10V6zM8 12l3 3 5-6"/>',
+    'coins'=>'<ellipse cx="12" cy="5.5" rx="8" ry="3.5"/><path d="M4 6v13c0 2 3.5 3 8 3s8-1 8-3V6M4 11c0 2 3.5 3.5 8 3.5s8-1.5 8-3.5M4 15c0 2 3.5 3.5 8 3.5s8-1.5 8-3.5"/>',
+    'rocket'=>'<path d="M14 4c3-2 6-2 8-2 0 2 0 5-2 8l-8 8-6-6zM8 10l-5 1-2 5 6-1M14 16l-1 5-5 2 1-6M3 21l3-3"/><circle cx="16" cy="8" r="2"/>',
+    'search'=>'<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+    'question'=>'<circle cx="12" cy="12" r="10"/><path d="M9 8a3.3 3.3 0 1 1 5 3c-1.5.8-2 1.5-2 3m0 4h.01"/>',
+    'chevron'=>'<path d="m9 6 6 6-6 6"/>',
+    'arrow'=>'<path d="M20 12H4m7-7-7 7 7 7"/>',
+];
+$guideIcon = static fn(string $key): string => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $guideIconPaths[$key] . '</svg>';
+$guideJourney = [
+    ['start','user','ثبت‌نام و ورود','ایجاد حساب کاربری و ورود به پنل'],
+    ['profile-kyc','shield','تکمیل احراز هویت','تأیید هویت برای استفاده از خدمات'],
+    ['billing','coins','خرید اعتبار','افزایش اعتبار حساب برای ارسال پیامک'],
+    ['send-basic','send','ارسال اولین پیامک','ارسال پیام به مخاطبان در چند مرحلهٔ ساده'],
+];
+
 if ($me) {
     require __DIR__ . '/../app/views/header.php';
 } else {
+    $lpNavCurrent = 'guide';
     require __DIR__ . '/../app/views/public_header.php';
 }
 ?>
-<style>
-.guide-shell{max-width:1100px;margin:0 auto}.guide-hero{padding:24px}.guide-nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0}.guide-nav a{padding:8px 12px;border:1px solid var(--border,#e5e7eb);border-radius:999px;text-decoration:none}.guide-list{display:grid;gap:12px}.guide-item{border:1px solid var(--border,#e5e7eb);border-radius:14px;background:var(--card,#fff);overflow:hidden}.guide-item summary{cursor:pointer;padding:18px;font-weight:700;display:flex;align-items:center;gap:10px;list-style:none}.guide-item summary::-webkit-details-marker{display:none}.guide-item[open] summary{border-bottom:1px solid var(--border,#e5e7eb)}.guide-icon{font-size:21px}.guide-summary{font-weight:400;opacity:.72;margin-inline-start:auto;font-size:13px}.guide-body{padding:18px}.guide-body ol{margin:0;padding-right:22px;line-height:2}.guide-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.guide-custom{margin-top:22px}.guide-search{width:100%;max-width:560px}.guide-hidden{display:none!important}@media(max-width:700px){.guide-summary{display:none}.guide-hero{padding:16px}}
-</style>
-<div class="guide-shell">
-  <div class="card guide-hero">
-    <h2 style="margin-top:0">راهنمای کامل کاربران داتیس رایان گستر ایرانیان</h2>
-    <p class="hint">هر بخش را باز کنید و قدم‌به‌قدم جلو بروید. این راهنما بر اساس قابلیت‌های فعلی پنل نوشته شده و با اضافه‌شدن امکانات جدید قابل به‌روزرسانی است.</p>
-    <input id="guideSearch" class="guide-search" type="search" placeholder="جستجو در راهنما؛ مثلاً API، احراز هویت، زمان‌بندی..." autocomplete="off">
-    <div class="guide-nav">
-      <?php foreach ($sections as $section): ?>
-        <a href="#guide-<?= e($section['id']) ?>"><?= e($section['icon']) ?> <?= e($section['title']) ?></a>
-      <?php endforeach; ?>
+<div class="guide-shell" data-guide-hub>
+  <section class="guide-hero" aria-labelledby="guide-title">
+    <div class="guide-copy">
+      <p class="guide-eyebrow"><span aria-hidden="true"></span> مرکز راهنمای داتیس رایان</p>
+      <h1 id="guide-title">چطور می‌تونیم <span>کمک کنیم؟<svg viewBox="0 0 210 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 10Q110 1 207 8"/></svg></span></h1>
+      <p>راهنمای گام‌به‌گام استفاده از پنل داتیس رایان</p>
+      <form class="guide-search-form" role="search" id="guideSearchForm">
+        <label class="sr-only" for="guideSearch">جستجو در راهنمای کاربران</label>
+        <input id="guideSearch" class="guide-search" type="search" placeholder="جستجو در راهنما؛ مثلاً ارسال پیامک، API، احراز هویت" autocomplete="off">
+        <button class="guide-search-clear" id="guideSearchClear" type="button" aria-label="پاک کردن عبارت جستجو" hidden>×</button>
+        <button class="guide-search-submit" type="submit" aria-label="جستجو در راهنما"><?= $guideIcon('search') ?></button>
+      </form>
     </div>
-  </div>
-
-  <div class="guide-list" id="guideList">
-    <?php foreach ($sections as $i => $section): ?>
-      <details class="guide-item" id="guide-<?= e($section['id']) ?>" data-guide-text="<?= e($section['title'] . ' ' . $section['summary'] . ' ' . implode(' ', $section['body'])) ?>"<?= $i === 0 ? ' open' : '' ?>>
-        <summary>
-          <span class="guide-icon"><?= e($section['icon']) ?></span>
-          <span><?= e($section['title']) ?></span>
-          <span class="guide-summary"><?= e($section['summary']) ?></span>
-        </summary>
-        <div class="guide-body">
-          <ol>
-            <?php foreach ($section['body'] as $step): ?><li><?= e($step) ?></li><?php endforeach; ?>
-          </ol>
-          <?php if ($me && !empty($section['links'])): ?>
-            <div class="guide-links">
-              <?php foreach ($section['links'] as [$href,$label]): ?><a class="btn btn-sm btn-ghost" href="<?= e($href) ?>"><?= e($label) ?> ←</a><?php endforeach; ?>
-            </div>
-          <?php endif; ?>
-        </div>
-      </details>
-    <?php endforeach; ?>
-  </div>
-
-  <?php if ($articles): ?>
-    <div class="card guide-custom">
-      <h2>راهنماها و نکات تکمیلی</h2>
-      <p class="hint">این بخش توسط مدیر سامانه برای نکات اختصاصی سرویس شما اضافه شده است.</p>
-      <div class="guide-list">
-        <?php foreach ($articles as $a): ?>
-          <details class="guide-item" data-guide-text="<?= e($a['title'] . ' ' . $a['body']) ?>">
-            <summary><span class="guide-icon">📘</span><span><?= e($a['title']) ?></span></summary>
-            <div class="guide-body" style="white-space:pre-wrap"><?= e($a['body']) ?></div>
-          </details>
+    <div class="guide-hero-art" data-guide-motion>
+      <img src="<?= e(asset_url('/assets/img/guide/learning-path-772.webp')) ?>" srcset="<?= e(asset_url('/assets/img/guide/learning-path-480.webp')) ?> 480w, <?= e(asset_url('/assets/img/guide/learning-path-772.webp')) ?> 772w" sizes="(max-width: 700px) 94vw, 52vw" alt="تصویر مفهومی مسیر یادگیری؛ کتابچه، لپ‌تاپ و تلفن همراه روی مراحل نورانی" width="772" height="365" fetchpriority="high" decoding="async">
+      <svg class="guide-art-trace" viewBox="0 0 772 365" aria-hidden="true" focusable="false">
+        <path class="guide-trace-glow" d="M336 323C359 323 369 300 383 289S407 268 418 266C441 258 462 259 495 258C517 258 529 243 542 233S559 219 573 220C594 217 607 218 626 215S660 210 674 197" pathLength="100"/>
+        <path class="guide-trace-light" d="M336 323C359 323 369 300 383 289S407 268 418 266C441 258 462 259 495 258C517 258 529 243 542 233S559 219 573 220C594 217 607 218 626 215S660 210 674 197" pathLength="100"/>
+        <?php foreach ([[336,322],[495,258],[674,197]] as $i => [$cx,$cy]): ?>
+          <ellipse cx="<?= $cx ?>" cy="<?= $cy ?>" rx="14" ry="6" class="guide-trace-pulse" style="--n:<?= $i ?>"/>
         <?php endforeach; ?>
+      </svg>
+    </div>
+  </section>
+
+  <div class="guide-layout">
+    <nav class="guide-sidebar" aria-label="دسته‌بندی راهنما">
+      <a href="#guide-overview" data-guide-group="all" aria-current="true"><?= $guideIcon('home') ?><span>مرکز راهنما</span></a>
+      <?php foreach ($guideGroups as $key => $group): ?>
+        <a href="#guide-articles" data-guide-group="<?= e($key) ?>"><?= $guideIcon($group['icon']) ?><span><?= e($group['title']) ?></span></a>
+      <?php endforeach; ?>
+    </nav>
+    <div class="guide-content">
+      <section id="guide-overview" class="guide-overview" aria-label="راهنمای شروع و موضوعات">
+        <div class="guide-section-heading">
+          <div class="guide-section-icon"><?= $guideIcon('rocket') ?></div>
+          <div><h2>از اینجا شروع کنید</h2><p>مسیر پیشنهادی برای ارسال اولین پیامک در پنل داتیس رایان.</p></div>
+        </div>
+        <div class="guide-journey">
+          <?php foreach ($guideJourney as $i => [$id,$icon,$title,$summary]): ?>
+            <a class="guide-journey-step" href="#guide-<?= e($id) ?>">
+              <span class="guide-step-num"><?= e(to_persian_digits((string)($i + 1))) ?></span>
+              <?= $guideIcon($icon) ?><strong><?= e($title) ?></strong><span><?= e($summary) ?></span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+
+        <div class="guide-section-heading guide-topic-heading">
+          <div class="guide-section-icon"><?= $guideIcon('layers') ?></div>
+          <div><h2>موضوعات راهنما</h2><p>دسترسی سریع به مهم‌ترین راهنماهای پنل داتیس رایان.</p></div>
+        </div>
+        <div class="guide-topics">
+          <?php foreach (['start','send','reports','advanced','api','support'] as $key): $group = $guideGroups[$key]; ?>
+            <a class="guide-topic" href="#guide-articles" data-guide-group="<?= e($key) ?>">
+              <span class="guide-topic-icon"><?= $guideIcon($group['icon']) ?></span>
+              <span><strong><?= e($group['title']) ?></strong><small><?= e($group['summary']) ?></small></span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+
+        <details class="guide-faq">
+          <summary><span class="guide-section-icon"><?= $guideIcon('question') ?></span><span><strong>پرسش‌های متداول</strong><small>پاسخ سریع به رایج‌ترین سؤال‌های کاربران دربارهٔ حساب کاربری، ارسال پیامک، اعتبار و API.</small></span><i><?= $guideIcon('chevron') ?></i></summary>
+          <div class="guide-faq-body">
+            <div><h3>بعد از ثبت‌نام چه کاری انجام دهم؟</h3><p>وضعیت تکمیل حساب و مراحل بعدی را در شروع کار بررسی کنید و مدارک لازم را تکمیل کنید. <a href="#guide-start">راهنمای شروع کار</a></p></div>
+            <div><h3>هزینهٔ پیامک پیش از ارسال قابل مشاهده است؟</h3><p>در فرم‌های دارای پیش‌نمایش هزینه، هزینه بر اساس تعرفهٔ فعلی محاسبه و هنگام تأیید نهایی دوباره بررسی می‌شود. <a href="#guide-send-basic">راهنمای ارسال پیامک</a></p></div>
+            <div><h3>چطور API را ایمن نگه دارم؟</h3><p>از کلید اختصاصی API استفاده کنید و رمز عبور، Token و کلید را در فایل عمومی یا تیکت منتشر نکنید. <a href="#guide-api">راهنمای API و وب‌هوک</a></p></div>
+          </div>
+        </details>
+      </section>
+
+      <section id="guide-articles" class="guide-articles" aria-labelledby="guide-articles-title">
+        <header class="guide-article-header">
+          <div><p class="guide-eyebrow"><span aria-hidden="true"></span> دانشنامه داتیس</p><h2 id="guide-articles-title">همه راهنماها</h2></div>
+          <span id="guideResultCount" class="guide-count" role="status" aria-live="polite"><?= e(to_persian_digits((string)(count($sections) + count($articles)))) ?> مطلب</span>
+        </header>
+        <div class="guide-list" id="guideList">
+          <?php foreach ($sections as $section): $sectionGroup = $guideGroupById[$section['id']] ?? 'advanced'; ?>
+            <details class="guide-item" id="guide-<?= e($section['id']) ?>" data-guide-category="<?= e($sectionGroup) ?>">
+              <summary>
+                <span class="guide-article-icon"><?= $guideIcon($guideGroups[$sectionGroup]['icon']) ?></span>
+                <span class="guide-article-label"><strong><?= e($section['title']) ?></strong><small><?= e($section['summary']) ?></small></span>
+                <span class="guide-item-chevron"><?= $guideIcon('chevron') ?></span>
+              </summary>
+              <div class="guide-body">
+                <ol><?php foreach ($section['body'] as $step): ?><li><?= e($step) ?></li><?php endforeach; ?></ol>
+                <?php if ($me && !empty($section['links'])): ?>
+                  <div class="guide-links">
+                    <?php foreach ($section['links'] as [$href,$label]): ?><a class="btn btn-sm btn-ghost" href="<?= e($href) ?>"><?= e($label) ?> ←</a><?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
+              </div>
+            </details>
+          <?php endforeach; ?>
+          <?php foreach ($articles as $a): ?>
+            <details class="guide-item guide-custom-item" data-guide-category="custom">
+              <summary><span class="guide-article-icon"><?= $guideIcon('book') ?></span><span class="guide-article-label"><strong><?= e($a['title']) ?></strong><small>راهنمای تکمیلی منتشرشده توسط مدیر سامانه</small></span><span class="guide-item-chevron"><?= $guideIcon('chevron') ?></span></summary>
+              <div class="guide-body guide-custom-body"><?= e($a['body']) ?></div>
+            </details>
+          <?php endforeach; ?>
+        </div>
+        <div id="guideEmpty" class="guide-empty" hidden><span><?= $guideIcon('search') ?></span><h3>مطلبی پیدا نشد</h3><p>یک عبارت کوتاه‌تر یا دسته‌بندی دیگر را امتحان کنید.</p><button type="button" id="guideReset">نمایش همهٔ راهنماها</button></div>
+      </section>
+      <div class="guide-support">
+        <span class="guide-section-icon"><?= $guideIcon('headset') ?></span>
+        <div><h2>هنوز به کمک نیاز دارید؟</h2><p>راهنمای ثبت درخواست و اطلاعات لازم برای بررسی سریع‌تر مشکل را ببینید.</p></div>
+        <a class="guide-support-action" href="#guide-support">راهنمای پشتیبانی <?= $guideIcon('arrow') ?></a>
       </div>
     </div>
-  <?php endif; ?>
+  </div>
 </div>
-<script>
-(function(){
-  // A link such as /guide.php#guide-ai-secretary opens that section.
-  const target=location.hash&&document.getElementById(decodeURIComponent(location.hash.slice(1)));
-  if(target&&target.tagName==='DETAILS'){target.open=true;target.scrollIntoView();}
-})();
-(function(){
-  const input=document.getElementById('guideSearch');
-  if(!input) return;
-  const items=[...document.querySelectorAll('.guide-item[data-guide-text]')];
-  input.addEventListener('input',function(){
-    const q=this.value.trim().toLocaleLowerCase('fa');
-    items.forEach(function(item){
-      const text=(item.dataset.guideText||'').toLocaleLowerCase('fa');
-      const show=!q||text.includes(q);
-      item.classList.toggle('guide-hidden',!show);
-      if(q&&show) item.open=true;
-    });
-  });
-})();
-</script>
+<script src="<?= e(asset_url('/assets/js/guide.js')) ?>" defer></script>
 <?php
 if ($me) {
     require __DIR__ . '/../app/views/footer.php';

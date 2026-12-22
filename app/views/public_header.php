@@ -39,7 +39,7 @@ $productsMenu = [
 <?php if (!empty($metaDescription)): ?><meta name="description" content="<?= e($metaDescription) ?>"><?php endif; ?>
 <link rel="icon" href="<?= e(asset_url('/assets/img/favicon.png')) ?>">
 <?php // The public pages' type is Estedad (fonts.css): fetch its two main weights with the CSS, not after it. ?>
-<?php if (!empty($landingTypography)): ?>
+<?php if (!empty($landingTypography) || !empty($guideTypography)): ?>
 <link rel="preload" href="/assets/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/estedad/estedad-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <?php else: ?>
@@ -50,7 +50,7 @@ $productsMenu = [
 <?php foreach (($extraStyles ?? []) as $extraStyle): ?><link rel="stylesheet" href="<?= e(asset_url($extraStyle)) ?>">
 <?php endforeach; ?>
 </head>
-<body class="lp-body<?= !empty($landingTypography) ? ' lp-home' : '' ?>">
+<body class="lp-body<?= !empty($landingTypography) ? ' lp-home' : (!empty($guideTypography) ? ' lp-guide-page' : '') ?>">
 <?php
 // Animated page background (docs/landing.md#animated-background): two soft turquoise glows, two layers
 // of thin wave lines that drift sideways at different speeds, and fine glowing light streaks gliding across. Layer a's lines use a repeating gradient (period 1600,
@@ -101,7 +101,7 @@ $lpBgLayers = [
           <?php endforeach; ?>
         </div>
       </div>
-      <a href="/guide.php">راهنمای استفاده</a>
+      <a href="/guide.php"<?= $navCurrent === 'guide' ? ' aria-current="page"' : '' ?>>راهنمای استفاده</a>
       <div class="lp-nav-drop" data-lp-drop>
         <a href="/about"<?= $navCurrent === 'about' ? ' aria-current="page"' : '' ?>>درباره ما</a>
         <button type="button" class="lp-nav-drop-btn" aria-expanded="false" aria-controls="lpNavAbout" aria-label="زیرمنوی درباره ما">
