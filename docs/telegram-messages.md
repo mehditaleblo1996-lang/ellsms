@@ -73,9 +73,14 @@ A server's `.git` remote URL can hold a token; only `owner/name` is taken from i
 
 Bot and chat of the other alerts are the panel settings, else `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`.
 
-**Staging has no Telegram settings on purpose** (`docs/staging.md`), so its deploys are silent until
-`DEPLOY_TELEGRAM_BOT_TOKEN` and `DEPLOY_TELEGRAM_CHAT_ID` are set in staging's `.env`. They are used for
-deploy messages only: staging's alerts and tickets still go nowhere.
+**Staging reports to the same chat as production, with nothing to set.** `ops/staging/sanitize.sql`
+removes production's Telegram settings from the staging copy, but first keeps the bot and chat as
+`deploy_telegram_bot_token` / `deploy_telegram_chat_id`, which only `cron/deploy-notify.php` reads. A
+staging database restored before this existed gets them from its newest dump: `stage.sh autodeploy` runs
+`ops/staging/stage.sh deploy-telegram` once. The messages say «محیط: استیجینگ». Staging's alerts, tickets
+and bot commands stay off: they would mix test noise into the real alerts, and two servers cannot read
+the «دیدم» presses of one bot. If production keeps the bot in its `.env` instead of the panel settings,
+the database copy does not hold it: set the two variables above in staging's `.env`.
 
 See a message without sending it:
 

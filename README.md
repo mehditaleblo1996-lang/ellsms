@@ -533,7 +533,7 @@ readable look: a bold title, a severity bar, tap-to-copy codes, Tehran date and 
 panel page (`app/TelegramCards.php`). Every `./deploy.sh` also reports there: 🚀 when it starts, then
 ✅ / 🟡 (a service did not come up) / ❌ (with the failed step), with versions, commits, migrations,
 duration and service state. Settings `DEPLOY_NOTIFY`, `DEPLOY_TELEGRAM_BOT_TOKEN`,
-`DEPLOY_TELEGRAM_CHAT_ID`; staging stays silent until the last two are set in its `.env`. No migration,
+`DEPLOY_TELEGRAM_CHAT_ID`; staging's deploys go to the same chat with nothing to set. No migration,
 no API route. See [`docs/telegram-messages.md`](docs/telegram-messages.md).
 
 ## Infrastructure watchdog (پایش زیرساخت)

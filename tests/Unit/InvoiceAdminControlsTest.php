@@ -24,6 +24,6 @@ final class InvoiceAdminControlsTest extends TestCase
         self::assertStringContainsString('total_amount FROM ellsms_invoices', $gateway);
 
         $override = (string)file_get_contents($root . '/docker-compose.override.yml');
-        self::assertStringContainsString('BILLING_TAX_PERCENT: "10"', $override);
+        self::assertMatchesRegularExpression('/^\s+BILLING_TAX_PERCENT: "?10"?\s*$/m', $override);
     }
 }

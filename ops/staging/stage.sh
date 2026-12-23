@@ -10,6 +10,7 @@
 #   ops/staging/stage.sh db-restore [FILE]   wipe ellsms_stage and load FILE (default: newest dump), migrate, sanitize
 #   ops/staging/stage.sh db-refresh          db-backup + db-restore
 #   ops/staging/stage.sh sanitize            re-apply ops/staging/sanitize.sql + the mock gateway
+#   ops/staging/stage.sh deploy-telegram     report staging's deploys to production's Telegram chat (read from the newest dump)
 #   ops/staging/stage.sh files-sync          copy uploads (KYC, slides, landing videos) from production over ssh (PROD_SSH)
 #   ops/staging/stage.sh autodeploy          deploy if origin/<branch> has new commits (what cron runs every minute)
 #   ops/staging/stage.sh autodeploy-install  add the every-minute cron entry for autodeploy
@@ -150,7 +151,7 @@ cmd_env() {
     echo "# --- alerts off ---"
     echo "TELEGRAM_BOT_TOKEN="
     echo "TELEGRAM_CHAT_ID="
-    echo "# Deploy messages only (docs/telegram-messages.md): set both to hear about staging's deploys"
+    echo "# Deploy messages only: empty = production's bot and chat, kept by sanitize.sql (docs/telegram-messages.md)"
     echo "DEPLOY_TELEGRAM_BOT_TOKEN="
     echo "DEPLOY_TELEGRAM_CHAT_ID="
     echo "# Telegram user-account service: staging's own app from my.telegram.org (empty = worker idle)"
@@ -263,10 +264,30 @@ cmd_files_sync() {
   ssh "$PROD_SSH" "cd '$PROD_DIR' && ls -d $dirs 2>/dev/null | xargs -r tar cf -" | tar xf - -C "$STAGE_DIR"
 }
 
+# Copies the Telegram bot and chat out of the newest dump under the names cron/deploy-notify.php reads,
+# for a staging database restored before sanitize.sql kept them. Existing values are not replaced.
+cmd_deploy_telegram() {
+  guard_stage
+  local file rows
+  file="$(ls -1t "$DUMP_DIR"/*.sql.gz 2>/dev/null | head -n1 || true)"
+  [ -n "$file" ] || { log "No dump in $DUMP_DIR: the next db-restore sets the Telegram chat of deploy messages"; return 0; }
+  # Only plain token/chat characters are accepted, so the values can go into the SQL as they are.
+  rows="$(gunzip -c "$file" | grep -a '^INSERT INTO `ellsms_settings`' \
+    | grep -aoE "\('telegram_(bot_token|chat_id)','[A-Za-z0-9:_@-]+'\)" | sed "s/^('/('deploy_/" | sort -u | paste -sd, -)" || true
+  [ -n "$rows" ] || { log "$(basename "$file") has no Telegram settings: set DEPLOY_TELEGRAM_* in $STAGE_ENV to get deploy messages"; return 0; }
+  echo "INSERT INTO ellsms_settings (skey, svalue) VALUES $rows ON DUPLICATE KEY UPDATE svalue = svalue;" | stage_mysql "$STAGE_DB_NAME" || return 1
+  log "Staging's deploys are reported to production's Telegram chat"
+}
+
 cmd_autodeploy() {
   guard_stage
   exec 9>"$STAGE_DIR/storage/.stage-autodeploy.lock"
   flock -n 9 || { echo "another deploy is running"; exit 0; }
+  # Once per checkout; a failure is tried again a minute later and never holds a deploy back.
+  local seeded="$STAGE_DIR/storage/.stage-deploy-telegram"
+  if [ ! -f "$seeded" ]; then
+    if cmd_deploy_telegram; then touch "$seeded"; else echo "deploy-telegram failed; will retry" >&2; fi
+  fi
   git fetch -q origin "$STAGE_BRANCH"
   local local_rev remote_rev
   local_rev="$(git rev-parse HEAD)"; remote_rev="$(git rev-parse "origin/$STAGE_BRANCH")"
@@ -322,8 +343,9 @@ case "${1:-}" in
   db-restore) shift; cmd_db_restore "${1:-}" ;;
   db-refresh) cmd_db_backup; cmd_db_restore ;;
   sanitize) cmd_sanitize ;;
+  deploy-telegram) cmd_deploy_telegram ;;
   files-sync) cmd_files_sync ;;
   autodeploy) cmd_autodeploy ;;
   autodeploy-install) cmd_autodeploy_install ;;
-  *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

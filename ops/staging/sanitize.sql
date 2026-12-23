@@ -3,8 +3,8 @@
 -- Idempotent: stage.sh runs it before AND after seeding the mock gateway.
 --
 -- After it, nothing the staging workers do reaches a real SMS provider, a customer's webhook URL,
--- a customer's database, production's backend API, Telegram chat or payment account, and none of
--- production's queued work is replayed.
+-- a customer's database, production's backend API or payment account, and none of production's queued
+-- work is replayed. Production's Telegram chat gets one thing only: staging's own deploy messages.
 
 -- 1. SMS gateways: every real gateway archived and disabled (the smpp-bridge only binds 'active'
 --    gateways, and the status/receive pollers skip disabled ones). Once the mock gateway exists it
@@ -36,6 +36,12 @@ UPDATE ellsms_remote_db_connections SET enabled = 0 WHERE enabled <> 0;
 
 -- 4. Admin settings stored in the database win over .env (app/bootstrap.php setting()), so the
 --    production values are removed here and staging falls back to its own .env (or nothing).
+--    The Telegram bot and chat are first kept under names only cron/deploy-notify.php reads
+--    (docs/telegram-messages.md): deploys are reported, alerts, tickets and the bot itself stay off.
+INSERT INTO ellsms_settings (skey, svalue)
+  SELECT CONCAT('deploy_', p.skey), p.svalue
+    FROM (SELECT skey, svalue FROM ellsms_settings WHERE skey IN ('telegram_bot_token', 'telegram_chat_id') AND svalue <> '') p
+  ON DUPLICATE KEY UPDATE svalue = VALUES(svalue);
 DELETE FROM ellsms_settings WHERE skey IN (
   'api_base_url',
   'telegram_bot_token', 'telegram_chat_id', 'telegram_webhook_secret', 'telegram_bot_allowed_chats',

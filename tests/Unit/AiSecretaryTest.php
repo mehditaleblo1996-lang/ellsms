@@ -146,6 +146,7 @@ final class AiSecretaryTest extends TestCase
 
     public function testValidationAcceptsAGoodFormAndClampsNothingSilently(): void
     {
+        \ai_data_available(false); // no database here: do not go looking for one
         [$v, $errors] = \ai_assistant_validate(['enabled' => '1', 'mode' => 'business', 'template' => 'clinic',
             'business_name' => 'لبخند', 'instructions' => "a\r\nb", 'knowledge' => 'k', 'model_id' => '7',
             'max_parts' => '۳', 'memory_turns' => '4', 'memory_hours' => '12', 'sender_hourly_limit' => '0',
