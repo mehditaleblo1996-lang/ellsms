@@ -23,7 +23,7 @@ foreach ($alerts as $alert) {
         echo $text, "\n\n";
         continue;
     }
-    [$ok] = telegram_send_message_to($chatId, $text);
+    [$ok] = telegram_send_message_to($chatId, $text, ['links' => ['📡 درگاه‌ها' => '/admin/sms/gateways']]);
     if (!$ok) {
         fwrite(STDERR, "Telegram alert failed for gateway {$alert['code']}.\n");
         $failed = true;

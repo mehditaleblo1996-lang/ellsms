@@ -6,7 +6,7 @@
 Issue #10/#16 originally gave `app/Sms/ProviderHealth.php` its own minimal, direct Telegram call on
 a DOWN transition (`provider_health_alert()`); this issue upgrades that call site **in place** to
 route through the shared incident model instead of duplicating it — it still reuses the exact same,
-already-tested Telegram sender (`app/telegram.php`'s `telegram_send_message()`), and reuses the
+already-tested Telegram sender (`app/telegram.php`), and reuses the
 existing email sender (`app/NotificationCenter.php`'s `notification_send_email()`), rather than
 adding a third implementation of either.
 
@@ -85,7 +85,9 @@ this open as a documented gap.)
 
 Both are attempted independently on every dispatch — one failing must never suppress the other:
 
-- **Telegram**: `telegram_send_message()` (`app/telegram.php`), configured via the same
+- **Telegram**: a card (severity bar, time since the start, occurrence count, a button to
+  `/admin/alerts`; [`telegram-messages.md`](telegram-messages.md)) sent by `telegram_send_html_to()`
+  (`app/telegram.php`), configured via the same
   `telegram_bot_token`/`telegram_chat_id` settings the contact-form relay already uses.
 - **Email**: `notification_send_email()` (`app/NotificationCenter.php`), sent to
   `alert_email_recipient` (env `ALERT_EMAIL_RECIPIENT` or the `ellsms_settings` row of the same

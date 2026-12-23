@@ -21,12 +21,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'برای ارسال پیام، تأیید نحوه‌ی استفاده از اطلاعات لازم است.';
         $errorField = 'accept_privacy';
     } else {
-        $text = "🎫 تیکت جدید از فرم «تماس با ما»\n"
-              . "نام: {$name}\n"
-              . "راه تماس: {$contact}\n"
-              . ($subject !== '' ? "موضوع: {$subject}\n" : '')
-              . "پیام:\n{$message}";
-        [$ok, $info] = telegram_send_message($text);
+        $card = telegram_card('📨 پیام تازه از فرم «تماس با ما»',
+            ['👤 نام' => $name, '☎️ راه تماس' => $contact, '📌 موضوع' => $subject], $message, ['🕒 ' . telegram_time()]);
+        [$ok, $info] = telegram_send_html_to(telegram_chat_id(), $card);
         if ($ok) {
             $sent = true;
         } else {

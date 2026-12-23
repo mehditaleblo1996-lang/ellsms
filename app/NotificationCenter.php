@@ -111,21 +111,16 @@ function notification_send_email(string $email, string $title, string $body): bo
     return @mail($email, '=?UTF-8?B?' . base64_encode($title) . '?=', $body, implode("\r\n", $headers));
 }
 
-function notification_send_telegram(string $title, string $body): bool {
+function notification_send_telegram(string $title, string $body, string $severity = 'info', string $actionUrl = ''): bool {
     $token = trim((string)setting('telegram_bot_token', ''));
     $chatId = trim((string)setting('telegram_chat_id', ''));
-    if ($token === '' || $chatId === '' || !function_exists('curl_init')) return false;
-    $ch = curl_init('https://api.telegram.org/bot' . rawurlencode($token) . '/sendMessage');
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => http_build_query(['chat_id' => $chatId, 'text' => $title . "\n" . $body]),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT_MS => 1000,
-        CURLOPT_TIMEOUT_MS => 2500,
-    ]);
-    $result = curl_exec($ch);
-    $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    return $result !== false && $code >= 200 && $code < 300;
+    if ($token === '' || $chatId === '') return false;
+    $icon = match ($severity) { 'success' => '✅', 'warning' => '⚠️', 'error' => '⛔', default => '🔔' };
+    // Short timeouts: this runs inside a customer's page request.
+    return telegram_post_html($token, $chatId, telegram_text_to_html($icon . ' ' . $title . "\n" . $body . "\n\n🕒 " . telegram_time()), [
+        'links' => $actionUrl !== '' ? ['🔗 مشاهده در پنل' => $actionUrl] : [],
+        'connect_timeout_ms' => 1000, 'timeout_ms' => 2500,
+    ])[0];
 }
 
 function notification_dispatch_user(int $userId, ?int $organizationId, string $event, string $title, string $body, string $actionUrl = '', string $severity = 'info'): void {
@@ -137,7 +132,7 @@ function notification_dispatch_user(int $userId, ?int $organizationId, string $e
             if (notification_channel_enabled($event, 'sms')) notification_send_sms((string)($contact['mobile'] ?? ''), $title . "\n" . $body);
             if (notification_channel_enabled($event, 'email')) notification_send_email((string)($contact['email'] ?? ''), $title, $body);
         }
-        if (notification_channel_enabled($event, 'telegram')) notification_send_telegram($title, $body);
+        if (notification_channel_enabled($event, 'telegram')) notification_send_telegram($title, $body, $severity);
     } catch (Throwable $e) {
         Logger::error('notifications.dispatch_failed', ['event' => $event, 'user_id' => $userId, 'exception' => $e]);
     }
@@ -156,7 +151,7 @@ function notification_dispatch_admins(string $event, string $title, string $body
             if (notification_channel_enabled($event, 'sms')) notification_send_sms((string)($contact['mobile'] ?? ''), $title . "\n" . $body);
             if (notification_channel_enabled($event, 'email')) notification_send_email((string)($contact['email'] ?? ''), $title, $body);
             if (!$telegramSent && notification_channel_enabled($event, 'telegram')) {
-                $telegramSent = notification_send_telegram($title, $body);
+                $telegramSent = notification_send_telegram($title, $body, $severity, $actionUrl);
             }
         }
     } catch (Throwable $e) {

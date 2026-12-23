@@ -31,8 +31,9 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/telegram.php';
 
 /** Best-effort Telegram notify — logs and swallows failure, never blocks the caller. */
-function ticket_notify_telegram(string $text): void {
-    [$ok, $info] = telegram_send_message($text);
+function ticket_notify_telegram(int $ticketId, string $title, string $username, string $subject, string $body): void {
+    $card = telegram_card($title, ['👤 کاربر' => $username, '📌 موضوع' => $subject], mb_strimwidth($body, 0, 500, '…'), ['🕒 ' . telegram_time()]);
+    [$ok, $info] = telegram_send_html_to(telegram_chat_id(), $card, ['links' => ['💬 باز کردن و پاسخ' => '/tickets.php?id=' . $ticketId]]);
     if (!$ok) {
         Logger::warning('ticket.telegram_notify.failed', ['info' => $info]);
     }
@@ -81,9 +82,7 @@ function ticket_create(int $userId, string $username, string $subject, string $b
     if ($assigneeId !== null) {
         notification_insert_panel($assigneeId, null, 'reseller.ticket', 'تیکت جدید از ' . $username, $subject, '/reseller/tickets?id=' . $ticketId, 'info');
     } else {
-        ticket_notify_telegram(
-            "🎫 تیکت جدید #{$ticketId} از {$username}\nموضوع: {$subject}\n" . mb_strimwidth($body, 0, 500, '…')
-        );
+        ticket_notify_telegram($ticketId, "🎫 تیکت جدید #{$ticketId}", $username, $subject, $body);
     }
     ticket_notify_owner($userId, $organizationId, 'ticket.created', $ticketId);
 
@@ -114,13 +113,12 @@ function ticket_add_reply(int $ticketId, int $userId, string $username, string $
             ticket_notify_owner((int)$ticket['user_id'], $organizationId, 'ticket.answered', $ticketId);
         }
     } else {
-        $assigneeId = (int)(ticket_find($ticketId)['assignee_user_id'] ?? 0);
+        $ticket = ticket_find($ticketId);
+        $assigneeId = (int)($ticket['assignee_user_id'] ?? 0);
         if ($assigneeId > 0) {
             notification_insert_panel($assigneeId, null, 'reseller.ticket', 'پاسخ مشتری روی تیکت #' . $ticketId, mb_strimwidth($body, 0, 300, '…'), '/reseller/tickets?id=' . $ticketId, 'info');
         } else {
-            ticket_notify_telegram(
-                "💬 پاسخ جدید روی تیکت #{$ticketId} از {$username}:\n" . mb_strimwidth($body, 0, 500, '…')
-            );
+            ticket_notify_telegram($ticketId, "💬 پاسخ مشتری روی تیکت #{$ticketId}", $username, (string)($ticket['subject'] ?? ''), $body);
         }
     }
 }

@@ -102,7 +102,7 @@ function p2p_ready_alert_text(array $job, string $username, string $baseUrl, ?st
 /** Sends $text to the support group; a failure is logged, never thrown into the import worker. */
 function p2p_support_alert(int $jobId, string $text): void {
     try {
-        [$ok, $info] = telegram_send_message($text);
+        [$ok, $info] = telegram_send_message($text, ['links' => ['📂 باز کردن و تأیید' => '/import.php?id=' . $jobId]]);
         if ($ok) {
             Logger::info('p2p.ready.alert_sent', ['import_job_id' => $jobId]);
         } else {

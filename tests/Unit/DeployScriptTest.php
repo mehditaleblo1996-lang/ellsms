@@ -6,6 +6,8 @@ namespace Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 
+require_once dirname(__DIR__, 2) . '/app/DeployNotice.php';
+
 /**
  * deploy.sh — a deploy does only what the files changed since the last one need. Runs the real
  * script in a throwaway git checkout with a `docker` stand-in on PATH that records its arguments.
@@ -28,11 +30,15 @@ final class DeployScriptTest extends TestCase
         $this->work = $this->dir . '/work';
         $this->server = $this->dir . '/server';
 
-        // docker: log the call; answer `compose ps --status running --services` from a file.
+        // docker: log the call; answer `compose ps --status running --services` and the final state
+        // check from files; keep what is piped into the Telegram notice; fail what `fail` names.
         file_put_contents($this->dir . '/bin/docker', "#!/usr/bin/env bash\n"
             . "echo \"\$*\" >> '{$this->log}'\n"
             . "if [ \"\$*\" = 'compose ps --status running --services' ]; then cat '{$this->dir}/running' 2>/dev/null; fi\n"
-            . "cat >/dev/null 2>&1 < /dev/stdin || true\nexit 0\n");
+            . "case \"\$*\" in 'compose ps --all --format'*) cat '{$this->dir}/states' 2>/dev/null; exit 0 ;; esac\n"
+            . "case \"\$*\" in *deploy-notify.php) n=\$(ls '{$this->dir}' | grep -c '^notice'); cat > '{$this->dir}/notice'\$n; echo 4711; exit \$(cat '{$this->dir}/notify_exit' 2>/dev/null || echo 0) ;; esac\n"
+            . "cat >/dev/null 2>&1 < /dev/stdin || true\n"
+            . "[ -f '{$this->dir}/fail' ] && [ \"\$*\" = \"\$(cat '{$this->dir}/fail')\" ] && exit 17\nexit 0\n");
         chmod($this->dir . '/bin/docker', 0755);
         $this->running(['app', 'worker', 'status-worker', 'scheduler', 'mysql', 'mongo', 'smpp-bridge', 'tg-worker', 'mock-sms-gateway']);
 
@@ -80,13 +86,40 @@ final class DeployScriptTest extends TestCase
         file_put_contents($this->dir . '/running', $services === [] ? '' : implode("\n", $services) . "\n");
     }
 
-    /** Runs deploy.sh on the "server"; returns [its output, the docker calls it made]. */
-    private function deploy(string $args = ''): array
+    /**
+     * Runs deploy.sh on the "server"; returns [its output, the docker calls it made]. The calls behind
+     * the Telegram notice are left out; what they sent is in notices().
+     */
+    private function deploy(string $args = '', int $expectedExit = 0): array
     {
         @unlink($this->log);
-        $out = $this->sh("cd '{$this->server}' && PATH='{$this->dir}/bin':\$PATH bash ./deploy.sh {$args}");
-        $calls = is_file($this->log) ? array_values(array_filter(explode("\n", (string)file_get_contents($this->log)))) : [];
+        array_map('unlink', glob($this->dir . '/notice[0-9]*') ?: []);
+        exec("cd '{$this->server}' && DEPLOY_SETTLE_SECONDS=0 PATH='{$this->dir}/bin':\$PATH bash ./deploy.sh {$args} 2>&1", $lines, $code);
+        $out = implode("\n", $lines);
+        $this->assertSame($expectedExit, $code, $out);
+        $calls = $this->withoutNoticeCalls( is_file($this->log) ? array_values(array_filter(explode("\n", (string)file_get_contents($this->log)))) : []);
         return [$out, $calls];
+    }
+
+    private function withoutNoticeCalls(array $calls): array
+    {
+        $kept = [];
+        foreach ($calls as $call) {
+            if (str_contains($call, 'deploy-notify.php')) {
+                array_pop($kept); // the «is the app running?» check just before it
+            } elseif (!str_starts_with($call, 'compose ps --all --format') && !str_starts_with($call, 'image inspect')) {
+                $kept[] = $call;
+            }
+        }
+        return $kept;
+    }
+
+    /** @return list<array<string, mixed>> what the last deploy told cron/deploy-notify.php, in order */
+    private function notices(): array
+    {
+        $files = glob($this->dir . '/notice[0-9]*') ?: [];
+        natsort($files);
+        return array_map(static fn(string $f): array => \deploy_notice_parse((string)file_get_contents($f)), array_values($files));
     }
 
     private function firstDeploy(): void
@@ -219,5 +252,79 @@ final class DeployScriptTest extends TestCase
         $this->assertStringContainsString('deploy.sh itself changed; continuing with the new one.', $out);
         $this->assertSame(1, substr_count($out, 'continuing with the new one'), 'exactly one hand-over');
         $this->assertStringContainsString('==> Done.', $out);
+    }
+
+    public function testTelegramIsToldAboutTheStartAndTheResultWithEverythingThatChanged(): void
+    {
+        $this->firstDeploy();
+        $this->push(['app/Thing.php', 'db/migrations/2026_01_01_x.sql']);
+        file_put_contents($this->dir . '/states', "app|running|healthy|0\nworker|restarting||1\nscheduler|running||0\n");
+        $this->deploy();
+        [$start, $end] = $this->notices();
+
+        $this->assertSame('start', $start['event']);
+        $this->assertSame('success', $end['event']);
+        $this->assertSame('4711', $end['reply_to'], 'the result answers the start message');
+        $this->assertSame('quick', $end['mode']);
+        $this->assertSame('migrations workers', trim($end['plan']));
+        $this->assertSame(['2026_01_01_x.sql'], $end['migration']);
+        $this->assertSame('2', $end['files']);
+        $this->assertSame('1', $end['commits']);
+        $this->assertStringEndsWith('|t|change', $end['commit'][0]);
+        $this->assertNotSame($end['from'], $end['to']);
+        $this->assertSame(['worker|restarting'], $end['problem']);
+        $this->assertSame('2', $end['services']);
+    }
+
+    public function testAFailedDeployIsReportedWithItsStepAndIsNotRecorded(): void
+    {
+        $this->firstDeploy();
+        $before = (string)file_get_contents($this->server . '/.git/ellsms-deployed-rev');
+        $this->push(['db/migrations/2026_01_01_x.sql']);
+        file_put_contents($this->dir . '/fail', 'compose exec -T app php cron/db-migrate.php --apply');
+        $this->deploy('', 17);
+        $notices = $this->notices();
+        $this->assertSame(['start', 'failed'], array_column($notices, 'event'));
+        $this->assertSame('migrations', $notices[1]['step']);
+        $this->assertSame('17', $notices[1]['exit_code']);
+        $this->assertSame($before, (string)file_get_contents($this->server . '/.git/ellsms-deployed-rev'));
+    }
+
+    public function testAFailedPullIsReported(): void
+    {
+        $this->firstDeploy();
+        $this->sh("cd '{$this->server}' && git remote set-url origin '{$this->dir}/gone.git'");
+        $this->deploy('', 1);
+        $notices = $this->notices();
+        $this->assertSame(['failed'], array_column($notices, 'event'));
+        $this->assertSame('pull', $notices[0]['step']);
+        $this->assertArrayNotHasKey('to', $notices[0]);
+    }
+
+    public function testAMessageThatCannotBeSentNeverStopsTheDeployAndCanBeTurnedOff(): void
+    {
+        file_put_contents($this->dir . '/notify_exit', '1');
+        $this->firstDeploy();
+        $this->assertCount(2, $this->notices());
+
+        file_put_contents($this->server . '/.env', "DEPLOY_NOTIFY=0\n", FILE_APPEND);
+        $this->deploy();
+        $this->assertSame([], $this->notices());
+        $this->deploy('--plan');
+        $this->assertSame([], $this->notices());
+    }
+
+    public function testTheRemotesAccessTokenIsNeverSent(): void
+    {
+        $this->firstDeploy();
+        $this->sh("cd '{$this->server}' && git remote set-url origin 'https://user:ghp_secret@github.com/acme/app.git' && git config url.'{$this->dir}/origin.git'.insteadOf https://user:ghp_secret@github.com/acme/app.git");
+        // `git remote get-url` applies insteadOf, so take the expression itself from the script.
+        preg_match("/sed -nE '([^']+)'/", (string)file_get_contents($this->server . '/deploy.sh'), $m);
+        foreach (['https://user:ghp_secret@github.com/acme/app.git', 'https://github.com/acme/app.git', 'git@github.com:acme/app.git'] as $url) {
+            $this->assertSame('acme/app.git', $this->sh('echo ' . escapeshellarg($url) . ' | sed -nE ' . escapeshellarg($m[1])));
+        }
+        $this->assertSame('', $this->sh("echo https://user:tok@gitlab.com/acme/app.git | sed -nE " . escapeshellarg($m[1])));
+        $this->deploy();
+        $this->assertStringNotContainsString('ghp_secret', (string)json_encode($this->notices()));
     }
 }
