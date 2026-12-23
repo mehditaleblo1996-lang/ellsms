@@ -74,6 +74,29 @@ final class SmsCallbacksTest extends TestCase
         $this->assertSame('failed', sms_callback_status_canonical($connector, 'DELIVRD'));
     }
 
+    public function testPishgamRayanInboundBodyIsUnderstood(): void {
+        $params = sms_callback_params('', [], '{"sender":"989121234567","privateNumber":"5000435800","message":"پیام نمونه","encoding":16,"dateTime":"2026-11-29T14:23:39"}');
+        $this->assertSame('989121234567', sms_callback_param($params, SMS_CALLBACK_FROM_KEYS));
+        $this->assertSame('5000435800', sms_callback_param($params, SMS_CALLBACK_TO_KEYS));
+        $this->assertSame('پیام نمونه', sms_callback_param($params, SMS_CALLBACK_CONTENT_KEYS));
+        $this->assertSame('2026-11-29T14:23:39', sms_callback_param($params, SMS_CALLBACK_MO_TIME_KEYS));
+    }
+
+    public function testPishgamRayanEncodingNeverTurnsADigitsOnlyTextIntoHex(): void {
+        foreach (['7', '8', '16'] as $encoding) {
+            $this->assertNull(sms_callback_coding(['privatenumber' => '5000', 'encoding' => $encoding]));
+        }
+        $this->assertSame('8', sms_callback_coding(['to' => '5000', 'coding' => '8']));
+    }
+
+    public function testPishgamRayanDeliveryBodyIsUnderstoodIncludingStatusZeroAndLongIds(): void {
+        $params = sms_callback_params('', [], '{"messageId":9007199254740993123,"status":0,"dateTime":"2026-11-29T14:23:39"}');
+        $this->assertSame('9007199254740993123', sms_callback_param($params, SMS_CALLBACK_DLR_ID_KEYS));
+        $this->assertSame('0', sms_callback_param($params, SMS_CALLBACK_DLR_STATUS_KEYS));
+        $this->assertSame('2026-11-29T14:23:39', sms_callback_param($params, SMS_CALLBACK_DLR_TIME_KEYS));
+        $this->assertSame('2026-11-29 10:53:39', sms_callback_delivered_at('2026-11-29T14:23:39.1234567', time()));
+    }
+
     public function testAPartiallyTypedSenderIsRefused(): void {
         foreach (['98', '98912', '9891230006', '98912300065', ''] as $raw) {
             $this->assertNull(sms_callback_sender($raw), $raw);

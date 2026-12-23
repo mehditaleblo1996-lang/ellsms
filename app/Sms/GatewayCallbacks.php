@@ -11,6 +11,10 @@
  * to point at a new host. Parameters may arrive as a query string, a form body or a JSON body, under
  * any of the common names (sms_callback_param()).
  *
+ * PishgamRayan's webhook (guide v1.2) is one of those JSON shapes, one URL per event:
+ *   POST /mo        {"sender":"…","privateNumber":"…","message":"…","encoding":16,"dateTime":"2026-11-29T14:23:39"}
+ *   POST /delivery  {"messageId":12345678,"status":10,"dateTime":"2026-11-29T14:23:39"}
+ *
  * WRITES THROUGH THE EXISTING PATHS. An MO lands in `ellsms_inbound_messages` through
  * gateway_receive_store(), so the inbox, auto-reply, webhooks and number forwarding pick it up exactly
  * as they do a polled one, and a provider re-calling with the same message is dropped by the same
@@ -31,14 +35,14 @@
 declare(strict_types=1);
 
 const SMS_CALLBACK_FROM_KEYS    = ['from', 'originator', 'sender', 'src', 'source', 'source_addr', 'mobile', 'msisdn'];
-const SMS_CALLBACK_TO_KEYS      = ['to', 'destination', 'receiver', 'dst', 'dest', 'destination_addr', 'line', 'number'];
+const SMS_CALLBACK_TO_KEYS      = ['to', 'destination', 'receiver', 'dst', 'dest', 'destination_addr', 'line', 'number', 'privatenumber'];
 const SMS_CALLBACK_CONTENT_KEYS = ['content', 'text', 'message', 'body', 'msg', 'sms', 'short_message'];
 const SMS_CALLBACK_CODING_KEYS  = ['coding', 'encoding', 'charset', 'dcs', 'data_coding'];
 const SMS_CALLBACK_MO_ID_KEYS   = ['id', 'msgid', 'msg_id', 'message_id', 'messageid', 'smsid', 'sms_id'];
 const SMS_CALLBACK_MO_TIME_KEYS = ['time', 'date', 'received_at', 'receive_time', 'datetime', 'timestamp'];
 const SMS_CALLBACK_DLR_ID_KEYS  = ['id', 'msgid', 'msg_id', 'message_id', 'messageid', 'smsid', 'sms_id', 'refid', 'ref_id', 'recid', 'provider_message_id'];
 const SMS_CALLBACK_DLR_STATUS_KEYS = ['status', 'state', 'stat', 'dlr', 'delivery_status', 'dlr_status'];
-const SMS_CALLBACK_DLR_TIME_KEYS   = ['dl_time', 'done_date', 'delivered_at', 'delivery_time', 'time', 'date'];
+const SMS_CALLBACK_DLR_TIME_KEYS   = ['dl_time', 'done_date', 'delivered_at', 'delivery_time', 'time', 'date', 'datetime', 'timestamp'];
 
 /**
  * Provider tokens understood without any gateway configuration: SMPP's stat values and plain words.
@@ -92,6 +96,15 @@ function sms_callback_param(array $params, array $names): ?string {
         }
     }
     return null;
+}
+
+/**
+ * The text-encoding hint for sms_callback_decode_text(), or null. PishgamRayan (recognised by its
+ * `privateNumber` field) sends `encoding` as the alphabet the SMS used on the air (7, 16, …) while
+ * `message` is always readable text, so there it must never trigger the UCS-2 hex decoding.
+ */
+function sms_callback_coding(array $params): ?string {
+    return isset($params['privatenumber']) ? null : sms_callback_param($params, SMS_CALLBACK_CODING_KEYS);
 }
 
 /**
@@ -266,7 +279,7 @@ function sms_callback_receive_mo(array $params, ?int $now = null): array {
     $to = sms_callback_canonical_line($to);
     $content = sms_callback_decode_text(
         (string)(sms_callback_param($params, SMS_CALLBACK_CONTENT_KEYS) ?? ''),
-        sms_callback_param($params, SMS_CALLBACK_CODING_KEYS)
+        sms_callback_coding($params)
     );
 
     $gatewayId = sms_callback_resolve_gateway($params['gateway'] ?? null, $to);

@@ -423,6 +423,9 @@ closed: `./deploy.sh` does it once by itself, on a deploy that applies migration
 recorded in setting `gateway_status_reopen_done.pishgamrayan`, then skipped on later deploys); by hand:
 `docker compose exec app php cron/gateway-status-reopen.php --gateway=pishgamrayan --apply --once`.
 
+**PishgamRayan webhooks.** Inbound SMS and delivery reports can also be pushed to `/mo` and `/delivery`;
+the URLs to register are in [`docs/sms-callbacks.md`](sms-callbacks.md) §PishgamRayan webhooks.
+
 ## Sender number format (شماره‌ی فرستنده: افزودن / حذف 98)
 
 Some providers want the sender line with the country code (`98500040957831`), others without it

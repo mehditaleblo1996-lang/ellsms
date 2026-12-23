@@ -181,6 +181,60 @@ final class SmsCallbacksTest extends IntegrationTestCase
         $this->assertSame('delivered', $st->fetch()['delivery_status']);
     }
 
+    private function pishgamPost(array $body): array
+    {
+        return sms_callback_params('', [], (string)json_encode($body, JSON_UNESCAPED_UNICODE));
+    }
+
+    public function testAPishgamRayanInboundWebhookIsStoredOnceWithItsOwnTime(): void
+    {
+        [$gatewayId] = $this->makeGateway();
+        // "1234" with an encoding code must stay "1234" (never read as UCS-2 hex).
+        foreach ([['پیام نمونه 🌹', 16], ['1234', 8]] as [$text, $encoding]) {
+            $params = $this->pishgamPost(['sender' => '989121234567', 'privateNumber' => $this->line,
+                'message' => $text, 'encoding' => $encoding, 'dateTime' => '2026-11-29T14:23:39']);
+            $first = sms_callback_receive_mo($params);
+            $this->assertSame(200, $first['http']);
+            $st = db()->prepare('SELECT * FROM ellsms_inbound_messages WHERE id = ?');
+            $st->execute([$first['body']['id']]);
+            $row = $st->fetch();
+            $this->assertSame($gatewayId, (int)$row['gateway_id']);
+            $this->assertSame('989121234567', $row['originator']);
+            $this->assertSame($this->line, $row['destination']);
+            $this->assertSame($text, $row['content']);
+            $this->assertSame('2026-11-29 14:23:39', $row['received_at']);
+
+            // A retry minutes later carries the same dateTime: still one message.
+            db()->prepare('UPDATE ellsms_inbound_messages SET created_at = created_at - INTERVAL 5 MINUTE WHERE id = ?')->execute([$row['id']]);
+            $this->assertTrue(sms_callback_receive_mo($params)['body']['duplicate']);
+        }
+    }
+
+    public function testPishgamRayanDeliveryWebhooksFollowTheSeededMapping(): void
+    {
+        $gatewayId = (int)db()->query("SELECT id FROM ellsms_sms_gateways WHERE code = 'pishgamrayan'")->fetchColumn();
+        $this->assertGreaterThan(0, $gatewayId);
+        $st = db()->prepare('SELECT delivery_status, delivered_at, provider_status FROM ellsms_bulk_items WHERE id = ?');
+
+        foreach ([0, 1, 2, 3, 4, 5, 13] as $code) {
+            $id = random_int(10000000, 99999999);
+            $itemId = $this->makeSentItem($gatewayId, (string)$id);
+            $early = sms_callback_receive_dlr($this->pishgamPost(['messageId' => $id, 'status' => $code, 'dateTime' => '2026-11-29T14:20:00']));
+            $this->assertSame(200, $early['http'], "code $code");
+            $st->execute([$itemId]);
+            $this->assertSame('sent', $st->fetch()['delivery_status'], "code $code");
+
+            // The operator may still reach the handset afterwards.
+            $done = sms_callback_receive_dlr($this->pishgamPost(['messageId' => $id, 'status' => 10, 'dateTime' => '2026-11-29T14:23:39']));
+            $this->assertSame('delivered', $done['body']['status']);
+            $st->execute([$itemId]);
+            $row = $st->fetch();
+            $this->assertSame('delivered', $row['delivery_status']);
+            $this->assertSame('2026-11-29 10:53:39', $row['delivered_at']);
+            $this->assertSame('10', $row['provider_status']);
+        }
+    }
+
     public function testAnUnknownIdIsReportedNotGuessed(): void
     {
         $this->assertSame(404, sms_callback_receive_dlr(['id' => 'no-such-' . bin2hex(random_bytes(4)), 'status' => 'DELIVRD'])['http']);
