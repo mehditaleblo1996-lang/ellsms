@@ -120,7 +120,7 @@ already keep, through each gateway's own mappings (`operator_report_refine_statu
 ### Send channel («عامل ارسال پیام»)
 
 `SEND_CHANNELS` in `app/SendContext.php`: پنل کاربری (`panel`), وب‌سرویس (`api`), ارسال زمان‌بندی‌شده
-(`schedule`), منشی پیامک (`autoreply`), تأیید لغو / دریافت مجدد (`optout` — a gateway's own «۱۱» / «۱۲» confirmation, `docs/line-optouts.md`), منشی هوشمند (`ai` — the AI secretary's replies and outreach,
+(`schedule`), منشی پیامک (`autoreply`), تأیید لغو / دریافت مجدد (`optout` — a gateway's own «۱۱» / «۱۲» confirmation, `docs/line-optouts.md`), هشدار اعتبار کم (`alert`, `docs/low-credit-alerts.md`), منشی هوشمند (`ai` — the AI secretary's replies and outreach,
 `app/Ai/AiSecretary.php`, `app/Ai/AiOutreach.php`; a reply an operator types in the panel is `panel`),
 نظیر به نظیر (`p2p`), پیامک هوشمند (`smart`), ارسال تدریجی
 (`gradual`), ارسال حجیم (`bulk`).

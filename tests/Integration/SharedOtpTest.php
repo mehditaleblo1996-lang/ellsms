@@ -337,4 +337,61 @@ final class SharedOtpTest extends IntegrationTestCase
         $this->assertSame('sent', $got['data']['status']);
         $this->assertArrayNotHasKey('content', $got['data'], 'the code is never stored or returned');
     }
+
+    /* ---------- The low-credit alert SMS uses the same line grant (app/LowCreditAlerts.php) ---------- */
+
+    /** Makes the customer due for an alert, sent from lineA as the system line. */
+    private function makeLowCreditCustomer(int $credit): void
+    {
+        set_setting('default_originator', $this->lineA);
+        db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['989121230077', $this->userId]);
+        db()->prepare('UPDATE ellsms_wallet_accounts SET available_balance = ?, organization_id = ? WHERE user_id = ?')
+            ->execute([$credit, $this->organizationId, $this->userId]);
+        $this->assertTrue(profile_notifications_save($this->organizationId,
+            ['low_credit_mode' => 'custom', 'low_credit_threshold' => '500000', 'sms_alert_enabled' => '1'], $this->userId)['ok']);
+    }
+
+    public function testTheLowCreditAlertIsTheCustomersOwnChargedAndReportedSendFromTheSystemLine(): void
+    {
+        $this->makeLowCreditCustomer(100000);
+        low_credit_alerts_run();
+
+        $sent = $this->recorded('/vesal/otp-gw-a');
+        $this->assertCount(1, $sent);
+        $payload = json_decode($sent[0]['body'], true);
+        $this->assertSame($this->lineA, (string)$payload['sender']);
+        $this->assertSame(["اعتبار شما ۱۰۰,۰۰۰ ریال میباشد و رو به اتمام است.\nداتیس رایان"], $payload['contents']);
+
+        $paid = 100000 - wallet_balance($this->userId)['available'];
+        $this->assertGreaterThan(0, $paid, 'charged to the customer');
+        $st = db()->prepare("SELECT SUM(amount) FROM ellsms_wallet_transactions WHERE user_id = ? AND reference_type = 'low_credit_alert'");
+        $st->execute([$this->userId]);
+        $this->assertSame(-$paid, (int)$st->fetchColumn());
+
+        $st = db()->prepare("SELECT reference_type, send_channel, status, organization_id FROM ellsms_message_attempts WHERE user_id = ?");
+        $st->execute([$this->userId]);
+        $rows = $st->fetchAll();
+        $this->assertCount(1, $rows, 'one row in the customer\'s sent report');
+        $this->assertSame(['direct_send', 'alert', 'accepted', $this->organizationId],
+            [$rows[0]['reference_type'], $rows[0]['send_channel'], $rows[0]['status'], (int)$rows[0]['organization_id']]);
+        $this->assertFalse(can_use_originator($this->user(), $this->lineA), 'the system line stays closed to the customer');
+
+        // Topped up and low again: a new alert, not mistaken for a replay of the first.
+        foreach ([900000, 90000] as $credit) {
+            db()->prepare('UPDATE ellsms_wallet_accounts SET available_balance = ? WHERE user_id = ?')->execute([$credit, $this->userId]);
+            low_credit_alerts_run();
+        }
+        $this->assertCount(2, $this->recorded('/vesal/otp-gw-a'));
+    }
+
+    public function testACustomerWhoCannotPayForTheAlertGetsOnlyThePanelNotice(): void
+    {
+        $this->makeLowCreditCustomer(0);
+        low_credit_alerts_run();
+        $this->assertSame([], $this->recorded('/vesal/otp-gw-a'));
+        $this->assertSame(0, wallet_balance($this->userId)['available']);
+        $st = db()->prepare("SELECT COUNT(*) FROM ellsms_notifications WHERE user_id = ? AND event_key = 'credit.low'");
+        $st->execute([$this->userId]);
+        $this->assertSame(1, (int)$st->fetchColumn());
+    }
 }

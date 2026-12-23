@@ -47,7 +47,22 @@ the same pass by hand.
 - Each alert is claimed with one conditional `UPDATE` before it is sent, so concurrent runs never
   double-send.
 
-SMS go out from the system line (`default_originator`) and are not charged to the customer.
+## The SMS is the customer's own send
+
+`low_credit_alert_send_sms()` sends it through `dispatch_message()` in the name of the organization's
+owner, from the system line (`default_originator`, «تنظیمات» → «خط ارسال‌کننده‌ی پیش‌فرض»), which is granted
+for that one call only. So it is:
+
+- charged to the owner's credit at the customer's own price, and refunded by delivery-based billing like
+  any other message — «هشدار اعتبار کم» in the financial log (`reference_type = low_credit_alert`);
+- listed in the customer's «گزارش ارسال» and counted in the reports; its channel in the status report is
+  «هشدار اعتبار کم» (`send_channel = alert`);
+- counted in the plan's message quota.
+
+**When it cannot be paid for** — credit below the price of the SMS, no price configured, quota used up —
+no SMS goes out; the panel notice and the email (if on) still do, and the attempt counts as one of the
+alerts. Keep the limit well above the price of one SMS. A platform admin's own organization is not
+charged. The worker reads the line fresh, so changing it needs no restart. The line needs an active gateway.
 
 ## Settings
 
@@ -56,7 +71,7 @@ SMS go out from the system line (`default_originator`) and are not charged to th
 | `ellsms_settings` | `low_credit_default_enabled` | off |
 | | `low_credit_default_threshold` (Rial) | 500000 |
 | | `low_credit_default_sms` / `low_credit_default_email` | on / off |
-| | `low_credit_alert_template` — `{name}`, `{credit}`, `{threshold}` | «اعتبار شما {credit} میباشد و رو به اتمام است.» and «داتیس رایان» on the next line |
+| | `low_credit_alert_template` — `{name}`, `{credit}`, `{threshold}` | «اعتبار شما {credit} ریال میباشد و رو به اتمام است.» and «داتیس رایان» on the next line |
 | | `low_credit_alert_notify_admins` = `1` also tells the platform admins | off |
 | `.env` | `LOW_CREDIT_ALERT_CHECK_SECONDS` (0 = the worker never checks) | 300 |
 | | `LOW_CREDIT_ALERT_PERIOD_HOURS` | 24 |

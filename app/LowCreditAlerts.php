@@ -20,6 +20,9 @@
  *  - once the balance is back at or above the threshold both counters reset, so the next drop
  *    alerts again.
  *
+ * The SMS is an ordinary send of the customer's own (low_credit_alert_send_sms()): from the system line,
+ * charged to its credit and shown in its reports.
+ *
  * The claim is one conditional UPDATE, so two workers (or a worker and a manual run) can never both
  * send the same alert.
  */
@@ -40,7 +43,7 @@ function low_credit_alert_check_seconds(): int {
 }
 
 const LOW_CREDIT_ALERT_DEFAULT_TEMPLATE =
-    "اعتبار شما {credit} میباشد و رو به اتمام است.\nداتیس رایان";
+    "اعتبار شما {credit} ریال میباشد و رو به اتمام است.\nداتیس رایان";
 
 function low_credit_alert_text(string $name, int $credit, int $threshold): string {
     $template = trim((string)setting_fresh('low_credit_alert_template', ''));
@@ -196,13 +199,43 @@ function low_credit_alert_claim(PDO $db, int $organizationId): bool {
 }
 
 /**
- * One pass. $sendSms / $sendEmail default to the notification center's senders; tests pass their own.
+ * Sends the alert as the customer's own message, through dispatch_message(): priced, charged to $owner,
+ * counted in the plan quota and listed in the reports like any other send. The system line is granted for
+ * this one call; the customer still cannot send from it. A customer who cannot pay for it gets no SMS
+ * (the panel notice and the email still go out).
+ *
+ * The line is read fresh so that the long-running worker follows a change on «تنظیمات» without a restart.
+ */
+function low_credit_alert_send_sms(string $mobile, string $text, ?array $owner, int $organizationId): bool {
+    $number = normalize_msisdn($mobile);
+    $line = normalize_originator((string)setting_fresh('default_originator', ''));
+    if ($owner === null || $number === null || $line === null) {
+        Logger::warning('low_credit_alert.sms_not_possible', ['organization_id' => $organizationId, 'has_line' => $line !== null]);
+        return false;
+    }
+    $user = [
+        'id' => (int)$owner['id'], 'role' => $owner['is_admin'] ? 'admin' : 'user', 'credit' => $owner['credit'],
+        'originator' => $owner['originator'], 'organization_id' => $organizationId,
+    ];
+    // Random, not derived from the alert count: the count restarts after a top-up, and a repeated
+    // reference would be taken for a replay and never sent. low_credit_alert_claim() is what stops doubles.
+    $ref = $organizationId . ':' . bin2hex(random_bytes(6));
+    [$ok, $info] = send_context_with(['channel' => 'alert'], static fn(): array => shared_otp_with_line($line, static fn(): array =>
+        dispatch_message($user, $line, [$number], $text, null, 'low_credit_alert', $ref, 'transactional')));
+    if (!$ok) {
+        Logger::warning('low_credit_alert.sms_failed', ['organization_id' => $organizationId, 'reason' => $info]);
+    }
+    return (bool)$ok;
+}
+
+/**
+ * One pass. $sendSms / $sendEmail are replaced by tests.
  *
  * @return array{checked:int, low:int, sent:int, reset:int, would_send:list<int>}
  */
 function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, ?callable $sendEmail = null): array {
     $db = db();
-    $sendSms ??= 'notification_send_sms';
+    $sendSms ??= 'low_credit_alert_send_sms';
     $sendEmail ??= 'notification_send_email';
     $summary = ['checked' => 0, 'low' => 0, 'sent' => 0, 'reset' => 0, 'would_send' => []];
 
@@ -257,7 +290,7 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
         try {
             if ((int)$row['sms_alert_enabled'] === 1) {
                 $mobile = trim((string)$row['alert_mobile']) !== '' ? (string)$row['alert_mobile'] : (string)($owner['mobile'] ?? '');
-                $smsOk = $mobile !== '' && (bool)$sendSms($mobile, $text);
+                $smsOk = $mobile !== '' && (bool)$sendSms($mobile, $text, $owner, $organizationId);
             }
             if ((int)$row['email_alert_enabled'] === 1) {
                 $email = trim((string)$row['alert_email']) !== '' ? (string)$row['alert_email'] : (string)($owner['email'] ?? '');

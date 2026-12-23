@@ -42,7 +42,7 @@ $lcDefaultLabel = $lcDefault['enabled']
       <label class="span-2">موبایل اعلان <input type="text" name="alert_mobile" class="ltr" inputmode="tel" value="<?= e((string)$lowCreditPrefs['alert_mobile']) ?>" maxlength="20" <?= $lowCreditDisabled ?>></label>
       <label class="span-2">ایمیل اعلان <input type="email" name="alert_email" class="ltr" value="<?= e((string)$lowCreditPrefs['alert_email']) ?>" maxlength="190" <?= $lowCreditDisabled ?>></label>
     </div>
-    <p class="hint">موبایل و ایمیل خالی = همان موبایل و ایمیل صاحب حساب. اعلان داخل پنل همیشه ثبت می‌شود.</p>
+    <p class="hint">موبایل و ایمیل خالی = همان موبایل و ایمیل صاحب حساب. اعلان داخل پنل همیشه ثبت می‌شود. هزینه‌ی پیامک هشدار از اعتبار حساب کسر می‌شود.</p>
   </div>
   <?php if ($lowCreditDisabled === ''): ?><div class="form-actions"><button class="btn btn-primary">ذخیره‌ی تنظیمات</button></div><?php endif; ?>
 </form>

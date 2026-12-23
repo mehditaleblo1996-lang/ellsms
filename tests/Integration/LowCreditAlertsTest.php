@@ -70,7 +70,7 @@ final class LowCreditAlertsTest extends IntegrationTestCase
         $this->runAlerts();
 
         $this->assertCount(1, $this->smsTo($o['mobile']));
-        $this->assertSame("اعتبار شما ۵۰ میباشد و رو به اتمام است.\nداتیس رایان", $this->smsTo($o['mobile'])[0][1]);
+        $this->assertSame("اعتبار شما ۵۰ ریال میباشد و رو به اتمام است.\nداتیس رایان", $this->smsTo($o['mobile'])[0][1]);
         $this->assertCount(1, $this->emailsTo($o['email']));
 
         $st = db()->prepare("SELECT COUNT(*) FROM ellsms_notifications WHERE user_id = ? AND event_key = 'credit.low'");

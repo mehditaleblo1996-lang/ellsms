@@ -370,6 +370,7 @@ function financial_log_reference_labels(): array {
         'reseller_package'  => 'بسته‌ی نماینده',
         'number_order'      => 'سفارش شماره',
         'line_optout'       => 'پیام دریافتی',
+        'low_credit_alert'  => 'هشدار اعتبار کم',
     ];
 }
 
