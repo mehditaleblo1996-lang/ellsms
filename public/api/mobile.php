@@ -23,6 +23,7 @@ require_once __DIR__ . '/../../app/MobileApi.php';
 require_once __DIR__ . '/../../app/MobileBulk.php';
 require_once __DIR__ . '/../../app/MobileRegional.php';
 require_once __DIR__ . '/../../app/MobilePurchase.php';
+require_once __DIR__ . '/../../app/MobileAdmin.php';
 
 Logger::setCliMirror(false);
 $_SESSION = [];
@@ -77,6 +78,16 @@ $router->map('POST',   "$p/tickets/{id}/status",      'mobile_handle_ticket_stat
 $router->map('GET',    "$p/admin/overview",           'mobile_handle_admin_overview');
 $router->map('GET',    "$p/admin/alerts",             'mobile_handle_admin_alerts');
 $router->map('GET',    "$p/admin/users",              'mobile_handle_admin_users');
+// The platform admin's monitors, one user and its actions (app/MobileAdmin.php).
+$router->map('POST',   "$p/admin/alerts/{id}/ack",              'mobile_handle_admin_alert_ack');
+$router->map('GET',    "$p/admin/api-monitor",                  'mobile_handle_admin_api_monitor');
+$router->map('GET',    "$p/admin/queues",                       'mobile_handle_admin_queues');
+$router->map('GET',    "$p/admin/users/{id}",                   'mobile_handle_admin_user');
+$router->map('POST',   "$p/admin/users/{id}/credit",            'mobile_handle_admin_user_credit');
+$router->map('POST',   "$p/admin/users/{id}/password",          'mobile_handle_admin_user_password');
+$router->map('POST',   "$p/admin/users/{id}/settings",          'mobile_handle_admin_user_setting');
+$router->map('POST',   "$p/admin/users/{id}/min-purchase",      'mobile_handle_admin_user_min_purchase');
+$router->map('POST',   "$p/admin/users/{id}/revoke",            'mobile_handle_admin_user_revoke');
 // Bulk sending (app/MobileBulk.php): a file from the phone, a group or a list — same text, p2p or smart.
 $router->map('POST',   "$p/uploads",                  'mobile_handle_upload');
 $router->map('POST',   "$p/bulk",                     'mobile_handle_bulk');

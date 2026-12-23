@@ -25,7 +25,8 @@ user can do in the panel is reachable from the app:
   counts, detail with the cost), received messages (reply, copy), scheduled sends (cancel), contacts
   (search, groups, add / edit / delete), balance and transactions, notifications, support tickets,
   signed-in devices, settings; for platform admins also the platform overview (pending registrations,
-  KYC, open tickets, alerts, manual payments), the user search and the alert list.
+  KYC, open tickets, alerts, manual payments), «مرکز پایش API» with live charts, «مانیتورینگ صف‌ها», the
+  user search with each user's profile and account actions, and the alert list ([mobile-admin](mobile-admin.md)).
 - **Native sending screens** for every kind of send (details below): bulk from an Excel/CSV/TXT
   file, a contact group or a typed list — «ارسال انبوه», «نظیر به نظیر», «پیامک هوشمند», now or gradually
   — and the bulk-send report; «ارسال با کد پستی»; «ارسال منطقه‌ای»; «ارسال مکان‌محور» with the area
@@ -153,6 +154,7 @@ as on the page.
 | `GET /notifications?before_id=`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | `/notifications.php` | |
 | `GET/POST /tickets`, `GET /tickets/{id}`, `POST /tickets/{id}/reply`, `POST /tickets/{id}/status` | `/tickets.php` | Status changes: platform admins only. A platform admin's reply has `username` «واحد پشتیبانی», never the admin's own. |
 | `GET /admin/overview`, `GET /admin/alerts`, `GET /admin/users?q=&page=` | admin pages | Platform admins only (403 otherwise). |
+| `GET /admin/api-monitor`, `GET /admin/queues`, `GET /admin/users/{id}`, `POST /admin/users/{id}/credit\|password\|settings\|min-purchase\|revoke`, `POST /admin/alerts/{id}/ack` | «مرکز پایش API», «مانیتورینگ صف‌ها», `/users.php?edit=…`, «هشدارها» | `app/MobileAdmin.php`, platform admins only. See [mobile-admin](mobile-admin.md). |
 | `POST /uploads` (multipart `file`) | file pickers of the send pages | Excel / CSV / TXT; answers its id, row count, column headers and first rows. Owner-only, used once. |
 | `POST /bulk` | `/new-send.php`, `/p2p-send.php`, `/smart-send.php` | `{kind: simple\|p2p\|smart, originator, content \| template, destinations[], group, upload_id, mode: now\|gradual, throttle_count, throttle_minutes, title, preview}`. Up to `import_sync_max_recipients()` rows: `preview` → `estimate_bulk_cost()`, otherwise `bulk_queue_job()`. More rows → a normalized CSV handed to `import_create_job()`; answers the import id. A `simple` send is queued as type `onetomany` («پیامک انبوه», [onetomany-sends](onetomany-sends.md)), never `p2p`. Same gates as those pages (menu, `messages.send`, the bulk plan entitlement for p2p / smart, KYC, opt-out suffix). |
 | `GET /imports/{id}`, `POST /imports/{id}/confirm`, `POST /imports/{id}/cancel` | import confirm step | The import workers' analysis (valid / invalid / duplicate / blacklisted, cost); confirm → `import_confirm_job()`. |
@@ -170,8 +172,8 @@ actions (`sms.send … (mobile)`, `mobile.login`, `mobile.sso`, …).
 
 ## Credit purchase in the app
 
-The purchase form and invoice total are native. The app itself is a separate repository; until a version
-that asks for a number of SMS is released, it keeps asking for a Rial amount (see `POST /purchase`). «پرداخت آنلاین» calls `POST /purchase`, which
+The purchase form and invoice total are native. From version 2.0.0 the app asks for a number of SMS, like the
+panel; older installed versions keep asking for a Rial amount (see `POST /purchase`). «پرداخت آنلاین» calls `POST /purchase`, which
 creates the payment and invoice and asks the gateway for an authority (as `/buy-credit.php` does), then
 the app opens `pay_path` (`/mobile/pay?payment_id=…`) in its web view through the one-time
 `/mobile/sso` hand-off. That page accepts only the signed-in user's own payment that is still

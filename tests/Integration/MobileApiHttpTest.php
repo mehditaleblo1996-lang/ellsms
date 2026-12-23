@@ -387,6 +387,105 @@ final class MobileApiHttpTest extends TestCase
         self::assertContains('settings', $keys);
     }
 
+    public function testAdminMonitorsAndAlerts(): void
+    {
+        $customer = $this->login(self::$username);
+        $target = '/admin/users/' . self::$mfaUserId;
+        foreach ([['GET', '/admin/api-monitor'], ['GET', '/admin/queues'], ['GET', $target], ['POST', $target . '/credit'], ['POST', $target . '/password'],
+                  ['POST', $target . '/settings'], ['POST', $target . '/min-purchase'], ['POST', $target . '/revoke'], ['POST', '/admin/alerts/1/ack']] as [$method, $path]) {
+            self::assertSame(403, $this->api($method, $path, $method === 'POST' ? ['x' => 1] : null, $customer)['code'], "{$method} {$path}");
+        }
+
+        $admin = $this->login(self::$adminName);
+        $monitor = $this->api('GET', '/admin/api-monitor?range=24h&options=1', null, $admin);
+        self::assertSame(200, $monitor['code'], json_encode($monitor['json'], JSON_UNESCAPED_UNICODE));
+        self::assertFalse($monitor['json']['data']['available'], 'no reader in the test environment');
+        self::assertSame('disabled', $monitor['json']['data']['state']);
+        self::assertSame('24h', $monitor['json']['data']['filters']['range']);
+        self::assertContains('/api/v1/messages', $monitor['json']['data']['options']['routes']);
+        self::assertArrayNotHasKey('options', $this->api('GET', '/admin/api-monitor', null, $admin)['json']['data']);
+
+        $queues = $this->api('GET', '/admin/queues', null, $admin);
+        self::assertSame(200, $queues['code'], json_encode($queues['json'], JSON_UNESCAPED_UNICODE));
+        self::assertSame(array_keys(queue_monitor_definitions()), array_column($queues['json']['data']['queues'], 'key'));
+
+        $key = 'mobile_test_' . bin2hex(random_bytes(5));
+        \AlertManager::fire($key, \AlertManager::SEVERITY_WARNING, 'هشدار آزمون', 'متن');
+        $find = db()->prepare('SELECT id, status, acknowledged_by FROM ellsms_alert_incidents WHERE alert_key = ?');
+        $find->execute([$key]);
+        $id = (int)$find->fetch()['id'];
+        try {
+            self::assertSame(200, $this->api('POST', "/admin/alerts/{$id}/ack", [], $admin)['code']);
+            $find->execute([$key]);
+            $row = $find->fetch();
+            self::assertSame(['acknowledged', self::$adminId], [$row['status'], (int)$row['acknowledged_by']]);
+            self::assertSame(409, $this->api('POST', "/admin/alerts/{$id}/ack", [], $admin)['code'], 'already acknowledged');
+        } finally {
+            db()->prepare('DELETE FROM ellsms_alert_incidents WHERE id = ?')->execute([$id]);
+        }
+    }
+
+    public function testAdminManagesAUser(): void
+    {
+        $admin = $this->login(self::$adminName);
+        $db = db();
+        $name = 'mobtgt_' . bin2hex(random_bytes(4));
+        $db->prepare('INSERT INTO user_ (username, password, firstname, lastname, mobile, active, deleted) VALUES (?, ?, ?, ?, ?, 1, 0)')
+           ->execute([$name, backend_hash_password(self::PASSWORD), 'کاربر', 'هدف', '09120000001']);
+        $id = (int)$db->lastInsertId();
+        $db->prepare('INSERT INTO ellsms_meta (user_id, panel_access, is_admin, originator) VALUES (?, 1, 0, ?)')->execute([$id, '']);
+        $path = '/admin/users/' . $id;
+        $post = fn(string $action, array $body): array => $this->api('POST', "{$path}/{$action}", $body, $admin);
+        try {
+            $token = $this->login($name);
+            $user = $this->api('GET', $path, null, $admin);
+            self::assertSame(200, $user['code'], json_encode($user['json'], JSON_UNESCAPED_UNICODE));
+            self::assertSame([$name, 'کاربر هدف', false, true], [$user['json']['data']['username'], $user['json']['data']['full_name'], $user['json']['data']['is_admin'], $user['json']['data']['active']]);
+            self::assertSame(['admin', 'twofa', 'vip', 'p2p_auto_send', 'optout_suffix'], array_column($user['json']['data']['settings'], 'key'));
+            self::assertSame(404, $this->api('GET', '/admin/users/999999999', null, $admin)['code']);
+
+            // Credit: a repeated request_id is applied once; taking back more than there is stops at zero.
+            $body = ['amount' => '۲۵۰,۰۰۰', 'reason' => 'هدیه', 'request_id' => 'app-request-00000001'];
+            self::assertSame(250000, $post('credit', $body)['json']['data']['user']['credit']);
+            self::assertSame(250000, $post('credit', $body)['json']['data']['user']['credit'], 'the same request twice');
+            self::assertSame(1, (int)$db->query("SELECT COUNT(*) FROM ellsms_audit_log WHERE action = 'user.credit' AND details LIKE '#{$id} %'")->fetchColumn());
+            self::assertSame(0, $post('credit', ['amount' => -900000, 'request_id' => 'app-request-00000002'])['json']['data']['user']['credit']);
+            foreach ([['amount' => 0, 'request_id' => 'app-request-00000003'], ['amount' => 'x', 'request_id' => 'app-request-00000003'], ['amount' => 1000], ['amount' => 999999999999, 'request_id' => 'app-request-00000003']] as $bad) {
+                self::assertSame(422, $post('credit', $bad)['code'], (string)json_encode($bad));
+            }
+
+            foreach (['vip', 'p2p_auto_send', 'optout_suffix', 'twofa', 'admin'] as $key) {
+                foreach ([true, true, false] as $on) {
+                    $r = $post('settings', ['key' => $key, 'on' => $on]);
+                    self::assertSame(200, $r['code'], json_encode($r['json'], JSON_UNESCAPED_UNICODE));
+                    self::assertSame($on, array_column($r['json']['data']['user']['settings'], 'on', 'key')[$key], $key);
+                }
+            }
+            self::assertSame(422, $post('settings', ['key' => 'vip', 'on' => 'yes'])['code']);
+            self::assertSame(422, $post('settings', ['key' => 'panel_access', 'on' => false])['code']);
+            $own = '/admin/users/' . self::$adminId;
+            self::assertSame(403, $this->api('POST', "{$own}/settings", ['key' => 'admin', 'on' => false], $admin)['code']);
+            self::assertSame(403, $this->api('POST', "{$own}/revoke", [], $admin)['code']);
+
+            self::assertSame(5000, $post('min-purchase', ['count' => '۵٬۰۰۰'])['json']['data']['user']['min_purchase']['count']);
+            self::assertSame(422, $post('min-purchase', ['count' => 0])['code']);
+            self::assertNull($post('min-purchase', ['count' => null])['json']['data']['user']['min_purchase']['count']);
+
+            self::assertSame(422, $post('password', ['password' => '123'])['code']);
+            self::assertSame(200, $this->api('GET', '/me', null, $token)['code']);
+            self::assertSame(200, $post('password', ['password' => 'Another-Good-Pass-9!'])['code']);
+            self::assertSame(401, $this->api('GET', '/me', null, $token)['code'], 'signed out everywhere');
+
+            self::assertSame(200, $post('revoke', [])['code']);
+            self::assertSame(404, $this->api('GET', $path, null, $admin)['code']);
+        } finally {
+            foreach (['ellsms_mobile_tokens', 'ellsms_wallet_transactions', 'ellsms_wallet_accounts', 'ellsms_audit_log', 'ellsms_meta'] as $t) {
+                $db->prepare("DELETE FROM {$t} WHERE user_id = ?")->execute([$id]);
+            }
+            $db->prepare('DELETE FROM user_ WHERE id = ?')->execute([$id]);
+        }
+    }
+
     private function upload(string $token, string $csv, string $name = 'list.csv'): array
     {
         $file = self::$tmp . '/' . $name;

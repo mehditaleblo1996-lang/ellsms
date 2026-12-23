@@ -55,14 +55,14 @@ function optout_suffix_user_column_available(): bool {
 /**
  * Whether messages this user sends from the panel get the suffix. A platform admin decides it per
  * user (Users → user, «افزودن لغو۱۱ به انتهای پیام»); the customer has no control over it. Default ON
- * — also for every user before the migration is applied.
+ * — also for every user before the migration is applied. $fresh skips this request's cache (after a change).
  */
-function optout_suffix_for_user(int $userId): bool {
+function optout_suffix_for_user(int $userId, bool $fresh = false): bool {
     static $cache = [];
     if ($userId <= 0 || !optout_suffix_user_column_available()) {
         return true;
     }
-    if (!array_key_exists($userId, $cache)) {
+    if ($fresh || !array_key_exists($userId, $cache)) {
         $st = db()->prepare('SELECT optout_suffix FROM ellsms_meta WHERE user_id = ?');
         $st->execute([$userId]);
         $v = $st->fetchColumn();

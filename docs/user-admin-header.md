@@ -5,7 +5,7 @@ tabs («حساب و اعتبار», «مدارک», …). Admin-only; customers 
 
 Code: `app/views/user_admin_header.php` (markup), `public/assets/css/user-admin.css` (styles, loaded only on
 `/users.php`), the last block of `public/assets/js/panel.js` (switches, copy, quick links). No new table,
-migration, setting or API route.
+migration or setting. The Android app shows the same card and switches natively ([mobile-admin](mobile-admin.md)).
 
 ## 1. Profile card
 
