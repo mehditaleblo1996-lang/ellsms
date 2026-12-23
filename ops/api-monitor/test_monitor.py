@@ -42,6 +42,14 @@ class TestMonitor(unittest.TestCase):
         self.assertEqual(normalized({'route':'/sms/other'})['route'],'/sms/other')
         raw=make_record(status=200);raw.update(uri='/sms/url_send.html?password=PRIVATE',principal='forged')
         self.assertEqual(parse(json.dumps(raw).encode())['api_key_id'],0)
+    def test_provider_callbacks_are_named_and_carry_no_message_data(self):
+        for route in ('/mo','/delivery','/payments/zarinpal/callback','/payments/sep/callback','/telegram/webhook','/health','/web/other'):
+            self.assertEqual(route_of(route),route)
+            self.assertEqual(normalized({'route':route})['route'],route)
+        raw=make_record();raw.update(uri='/mo?from=09121234567&content=PRIVATE&token=SECRET',principal='forged')
+        row=parse(json.dumps(raw).encode())
+        self.assertEqual((row['route'],row['auth_kind']),('/mo','unknown'))
+        for private in ('09121234567','PRIVATE','SECRET'):self.assertNotIn(private,json.dumps(row))
     def test_encrypted_user_identity_is_bound_and_expires(self):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         import os

@@ -103,5 +103,12 @@
   "/api/mobile/v1/lba/requests/{id}/send",
   "/api/mobile/v1/purchase",
   "/api/mobile/v1/purchase/{id}",
-  "/api/mobile/v1/reports/operators"
+  "/api/mobile/v1/reports/operators",
+  "/mo",
+  "/delivery",
+  "/payments/zarinpal/callback",
+  "/payments/sep/callback",
+  "/telegram/webhook",
+  "/health",
+  "/web/other"
 ]
