@@ -132,7 +132,7 @@ function bulk_billing_record_issue(int $jobId, int $userId, string $problem, arr
     // The support group too, unless the notification settings already send this event to Telegram.
     if (!notification_channel_enabled('billing.bulk_mismatch', 'telegram')) {
         try {
-            [$ok, $info] = telegram_send_message('⚠ ' . $title . "\n" . $body . "\n" . rtrim(app_url(), '/') . $url);
+            [$ok, $info] = telegram_send_message('⚠️ ' . $title . "\n" . $body, ['links' => ['🧾 بررسی ارسال' => $url]]);
             if (!$ok) {
                 Logger::warning('bulk.billing.alert_failed', ['job_id' => $jobId, 'detail' => $info]);
             }

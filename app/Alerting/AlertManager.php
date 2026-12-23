@@ -7,7 +7,7 @@
  * provider_health_alert()) with a real incident lifecycle: fire -> repeat (while unacknowledged)
  * -> acknowledge (stops repeats, incident stays open) -> recover (resolves it, sends a recovery
  * notice). Reuses the EXISTING, already-tested Telegram sender (app/telegram.php's
- * telegram_send_message()) and the existing email sender (app/NotificationCenter.php's
+ * telegram_send_html_to(), app/TelegramCards.php's card) and the existing email sender (app/NotificationCenter.php's
  * notification_send_email()) rather than adding a third parallel implementation of either.
  *
  * Severities and their DEFAULT repeat intervals (all admin-configurable via ellsms_settings,
@@ -118,7 +118,7 @@ final class AlertManager
                      VALUES (?, ?, 'open', ?, ?, ?, ?, ?, DATE_ADD(?, INTERVAL ? SECOND), 1)"
                 )->execute([$alertKey, $severity, $title, $message, json_encode($context, JSON_UNESCAPED_UNICODE), $now, $now, $now, self::repeatIntervalSeconds($severity)]);
                 $incidentId = (int)$db->lastInsertId();
-                self::dispatch($incidentId, $severity, $title, $message, false);
+                self::dispatch($incidentId, $severity, $title, $message, 'new', $now, 1);
                 Metrics::increment('alert.fired', 1, ['severity' => $severity]);
                 return $incidentId;
             }
@@ -135,7 +135,7 @@ final class AlertManager
                 $db->prepare("UPDATE ellsms_alert_incidents SET severity = ?, title = ?, status = 'open', acknowledged_by = NULL,
                                      acknowledged_at = NULL, next_repeat_at = DATE_ADD(?, INTERVAL ? SECOND) WHERE id = ?")
                     ->execute([$severity, $title, $now, self::repeatIntervalSeconds($severity), $incidentId]);
-                self::dispatch($incidentId, $severity, $title, $message, false);
+                self::dispatch($incidentId, $severity, $title, $message, 'escalated', (string)$incident['first_fired_at'], (int)$incident['fire_count'] + 1);
                 Metrics::increment('alert.escalated', 1, ['severity' => $severity]);
                 return $incidentId;
             }
@@ -149,7 +149,7 @@ final class AlertManager
             if ($dueForRepeat) {
                 $db->prepare('UPDATE ellsms_alert_incidents SET next_repeat_at = DATE_ADD(?, INTERVAL ? SECOND) WHERE id = ?')
                     ->execute([$now, self::repeatIntervalSeconds($severity), $incidentId]);
-                self::dispatch($incidentId, $severity, $title, $message, true);
+                self::dispatch($incidentId, $severity, $title, $message, 'repeat', (string)$incident['first_fired_at'], (int)$incident['fire_count'] + 1);
                 Metrics::increment('alert.repeated', 1, ['severity' => $severity]);
             }
 
@@ -171,7 +171,7 @@ final class AlertManager
             $db->prepare("UPDATE ellsms_alert_incidents SET status = 'resolved', resolved_at = NOW() WHERE id = ?")->execute([$incidentId]);
             $title = 'بازیابی: ' . $incident['title'];
             $message = $recoveryMessage !== '' ? $recoveryMessage : ('شرایط هشدار "' . $incident['title'] . '" برطرف شد.');
-            self::dispatch($incidentId, (string)$incident['severity'], $title, $message, false, true);
+            self::dispatch($incidentId, (string)$incident['severity'], $title, $message, 'recovered', (string)$incident['first_fired_at'], (int)$incident['fire_count']);
             Metrics::increment('alert.recovered', 1, ['severity' => (string)$incident['severity']]);
         });
     }
@@ -206,15 +206,26 @@ final class AlertManager
     }
 
     /** Both channels are attempted independently -- one failing must never suppress the other. */
-    private static function dispatch(int $incidentId, string $severity, string $title, string $message, bool $isRepeat, bool $isRecovery = false): void {
-        $prefix = self::severityPrefix($severity);
-        $label = $isRecovery ? '✅ ' : $prefix . ' ';
-        $text = $label . $title . "\n" . $message;
-
-        self::dispatchTelegram($incidentId, $text);
+    private static function dispatch(int $incidentId, string $severity, string $title, string $message, string $kind, string $firstFiredAt, int $fireCount): void {
+        self::dispatchTelegram($incidentId, self::telegramCard($incidentId, $severity, $title, $message, $kind, $firstFiredAt, $fireCount));
         self::dispatchEmail($incidentId, $title, $message);
 
         Metrics::gauge('alert.incidents.active', count(self::activeIncidents()), []);
+    }
+
+    /** The Telegram card of an incident (HTML). $kind: new, repeat, escalated or recovered. */
+    private static function telegramCard(int $incidentId, string $severity, string $title, string $message, string $kind, string $firstFiredAt, int $fireCount): string {
+        $lasted = telegram_duration(max(0, time() - (int)strtotime($firstFiredAt)));
+        $fields = $kind === 'recovered' ? ['⏱ مدت مشکل' => $lasted] : ['🌡 شدت' => telegram_severity_bar($severity)];
+        if ($kind === 'repeat' || $kind === 'escalated') {
+            $fields['📣 وضعیت'] = $kind === 'repeat' ? 'هنوز برقرار است' : 'شدیدتر شد';
+            $fields['⏱ از شروع'] = $lasted;
+        }
+        if ($fireCount > 1) {
+            $fields['🔁 دفعات رخداد'] = to_persian_digits(number_format($fireCount));
+        }
+        return telegram_card(($kind === 'recovered' ? '✅' : self::severityPrefix($severity)) . ' ' . $title, $fields, telegram_clip($message),
+            ['🧾 حادثه #' . $incidentId . ' · 🕒 ' . telegram_time()]);
     }
 
     private static function severityPrefix(string $severity): string {
@@ -225,15 +236,15 @@ final class AlertManager
         };
     }
 
-    private static function dispatchTelegram(int $incidentId, string $text): void {
-        $sender = self::$telegramSenderOverride ?? static function (string $text): array {
+    private static function dispatchTelegram(int $incidentId, string $html): void {
+        $sender = self::$telegramSenderOverride ?? static function (string $html): array {
             if (!function_exists('telegram_configured') || !telegram_configured()) {
                 return [false, 'telegram not configured'];
             }
-            return telegram_send_message($text);
+            return telegram_send_html_to(telegram_chat_id(), $html, ['links' => ['🔎 دیدن و تأیید در پنل' => '/admin/alerts']]);
         };
         try {
-            [$ok, $detail] = $sender($text);
+            [$ok, $detail] = $sender($html);
         } catch (Throwable $t) {
             $ok = false;
             $detail = $t->getMessage();

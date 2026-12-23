@@ -2,13 +2,14 @@
 /**
  * ELLSMS — Telegram Bot API relay for the "تماس با ما" contact form.
  *
- * A visitor's ticket is forwarded as a plain chat message to a Telegram
- * bot/chat the admin configures — there's no ticket table, Telegram
+ * A visitor's ticket is forwarded as a chat message (app/TelegramCards.php gives every
+ * message its look) to a Telegram bot/chat the admin configures — there's no ticket table, Telegram
  * itself is the inbox. Uses the bot's own sendMessage endpoint
  * (core.telegram.org/bots/api#sendmessage).
  */
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/TelegramCards.php';
 
 function telegram_bot_token(): string {
     return (string)(setting('telegram_bot_token', env('TELEGRAM_BOT_TOKEN', '')) ?? '');
@@ -22,41 +23,24 @@ function telegram_configured(): bool {
     return telegram_bot_token() !== '' && telegram_chat_id() !== '';
 }
 
-/** Relay a plain-text message to the configured contact-form chat. Returns [ok, message]. */
-function telegram_send_message(string $text): array {
-    if (telegram_chat_id() === '') {
-        return [false, 'ربات تلگرام هنوز تنظیم نشده — از مدیر بخواهید Token و Chat ID را در تنظیمات وارد کند.'];
-    }
-    return telegram_send_message_to(telegram_chat_id(), $text);
+/** Post a plain-text message, in the common look, to the configured chat. Returns [ok, message]. */
+function telegram_send_message(string $text, array $options = []): array {
+    return telegram_send_message_to(telegram_chat_id(), $text, $options);
 }
 
 /** Same as telegram_send_message() but to an arbitrary chat (e.g. whichever chat an incoming bot command came from). */
-function telegram_send_message_to(string $chatId, string $text): array {
+function telegram_send_message_to(string $chatId, string $text, array $options = []): array {
+    return telegram_send_html_to($chatId, telegram_text_to_html($text), $options);
+}
+
+/** Post a card built with telegram_card(). $options: see telegram_post_html(). Returns [ok, message]. */
+function telegram_send_html_to(string $chatId, string $html, array $options = []): array {
     $token = telegram_bot_token();
     if ($token === '' || $chatId === '') {
         return [false, 'ربات تلگرام هنوز تنظیم نشده — از مدیر بخواهید Token و Chat ID را در تنظیمات وارد کند.'];
     }
-
-    $ch = curl_init("https://api.telegram.org/bot{$token}/sendMessage");
-    curl_setopt_array($ch, [
-        CURLOPT_POST           => true,
-        CURLOPT_POSTFIELDS     => http_build_query(['chat_id' => $chatId, 'text' => $text]),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_TIMEOUT        => 15,
-    ]);
-    $body = curl_exec($ch);
-    $err  = curl_error($ch);
-
-    if ($body === false) {
-        return [false, 'اتصال به تلگرام برقرار نشد: ' . $err];
-    }
-    $decoded = json_decode($body, true);
-    if (!is_array($decoded) || empty($decoded['ok'])) {
-        $desc = is_array($decoded) ? ($decoded['description'] ?? 'خطای نامشخص') : 'پاسخ نامعتبر از تلگرام';
-        return [false, 'تلگرام درخواست را رد کرد: ' . $desc];
-    }
-    return [true, 'ok'];
+    [$ok, $detail] = telegram_post_html($token, $chatId, $html, $options);
+    return [$ok, $ok ? 'ok' : 'تلگرام پیام را نگرفت: ' . $detail];
 }
 
 /**

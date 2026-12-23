@@ -105,6 +105,10 @@ and the image is rebuilt only when `docker/` changed. `./deploy.sh --full` force
 rebuild-everything behaviour; `./deploy.sh --plan` shows what would be done. The first run after
 this script arrived is a full one (it has no record of the previous deploy yet).
 
+To get staging's deploys on Telegram, set `DEPLOY_TELEGRAM_BOT_TOKEN` and `DEPLOY_TELEGRAM_CHAT_ID` in
+staging's `.env` (used for deploy messages only, `docs/telegram-messages.md`); without them staging
+deploys silently.
+
 Staging deploys itself; **production never does** — a push to `main` changes nothing on
 `datisrayan.com` until someone runs `./deploy.sh` there. That holds for documentation-only changes
 too: the in-app guide (`public/guide.php`), the `/integrations` guide (`integrations/GUIDE.fa.md`),

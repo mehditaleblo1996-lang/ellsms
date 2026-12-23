@@ -530,7 +530,7 @@ function daily_report_send(string $day, ?string $chatId = null, ?callable $sende
     if ($chatId === '' || ($sender === null && telegram_bot_token() === '')) {
         return ['ok' => false, 'configured' => false, 'message' => 'ربات تلگرام یا شناسه‌ی گفت‌وگوی گزارش تنظیم نشده است.', 'text' => $text];
     }
-    $sender ??= static fn(string $chat, string $body): array => telegram_send_message_to($chat, $body);
+    $sender ??= static fn(string $chat, string $body): array => telegram_send_message_to($chat, $body, ['links' => ['🔔 حادثه‌ها و تنظیم گزارش' => '/admin/alerts']]);
     [$ok, $message] = $sender($chatId, $text);
     Logger::info('daily_report.sent', ['day' => $day, 'ok' => (bool)$ok]);
     return ['ok' => (bool)$ok, 'configured' => true, 'message' => (string)$message, 'text' => $text];

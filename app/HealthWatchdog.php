@@ -15,9 +15,9 @@
  * bot token from ellsms_settings, so it goes silent exactly when the database is the problem. The
  * watchdog keeps its incident state in memory (mirrored to storage/health-watchdog/state.json for
  * restarts), opens its own short-timeout database connection, remembers the last Telegram token and
- * chat it read from the settings (falling back to TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID), and sends
- * through its own curl call. A message Telegram did not take stays in an outbox and is retried every
- * pass, so an outage of the network itself is reported as soon as the network is back.
+ * chat it read from the settings (falling back to TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID), and posts
+ * without reading the settings again (telegram_post_html()). A message Telegram did not take stays in
+ * an outbox and is retried every pass, so an outage of the network itself is reported as soon as the network is back.
  *
  * The check functions return result rows; health_watchdog_evaluate() is the pure state machine that
  * turns them into messages (confirmation, repeat, escalation, recovery) and is what the unit tests
@@ -25,6 +25,8 @@
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/TelegramCards.php';
 
 const HEALTH_WATCHDOG_SEVERITIES = ['warning' => 1, 'critical' => 2, 'emergency' => 3];
 const HEALTH_WATCHDOG_OUTBOX_MAX = 30;
@@ -749,19 +751,9 @@ function health_watchdog_telegram_send(string $token, string $chat, string $text
     if ($token === '' || $chat === '') {
         return [false, 'telegram not configured'];
     }
-    $fields = ['chat_id' => $chat, 'text' => $text];
-    if ($ackId !== null) {
-        $fields['reply_markup'] = json_encode(['inline_keyboard' => [[['text' => '✋ دیدم، دیگر تکرار نکن', 'callback_data' => 'hwack:' . $ackId]]]], JSON_UNESCAPED_UNICODE);
-    }
-    $ch = curl_init("https://api.telegram.org/bot{$token}/sendMessage");
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($fields),
-        CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 15]);
-    $body = curl_exec($ch);
-    if ($body === false) {
-        return [false, str_replace($token, '***', curl_error($ch))];
-    }
-    $decoded = json_decode((string)$body, true);
-    return is_array($decoded) && !empty($decoded['ok']) ? [true, 'ok'] : [false, (string)($decoded['description'] ?? 'bad response')];
+    $keyboard = $ackId !== null ? [[['text' => '✋ دیدم، دیگر تکرار نکن', 'callback_data' => 'hwack:' . $ackId]]] : [];
+    [$ok, $why] = telegram_post_html($token, $chat, telegram_text_to_html($text), ['keyboard' => $keyboard]);
+    return [$ok, $why];
 }
 
 /* ---------------------------------------------------------------- state machine */
@@ -816,7 +808,7 @@ function health_watchdog_evaluate(array $state, array $results, int $now, array 
         $s = $state[$key] ?? null;
         if ($r['ok']) {
             if ($s !== null && !empty($s['alerted'])) {
-                $messages[] = ['text' => "✅ برطرف شد: {$s['title']}\n" . 'مدت مشکل: ' . health_watchdog_duration($now - (int)$s['since']) . "\nسرور: {$server}", 'ack' => null];
+                $messages[] = ['text' => "✅ برطرف شد: {$s['title']}\n" . '⏱ مدت مشکل: ' . health_watchdog_duration($now - (int)$s['since']) . "\n🖥 سرور: {$server}", 'ack' => null];
             }
             unset($state[$key]);
             continue;
@@ -842,7 +834,8 @@ function health_watchdog_evaluate(array $state, array $results, int $now, array 
         }
         if ($send) {
             $head = health_watchdog_severity_icon($s['severity']) . ' ' . ($repeat ? 'هنوز برقرار است: ' : '') . $r['title'];
-            $tail = "\nسرور: {$server}" . ($repeat || $escalated ? "\nاز " . health_watchdog_duration($now - (int)$s['since']) . ' پیش' : '');
+            $tail = "\n\n🌡 شدت: " . telegram_severity_bar((string)$s['severity']) . "\n🖥 سرور: {$server}"
+                . ($repeat || $escalated ? "\n⏱ شروع مشکل: " . health_watchdog_duration($now - (int)$s['since']) . ' پیش' : '');
             $messages[] = ['text' => $head . "\n" . trim((string)$r['detail']) . $tail, 'ack' => (string)$s['id']];
             $s['alerted'] = true;
             $s['last_sent'] = $now;
@@ -1078,7 +1071,7 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
         }
         return $results;
     }
-    $stamp = "\nزمان: " . date('Y-m-d H:i');
+    $stamp = "\n🕒 " . telegram_time();
     $outbox = array_merge(
         // Entries kept by an older version were plain strings.
         array_map(static fn($m) => is_array($m) ? $m : ['text' => (string)$m, 'ack' => null], $runtime['outbox'] ?? []),

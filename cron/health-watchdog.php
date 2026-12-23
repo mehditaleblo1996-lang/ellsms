@@ -36,7 +36,7 @@ if (in_array('--test-alert', $args, true)) {
     }
     $target = health_watchdog_telegram_target($pdo, health_watchdog_load_runtime()['telegram'] ?? []);
     [$ok, $why] = health_watchdog_telegram_send($target['token'], $target['chat'],
-        "🧪 پیام آزمایشی پایش زیرساخت\nسرور: " . health_watchdog_server_label() . "\nاگر این پیام را می‌بینید، هشدارهای دیتابیس، دیسک و شبکه به همین گفت‌وگو می‌رسد.");
+        "🧪 پیام آزمایشی پایش زیرساخت\n🖥 سرور: " . health_watchdog_server_label() . "\nاگر این پیام را می‌بینید، هشدارهای دیتابیس، دیسک و شبکه به همین گفت‌وگو می‌رسد.");
     echo $ok ? "Sent.\n" : "Failed: {$why}\n";
     exit($ok ? 0 : 1);
 }

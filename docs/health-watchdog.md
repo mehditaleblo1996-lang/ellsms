@@ -110,8 +110,10 @@ Example:
 دیسک سرور دیتابیس پر است و MySQL نمی‌تواند بنویسد.
 ارسال پیامک، پرداخت و ثبت گزارش‌ها کار نمی‌کند.
 خطا: SQLSTATE[HY000]: General error: 1114 The table 'ellsms_health_heartbeat' is full
-سرور: ellsms-prod
-زمان: 2026-12-19 14:02
+
+🌡 شدت: 🟥🟥🟥 اضطراری
+🖥 سرور: ellsms-prod
+🕒 شنبه ۲۸ آذر ۱۴۰۵ · ۱۴:۰۲
 ```
 
 ## The database server's disk (separate server)
