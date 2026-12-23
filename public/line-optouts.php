@@ -47,6 +47,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (['line_optout_stop_text', 'line_optout_start_text'] as $key) {
             set_setting($key, mb_substr(trim((string)($_POST[$key] ?? '')), 0, 500));
         }
+        $days = from_persian_digits(trim((string)($_POST['line_optout_shared_days'] ?? '')));
+        if (preg_match('/^\d{1,3}$/D', $days) === 1) {
+            set_setting('line_optout_shared_days', (string)min(LINE_OPTOUT_SHARED_DAYS_MAX, (int)$days));
+        }
         $types = array_values(array_intersect(array_map('trim', (array)($_POST['exempt_types'] ?? [])), SMS_MESSAGE_TYPES));
         set_setting('line_optout_exempt_types', implode(',', $types));
         line_optout_settings_reset();
@@ -82,6 +86,31 @@ $total = (int)$count->fetchColumn();
 $st = db()->prepare('SELECT id, originator, mobile, source, created_at FROM ellsms_line_optouts WHERE ' . implode(' AND ', $where) . " ORDER BY id DESC LIMIT {$per} OFFSET {$offset}");
 $st->execute($params);
 $rows = $st->fetchAll();
+
+// What the gateways' own confirmations cost (app/LineOptoutCharges.php): an admin sees every account's,
+// anyone else only what their own account paid or owes.
+$charges = [];
+$chargesTotal = 0;
+$chargesPer = 50;
+$debt = ['count' => 0, 'amount' => 0];
+$showCharges = line_optout_charges_available();
+if ($showCharges) {
+    $chargeWhere = is_admin() ? '1=1' : 'user_id = ?';
+    $chargeParams = is_admin() ? [] : [(int)$me['id']];
+    if ($filterLine !== '' && is_admin()) { $chargeWhere .= ' AND originator = ?'; $chargeParams[] = $filterLine; }
+    if ($filterMobile !== '') { $chargeWhere .= ' AND mobile LIKE ?'; $chargeParams[] = '%' . $filterMobile . '%'; }
+    $count = db()->prepare("SELECT COUNT(*) c, COALESCE(SUM(status = 'pending'), 0) pending, COALESCE(SUM(IF(status = 'pending', amount, 0)), 0) owed
+                            FROM ellsms_line_optout_charges WHERE {$chargeWhere}");
+    $count->execute($chargeParams);
+    $sum = $count->fetch();
+    $chargesTotal = (int)$sum['c'];
+    $debt = ['count' => (int)$sum['pending'], 'amount' => (int)$sum['owed']];
+    [$chargesPage, $chargesOffset] = pager_offset($chargesTotal, $chargesPer, 'cpage');
+    $st = db()->prepare("SELECT * FROM ellsms_line_optout_charges WHERE {$chargeWhere} ORDER BY created_at DESC, inbound_message_id DESC LIMIT {$chargesPer} OFFSET {$chargesOffset}");
+    $st->execute($chargeParams);
+    $charges = $st->fetchAll();
+    $chargeUsers = is_admin() ? backend_users_by_ids(array_values(array_unique(array_filter(array_map('intval', array_column($charges, 'user_id')))))) : [];
+}
 
 $exemptTypes = array_filter(array_map('trim', explode(',', (string)setting_fresh('line_optout_exempt_types', 'otp'))));
 $typeLabels = ['promotional' => 'تبلیغاتی', 'transactional' => 'خدماتی', 'otp' => 'رمز یک‌بارمصرف', 'default' => 'پیش‌فرض'];
@@ -125,6 +154,38 @@ require __DIR__ . '/../app/views/header.php';
   <?= pager_links($page, pager_pages($total, $per), array_filter(['line' => $filterLine, 'mobile' => $filterMobile], 'strlen'), 'page', $total) ?>
 </div>
 
+<?php if ($showCharges && ($charges || is_admin())): ?>
+<div class="card" style="margin-top:18px">
+  <h2>هزینه‌ی پیامک تأیید لغو / دریافت مجدد</h2>
+  <p class="hint">
+    در بعضی خطوط، درگاه با رسیدن ۱۱ یا ۱۲ خودش یک پیامک تأیید برای گیرنده می‌فرستد. هزینه‌ی این پیامک با تعرفه‌ی پیامک فارسی حساب شما
+    برای هر ۱۱ یا ۱۲ کسر می‌شود. اگر اعتبار کافی نباشد، لغو یا عضویت انجام می‌شود و مبلغ به‌صورت بدهی معوق می‌ماند تا حساب شارژ شود.
+  </p>
+  <?php if ($debt['count'] > 0): ?>
+    <p><span class="badge badge-off">بدهی معوق</span> <?= to_persian_digits(number_format($debt['amount'])) ?> ریال بابت <?= to_persian_digits((string)$debt['count']) ?> پیامک</p>
+  <?php endif; ?>
+  <div class="table-wrap">
+  <table>
+    <tr><th>زمان</th><?php if (is_admin()): ?><th>کاربر</th><?php endif; ?><th>خط</th><th>شماره</th><th>بابت</th><th>پارت</th><th>مبلغ (ریال)</th><th>وضعیت</th></tr>
+    <?php foreach ($charges as $c): [$statusLabel, $statusBadge] = line_optout_charge_status_label((string)$c['status']); ?>
+      <tr>
+        <td class="num"><?= jdate((string)$c['created_at']) ?></td>
+        <?php if (is_admin()): ?><td><?= $c['user_id'] !== null ? e((string)($chargeUsers[(int)$c['user_id']]['username'] ?? '#' . $c['user_id'])) : '—' ?></td><?php endif; ?>
+        <td class="msisdn"><?= e(shared_line_mask((string)$c['originator'], is_admin())) ?></td>
+        <td class="msisdn"><?= e((string)$c['mobile']) ?></td>
+        <td><?= $c['action'] === 'stop' ? 'لغو (۱۱)' : 'دریافت مجدد (۱۲)' ?></td>
+        <td class="num"><?= to_persian_digits((string)$c['parts']) ?></td>
+        <td class="num"><?= to_persian_digits(number_format((int)$c['amount'])) ?></td>
+        <td><span class="badge <?= $statusBadge ?>"><?= e($statusLabel) ?></span></td>
+      </tr>
+    <?php endforeach; ?>
+    <?php if (!$charges): ?><tr><td colspan="8" class="empty">موردی ثبت نشده است.</td></tr><?php endif; ?>
+  </table>
+  </div>
+  <?= pager_links($chargesPage, pager_pages($chargesTotal, $chargesPer), array_filter(['line' => $filterLine, 'mobile' => $filterMobile], 'strlen'), 'cpage', $chargesTotal) ?>
+</div>
+<?php endif; ?>
+
 <?php if (is_admin()): ?>
 <div class="card" style="margin-top:18px">
   <h2>افزودن دستی</h2>
@@ -151,6 +212,9 @@ require __DIR__ . '/../app/views/header.php';
     </label>
     <label style="display:block">متن تأیید عضویت
       <textarea name="line_optout_start_text" rows="2" style="width:100%" placeholder="<?= e(LINE_OPTOUT_START_TEXT_DEFAULT) ?>"><?= e((string)setting_fresh('line_optout_start_text', '')) ?></textarea>
+    </label>
+    <label style="display:block">در خط اشتراکی، هزینه‌ی تأیید درگاه با آخرین مشتری‌ای است که در این تعداد روز به آن گیرنده پیام داده (۰ = همیشه صاحب خط)
+      <input type="number" name="line_optout_shared_days" min="0" max="<?= LINE_OPTOUT_SHARED_DAYS_MAX ?>" style="width:7em" value="<?= e((string)setting_fresh('line_optout_shared_days', (string)LINE_OPTOUT_SHARED_DAYS_DEFAULT)) ?>">
     </label>
     <p class="muted">نوع پیام‌هایی که همیشه ارسال می‌شوند، حتی به شماره‌ی لغو‌شده:
       <?php foreach (SMS_MESSAGE_TYPES as $type): ?>

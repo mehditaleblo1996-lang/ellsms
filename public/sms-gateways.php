@@ -135,6 +135,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
 
+            case 'optout_confirm_save': {
+                // «هزینه‌ی تأیید لغو / دریافت مجدد» (app/LineOptoutCharges.php, docs/line-optouts.md).
+                $r = line_optout_gateway_confirm_save($me, (int)$_POST['gateway_id'], !empty($_POST['optout_confirm_by_gateway']), (string)($_POST['optout_confirm_parts'] ?? '1'));
+                flash($r['ok'] ? 'success' : 'error', $r['ok'] ? 'تنظیم تأیید لغو / دریافت مجدد ذخیره شد.' : $r['error']);
+                break;
+            }
+
             case 'gateway_default': {
                 $id = (int)$_POST['gateway_id'];
                 // default_slot is the application-maintained uniqueness column (never a generated
@@ -776,6 +783,28 @@ require __DIR__ . '/../app/views/header.php';
                placeholder="<?= to_persian_digits((string)SMS_PART_LIMITS_DEFAULT[$partKey]) ?>">
       </label>
     <?php endforeach; ?>
+    <button class="btn btn-primary">ذخیره</button>
+  </form>
+  <?php endif; ?>
+</div>
+
+<div class="card">
+  <h2>تأیید لغو / دریافت مجدد (۱۱ / ۱۲)</h2>
+  <p class="muted">اگر این درگاه با رسیدن ۱۱ یا ۱۲ خودش پیامک تأیید می‌فرستد و هزینه‌اش را حساب می‌کند، این گزینه را روشن کنید: سامانه دیگر از خودش پیامک تأیید نمی‌فرستد، هزینه‌ی پیامک درگاه با تعرفه‌ی پیامک فارسی مشتری از اعتبار او کسر می‌شود و پارت‌هایش در گزارش‌ها شمرده می‌شود. هر ۱۱ یا ۱۲ یک بار حساب می‌شود.</p>
+  <?php if (!line_optout_charges_available()): ?>
+    <p class="muted">برای فعال شدن این بخش مایگریشن <span class="ltr">db/migrations/2026_12_30_gateway_optout_confirm.sql</span> را اجرا کنید.</p>
+  <?php else: ?>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="optout_confirm_save">
+    <input type="hidden" name="gateway_id" value="<?= $gatewayId ?>"><input type="hidden" name="tab" value="connector">
+    <label><input type="checkbox" name="optout_confirm_by_gateway" value="1"<?= !empty($gateway['optout_confirm_by_gateway']) ? ' checked' : '' ?>> درگاه خودش پیامک تأیید می‌فرستد</label>
+    <label>تعداد پارت پیامک تأیید
+      <select name="optout_confirm_parts">
+        <?php for ($n = 1; $n <= LINE_OPTOUT_CONFIRM_PARTS_MAX; $n++): ?>
+          <option value="<?= $n ?>"<?= (int)($gateway['optout_confirm_parts'] ?? 1) === $n ? ' selected' : '' ?>><?= to_persian_digits((string)$n) ?></option>
+        <?php endfor; ?>
+      </select>
+    </label>
     <button class="btn btn-primary">ذخیره</button>
   </form>
   <?php endif; ?>

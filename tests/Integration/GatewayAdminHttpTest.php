@@ -201,6 +201,27 @@ final class GatewayAdminHttpTest extends TestCase
         $this->assertStringNotContainsString('never-render-this-value', $page['body'], 'a stored credential must never be rendered back');
     }
 
+    /** docs/line-optouts.md: off by default, 1-3 parts, on the gateway's own page. */
+    public function testAnAdminSwitchesOnTheGatewaysOwnOptOutConfirmation(): void
+    {
+        $session = $this->sessionFor($this->adminId);
+        $code = 'httpgw_' . bin2hex(random_bytes(3));
+        $this->request('POST', '/sms-gateways.php', $session, ['_csrf' => $this->csrfFor($session), 'do' => 'gateway_create', 'code' => $code, 'name' => 'confirm']);
+        $gateway = $this->gatewayByCode($code);
+        $this->assertSame([0, 1], [(int)$gateway['optout_confirm_by_gateway'], (int)$gateway['optout_confirm_parts']]);
+
+        $post = ['do' => 'optout_confirm_save', 'gateway_id' => (int)$gateway['id'], 'tab' => 'connector', 'optout_confirm_by_gateway' => '1'];
+        $this->request('POST', '/sms-gateways.php', $session, $post + ['_csrf' => $this->csrfFor($session), 'optout_confirm_parts' => '4']);
+        $this->assertSame(0, (int)$this->gatewayByCode($code)['optout_confirm_by_gateway'], '4 parts is refused');
+        $this->request('POST', '/sms-gateways.php', $session, $post + ['_csrf' => $this->csrfFor($session), 'optout_confirm_parts' => '2']);
+        $saved = $this->gatewayByCode($code);
+        $this->assertSame([1, 2], [(int)$saved['optout_confirm_by_gateway'], (int)$saved['optout_confirm_parts']]);
+
+        $page = $this->request('GET', '/sms-gateways.php?gateway=' . (int)$gateway['id'], $session)['body'];
+        $this->assertStringContainsString('name="optout_confirm_by_gateway" value="1" checked', $page);
+        $this->assertStringContainsString('<option value="2" selected>', $page);
+    }
+
     /* ================= helpers ================= */
 
     private function gatewayCount(): int

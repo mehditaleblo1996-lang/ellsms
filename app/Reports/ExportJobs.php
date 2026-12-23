@@ -183,7 +183,7 @@ function report_export_member_clause(string $column, array $filters, array &$whe
 function report_export_gateway_filter_sql(array $filters): array {
     [$where, $params] = report_export_date_clause('a.attempted_at', $filters);
     $where[] = "a.status = 'accepted'";
-    $where[] = "a.reference_type IN ('direct_send','schedule')";
+    $where[] = "a.reference_type IN ('direct_send','schedule','line_optout')";
     $isAdmin = !empty($filters['is_admin']);
     if ($isAdmin) {
         if ((int)($filters['user_id'] ?? 0) > 0) {

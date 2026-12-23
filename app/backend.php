@@ -427,6 +427,8 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
     // client below runs exactly as it always has — this seam is additive, and the default is legacy.
     $gatewayResult = gateway_send_for_dispatch($user, $originator, $destinations, $content, null, $perDestinationContent, $perDestinationIdempotencyKeys);
     if ($gatewayResult !== null) {
+        // Who a later "11" on a shared line is charged to (app/LineOptoutCharges.php); no-op while no gateway charges it.
+        line_optout_remember_sender((int)($user['id'] ?? 0), $originator, array_map('strval', $gatewayResult['sent'] ?? []));
         return dispatch_gateway_result($user, $originator, $destinations, $content, $scheduleId, $gatewayResult, $parts, $total, $recordTransport);
     }
 
@@ -1141,6 +1143,13 @@ function run_autoreply_pass(): int {
         } catch (Throwable $t) {
             Logger::error('autoreply.row.failed', ['inbound_message_id' => $msg['id'] ?? null, 'exception' => $t]);
         }
+    }
+
+    // Opt-out confirmations an account could not pay for when they were sent (app/LineOptoutCharges.php).
+    try {
+        line_optout_charges_collect();
+    } catch (Throwable $t) {
+        Logger::error('line_optout.collect_pass_failed', ['exception' => $t]);
     }
 
     // Two inbound stores, one cursor each (#37): the backend's inbound_message and ELLSMS's own

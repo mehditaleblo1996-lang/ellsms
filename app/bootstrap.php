@@ -45,6 +45,7 @@ require_once __DIR__ . '/SmsPartLimits.php';
 require_once __DIR__ . '/MessageParts.php';
 require_once __DIR__ . '/LazyParts.php';
 require_once __DIR__ . '/LineOptouts.php';
+require_once __DIR__ . '/LineOptoutCharges.php';
 require_once __DIR__ . '/OptoutSuffix.php';
 require_once __DIR__ . '/SendContext.php';
 require_once __DIR__ . '/ApiMessageIds.php';

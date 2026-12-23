@@ -449,7 +449,7 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
     $reportCols = backend_message_attempts_have_report_columns();
     if ($sender === null || $reportCols) {
         $p = [$fromUtc, $toUtcExclusive];
-        $w = "a.status IN ('accepted','failed') AND a.destination IS NOT NULL AND a.reference_type IN ('direct_send','schedule','autoreply')
+        $w = "a.status IN ('accepted','failed') AND a.destination IS NOT NULL AND a.reference_type IN ('direct_send','schedule','autoreply','line_optout')
               AND a.attempted_at >= ? AND a.attempted_at < ?" . $memberIn('a.user_id', $p);
         $w .= vip_user_condition($vipFilter, 'a.user_id', $p);
         if ($sender !== null) { $w .= ' AND a.originator = ?'; $p[] = $sender; }

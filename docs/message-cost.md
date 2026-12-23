@@ -19,6 +19,7 @@ Nothing is re-priced against today's tariff:
 |---|---|---|
 | bulk (p2p, smart, gradual, imports …) | frozen on the row at acceptance (`ellsms_bulk_items.unit_price_millicredits`) | the row's own ledger entry (`sms_debit`, idempotency key `commit:bulk_item:{id}`); no entry = no charge |
 | direct / API / scheduled / auto-reply | the send's price snapshot (`ellsms_sms_price_snapshots`), the group of this recipient's operator and route | `ellsms_message_attempts.charged_credits`; for a send to a single recipient whose per-recipient charge was not written, the snapshot's committed cost |
+| the gateway's own «۱۱» / «۱۲» confirmation (`docs/line-optouts.md`) | its price snapshot | `charged_credits`, written when the money is taken |
 | legacy backend sends | — | not recorded per message; the drawer says so (the total is in «تاریخچه مالی») |
 
 A refund is the message's `ellsms_delivery_refunds` row (`docs/delivery-based-billing.md`,
@@ -35,6 +36,7 @@ how a message is priced (`docs/sms-pricing.md` §2).
 | «کسر شد — در صف برگشت» | admins and delivery-based-billing customers only: a failed / rejected / expired report on a message sent after «failed messages are free», refunded within minutes by the status path or the `delivery-refunds` job |
 | «کسر نشد» | the message failed at the provider or the send was cancelled (the reservation came back) |
 | «بدون هزینه» | sent without a charge (an admin's own send) |
+| «بدهی معوق» | a gateway's «۱۱» / «۱۲» confirmation the account had no credit for: taken after the next top-up |
 | «رزرو شده» | a bulk row still waiting to be sent: its price is reserved, charged when it goes |
 | «نامشخص» | the charge of this one message is not recorded (legacy sends; a multi-recipient direct send whose per-recipient charge was not written) |
 

@@ -44,6 +44,7 @@ function sent_report_types(): array {
         'direct'    => 'عادی / API',
         'schedule'  => 'زمان‌بندی‌شده',
         'autoreply' => 'منشی پیامک',
+        'optout'    => 'تأیید لغو / دریافت مجدد',
         'onetomany' => 'پیامک انبوه',
         'p2p'       => 'نظیر به نظیر',
         'smart'     => 'پیامک هوشمند',
@@ -164,6 +165,7 @@ function sent_report_attempt_type(string $referenceType): string {
     return match ($referenceType) {
         'direct_send' => 'direct',
         'schedule' => 'schedule',
+        'line_optout' => 'optout',
         default => 'autoreply',
     };
 }
@@ -333,14 +335,14 @@ function sent_report_status_sql(string $source): string {
 function sent_report_type_sql(string $source): string {
     return match ($source) {
         'bulk' => "(CASE WHEN j.throttle_count IS NOT NULL OR j.type = 'gradual' THEN 'gradual' WHEN j.type IN ('p2p','smart','onetomany') THEN j.type ELSE 'bulk' END)",
-        'attempt' => "(CASE a.reference_type WHEN 'direct_send' THEN 'direct' WHEN 'schedule' THEN 'schedule' ELSE 'autoreply' END)",
+        'attempt' => "(CASE a.reference_type WHEN 'direct_send' THEN 'direct' WHEN 'schedule' THEN 'schedule' WHEN 'line_optout' THEN 'optout' ELSE 'autoreply' END)",
         default => "'direct'",
     };
 }
 
 /** Pure: whether $source can hold a row of request type $type / status $status at all. */
 function sent_report_source_can_match(string $source, string $type, string $status): bool {
-    $types = ['bulk' => ['onetomany', 'p2p', 'smart', 'gradual', 'bulk'], 'attempt' => ['direct', 'schedule', 'autoreply'], 'legacy' => ['direct']][$source];
+    $types = ['bulk' => ['onetomany', 'p2p', 'smart', 'gradual', 'bulk'], 'attempt' => ['direct', 'schedule', 'autoreply', 'optout'], 'legacy' => ['direct']][$source];
     $statuses = ['bulk' => ['queued', 'sent', 'delivered', 'failed', 'cancelled'], 'attempt' => ['sent', 'delivered', 'failed'], 'legacy' => ['queued', 'sent', 'delivered', 'failed']][$source];
     return ($type === '' || in_array($type, $types, true)) && ($status === '' || in_array($status, $statuses, true));
 }
@@ -819,9 +821,13 @@ function sent_report_cost_breakdown(array $m): array {
     $refundDue = sent_report_show_delivery() && in_array($delivery, DELIVERY_REFUND_STATES, true)
         && delivery_failed_is_free(delivery_failed_free_since(), $sentAt);
 
-    return sent_report_cost_state($source, (string)($m['status'] ?? ''), $parts, $unit, $known ? $charged : null,
+    // A gateway's own "11"/"12" confirmation the account had no credit for (app/LineOptoutCharges.php).
+    $debt = ($m['reference_type'] ?? '') === LINE_OPTOUT_REF_TYPE && line_optout_charge_is_pending((int)$m['reference_id']);
+
+    $state = sent_report_cost_state($source, (string)($m['status'] ?? ''), $parts, $unit, $known ? $charged : null,
         $refund !== null ? (int)$refund['refund_amount'] : 0, $refund !== null ? (int)$refund['refund_percent'] : null,
         $refund !== null ? (string)$refund['created_at'] : null, $refundDue);
+    return $debt ? ['state' => 'debt', 'label' => 'بدهی معوق', 'note' => 'اعتبار حساب کافی نبود؛ مبلغ این پیامک پس از شارژ حساب کسر می‌شود.'] + $state : $state;
 }
 
 /**

@@ -68,7 +68,8 @@ left alone here.
   `docs/sms-pricing.md`).
 - **Reports.** Each user keeps seeing their own messages only.
 - **Opt-outs.** Still enforced on every send from the line (`#38`); a shared-line user simply cannot
-  browse the list.
+  browse the list. When the line's gateway bills its own «۱۱» / «۱۲» confirmation, the user who last
+  messaged that recipient pays for it (`docs/line-optouts.md` §Who pays).
 - **The assignment column.** Sharing is additive; it never moves or clears `assigned_user_id`.
 
 ## Administration

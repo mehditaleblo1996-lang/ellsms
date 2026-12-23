@@ -327,6 +327,9 @@ function financial_log_fold_bulk_rows(array $rows, array $facts): array {
 function financial_log_row_label(array $row): string {
     $meta = json_decode((string)($row['metadata'] ?? ''), true);
     if (is_array($meta) && !empty($meta['bulk_group'])) return 'هزینه‌ی ارسال گروهی';
+    if (($row['reference_type'] ?? '') === LINE_OPTOUT_REF_TYPE) {
+        return ($meta['optout_action'] ?? '') === 'start' ? 'بابت دریافت مجدد پیامک (۱۲)' : 'بابت لغو پیامک (۱۱)';
+    }
     return financial_log_type_label((string)$row['type']);
 }
 
@@ -366,6 +369,7 @@ function financial_log_reference_labels(): array {
         'shared_service'    => 'سرویس ارسال اشتراکی',
         'reseller_package'  => 'بسته‌ی نماینده',
         'number_order'      => 'سفارش شماره',
+        'line_optout'       => 'پیام دریافتی',
     ];
 }
 
@@ -385,6 +389,7 @@ function financial_log_description(array $row, array $usernames = []): string {
     if (isset($meta['to_user_id']))   $parts[] = 'به ' . $name((int)$meta['to_user_id']);
     if (isset($meta['from_user_id'])) $parts[] = 'از ' . $name((int)$meta['from_user_id']);
     if (isset($meta['sent']))         $parts[] = to_persian_digits((string)(int)$meta['sent']) . ' پیامک';
+    if (isset($meta['optout_action'], $meta['parts'])) $parts[] = to_persian_digits((string)(int)$meta['parts']) . ' پارت پیامک تأیید';
     if (!empty($meta['in_progress'])) $parts[] = 'در حال ارسال';
     if (!empty($meta['clamped']) && ($row['type'] ?? '') === 'manual_debit') {
         $parts[] = 'به‌اندازه‌ی موجودی کسر شد';

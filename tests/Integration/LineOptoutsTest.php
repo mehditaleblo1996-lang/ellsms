@@ -245,4 +245,46 @@ final class LineOptoutsTest extends IntegrationTestCase
         $this->assertSame([], line_optout_filter($this->line, ['989121230013']));
         $this->assertNull(line_optout_process_inbound($this->inbound('09121230014', $this->line, '11')));
     }
+
+    /** docs/line-optouts.md: the gateway sends the confirmation itself, so ELLSMS must not send a second one. */
+    public function testAGatewayThatConfirmsByItselfGetsNoSecondConfirmation(): void
+    {
+        $gatewayId = (int)db()->query('SELECT MAX(id) FROM ellsms_sms_gateways')->fetchColumn();
+        $this->assertTrue(line_optout_gateway_confirm_save(['id' => $this->userId], $gatewayId, true, '1')['ok']);
+        try {
+            $this->assertSame('stop', line_optout_process_inbound($this->inbound('09121230016', $this->line, '11')));
+            $this->assertSame('', trim((string)file_get_contents(self::$recordFile)), 'nothing was sent');
+            $this->assertSame(['989121230016' => true], line_optout_filter($this->line, ['989121230016']));
+        } finally {
+            line_optout_charges_cache_reset();
+        }
+    }
+
+    /** On a shared line the "11" is charged to whoever really messaged that recipient, direct or bulk. */
+    public function testSendsFromASharedLineRememberTheLastSenderPerRecipient(): void
+    {
+        $db = db();
+        $gatewayId = (int)$db->query('SELECT MAX(id) FROM ellsms_sms_gateways')->fetchColumn();
+        $other = $this->makeUser();
+        $db->prepare('INSERT INTO ellsms_numbers (number, assigned_user_id) VALUES (?,?)')->execute([$this->line, $this->userId]);
+        $db->prepare('INSERT INTO ellsms_number_shares (number_id, user_id, created_by) VALUES (?,?,?)')->execute([(int)$db->lastInsertId(), $other, $other]);
+        line_optout_charges_cache_reset();
+        dispatch_message_raw($this->user(), $this->line, ['989121230017'], 'before');
+        $this->assertSame(0, (int)$db->query('SELECT COUNT(*) FROM ellsms_line_last_senders')->fetchColumn(), 'nothing is kept while no gateway charges');
+
+        line_optout_gateway_confirm_save(['id' => $this->userId], $gatewayId, true, '1');
+        try {
+            dispatch_message_raw($this->user(), $this->line, ['989121230017', '989121230018'], 'one');
+            $db->prepare("INSERT INTO ellsms_bulk_jobs (user_id, title, originator, total_rows, status) VALUES (?, 'shared', ?, 1, 'processing')")
+               ->execute([$other, $this->line]);
+            $jobId = (int)$db->lastInsertId();
+            $db->prepare("INSERT INTO ellsms_bulk_items (job_id, mobile, content, status) VALUES (?, '989121230018', 'two', 'pending')")->execute([$jobId]);
+            bulk_send_claimed_items($db, bulk_claim_items($db, 'j.id = ?', [$jobId], 100));
+            $this->assertSame(['989121230018'], $this->sentTo('two'));
+            $rows = $db->query('SELECT mobile, user_id FROM ellsms_line_last_senders ORDER BY mobile')->fetchAll(\PDO::FETCH_KEY_PAIR);
+            $this->assertEquals(['989121230017' => $this->userId, '989121230018' => $other], $rows);
+        } finally {
+            line_optout_charges_cache_reset();
+        }
+    }
 }

@@ -41,7 +41,7 @@ that makes a retried operation a safe no-op (Invariant C/F).
 | type | Written by |
 |---|---|
 | `purchase` | `payment_claim_and_credit()` (a completed ZarinPal payment) |
-| `sms_debit` | `wallet_commit_reservation()` (spending part/all of a reservation) or `wallet_debit()` directly |
+| `sms_debit` | `wallet_commit_reservation()` (spending part/all of a reservation) or `wallet_debit()` directly; also a gateway's own «۱۱» / «۱۲» confirmation (`reference_type = line_optout`, [line-optouts.md](line-optouts.md)) |
 | `ai_debit` | `ai_charge()` (app/Ai/AiBilling.php): the AI part of an AI secretary answer, debited directly once the answer's SMS was sent ([docs/ai-billing.md](ai-billing.md)) |
 | `manual_credit` / `manual_debit` | `wallet_manual_adjustment()` (admin credit/debit, STEP 17) |
 | `reservation_release` | `wallet_release_reservation()` (unused reserved credit returned) |

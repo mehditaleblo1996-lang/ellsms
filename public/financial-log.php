@@ -208,6 +208,10 @@ require __DIR__ . '/../app/views/header.php';
     <?php endif; ?>
     <?php if (!$isAdmin): ?>
       <div class="summary-item"><div class="summary-label">اعتبار فعلی (ریال)</div><div class="summary-value num"><?= $money(wallet_balance((int)$me['id'])['available']) ?></div></div>
+      <?php if (($optoutDebt = line_optout_debt((int)$me['id']))['count'] > 0): ?>
+      <div class="summary-item"><div class="summary-label">بدهی معوق تأیید لغو / دریافت مجدد (ریال)</div><div class="summary-value num" style="color:var(--err)"><?= $money($optoutDebt['amount']) ?></div>
+        <div class="hint">پس از شارژ حساب کسر می‌شود. <a href="/line-optouts.php">جزئیات</a></div></div>
+      <?php endif; ?>
     <?php endif; ?>
   </div>
 </div>

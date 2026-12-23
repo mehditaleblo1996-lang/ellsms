@@ -167,6 +167,7 @@ function report_reference_type_label(?string $type): string {
         'bulk_job'    => 'ارسال انبوه',
         'autoreply'   => 'پاسخ خودکار',
         'ai_secretary' => 'منشی هوشمند',
+        'line_optout' => 'تأیید لغو / دریافت مجدد (۱۱ / ۱۲)',
         'api'         => 'API',
         default       => (string)($type ?? '—'),
     };

@@ -20,11 +20,77 @@ A line an admin marks «عبور از لیست سیاه داخلی» on /numbers
 
 An opted-out recipient never reaches the provider and is never charged: callers settle only the
 recipients the provider accepted, and a skipped bulk row is failed before any request. A keyword
-message is applied once even if seen twice. The confirmation SMS goes out from the same line through
+message is applied once even if seen twice. Unless the gateway confirms by itself (next section), the confirmation SMS goes out from the same line through
 `system_sms_send()` (a platform notice, not a paid customer message).
 
 Keywords are matched after normalization: Persian/Arabic digits → Latin, whitespace and ZWNJ removed,
 lower-cased — so "۱۱", " 11 " and "١١" all count, while "111" or "سلام 11" do not.
+
+## Gateways that send the confirmation themselves («تأیید لغو / دریافت مجدد»)
+
+Some gateways answer an incoming 11 or 12 with a confirmation SMS of their own and bill it. For those,
+the line's customer pays for that SMS and it is counted like any other sent message.
+
+**Switching it on** — Platform Admin → «درگاه‌های پیامک» → (gateway) → card «تأیید لغو / دریافت مجدد (۱۱ / ۱۲)»
+(`do=optout_confirm_save`):
+
+| Field | Column on `ellsms_sms_gateways` | Default |
+|---|---|---|
+| «درگاه خودش پیامک تأیید می‌فرستد» | `optout_confirm_by_gateway` | **off** |
+| «تعداد پارت پیامک تأیید» | `optout_confirm_parts` (1, 2 or 3) | 1 |
+
+The gateway that counts is the one the message was received through
+(`ellsms_inbound_messages.gateway_id`), else the one the line sends through
+(`sms_gateway_id_for_sender()`). A change reaches the worker within `SMS_GATEWAY_VERSION_CHECK_SECONDS`.
+Messages handled while the option was off are never charged later. `line_optout_enabled` must be on: with
+it off, keyword messages are not looked at at all.
+
+While it is on, for every 11 / 12 (`line_optout_charge_record()`, `app/LineOptoutCharges.php`):
+
+- ELLSMS sends **no** confirmation of its own for that message, whatever `line_optout_confirm` says.
+- **Price** = the payer's own Persian SMS price for that line and recipient (the same
+  `sms_pricing_price_messages()` a send uses, reseller chain included) × the configured parts.
+- **Repeats are charged**: the gateway answers each one. One inbound message is charged once
+  (PK `inbound_message_id`, ledger key `line_optout:<inbound id>`).
+- **Ledger**: an `sms_debit` with `reference_type = line_optout`, shown in «تاریخچه مالی» as «بابت لغو پیامک
+  (۱۱)» or «بابت دریافت مجدد پیامک (۱۲)». Being an `sms_debit`, it is part of every SMS cost total and of
+  the reseller profit.
+- **Reports**: one `ellsms_message_attempts` row (`reference_type = line_optout`, `send_channel = optout`,
+  `parts` as configured, no provider id, so it is never polled for delivery and stays «ارسال‌شده»).
+  «گزارش ارسال» lists it under the tab «تأیید لغو / دریافت مجدد»; the dashboard, status, operator, analytics,
+  daily and monthly reports and the CSV export count its message and parts. Its text there is a
+  description, not what the gateway wrote. It does not use up the organization's plan message quota.
+
+**No credit.** The opt-out / opt-in always takes effect. The charge stays `pending` («بدهی معوق»), the
+balance never goes negative, and `line_optout_charges_collect()` takes it as soon as the account has
+enough credit again, whatever raised it; the `worker` container looks every 15 seconds or so. The
+amount is the price at the time the message arrived. The customer sees the debt on «تاریخچه مالی» and on
+«لغو عضویت (۱۱)».
+
+### Who pays
+
+| Line | Payer |
+|---|---|
+| used by its owner only | the owner (`assigned_user_id`, else the only account whose own line it is) |
+| used by several customers: shared (`ellsms_number_shares`), a shared-service / shared-OTP pool line, an organization's line, or one with no owner | the customer who **last messaged that recipient** from the line within `line_optout_shared_days` (default 7, max 90), else the owner |
+| the same, for a **12** | whoever paid that recipient's last 11, else as above |
+| nobody found | the platform: a `no_payer` row, no charge and no report row |
+
+`line_optout_shared_days` is on the page's admin settings; `0` means always the owner. The last sender is
+remembered per (line, recipient) in `ellsms_line_last_senders` by `line_optout_remember_sender()` on every
+accepted send (direct, API, scheduled, bulk) from such a line, only while some gateway has the option on;
+so right after switching it on, recipients messaged before that fall to the owner. A message sent through
+the shared sending service is priced from that service's own price row. A platform admin's account is
+never charged (`free`), and an account with no price for the recipient is not charged either (`unpriced`,
+logged as `line_optout.charge_unpriced`).
+
+The opt-out itself is unchanged: it holds for the whole line, whoever paid.
+
+The page lists the charges («هزینه‌ی پیامک تأیید لغو / دریافت مجدد»): a customer their own, an admin everyone's.
+
+Migration: `db/migrations/2026_12_30_gateway_optout_confirm.sql` (the two columns,
+`ellsms_line_optout_charges`, `ellsms_line_last_senders`). Until it runs the option is off. No API route
+and no `.env` variable.
 
 ## Settings (admin, on the page)
 
@@ -34,6 +100,7 @@ lower-cased — so "۱۱", " 11 " and "١١" all count, while "111" or "سلام
 | `line_optout_stop_keywords` / `line_optout_start_keywords` | `11` / `12` (comma lists) |
 | `line_optout_confirm` | `1` — send a confirmation SMS |
 | `line_optout_stop_text` / `line_optout_start_text` | Persian defaults; `{line}` is replaced |
+| `line_optout_shared_days` | `7` — who pays for a gateway's confirmation on a shared line (above); `0` = always the owner |
 | `line_optout_exempt_types` | `otp` — message types always sent, even to an opted-out number |
 
 ## Who can do what
@@ -43,7 +110,7 @@ asked to stop is for the recipient ("12") or a platform admin. A platform admin 
 or remove an opt-out by hand (audited as `line_optout.admin_add` / `line_optout.admin_remove`), and
 edits the settings.
 
-Tests: `tests/Integration/LineOptoutsTest.php`, `tests/Integration/LineOptoutsHttpTest.php`.
+Tests: `tests/Integration/LineOptoutsTest.php`, `tests/Integration/LineOptoutChargesTest.php`, `tests/Integration/LineOptoutsHttpTest.php`.
 
 Related: the panel adds «لغو۱۱» to the end of messages (per user, set by the admin, default on) so recipients know how to
 opt out — `docs/optout-suffix.md`.

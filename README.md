@@ -600,6 +600,17 @@ A single three-column page (`/new-send.php`) matching a reference design: messag
 
 Two new per-user concepts came with this: a **do-not-contact list** (`/blacklist.php`, `ellsms_blacklist`) that the "فقط ارسال به لیست سفید" toggle filters against before sending, and **saved campaigns** (`ellsms_campaigns`) — a reusable sender+message template reloadable from a dropdown on the new panel.
 
+## Opt-out «۱۱» / «۱۲» and the gateway's own confirmation
+
+A recipient who texts 11 to a line stops receiving from it, 12 re-subscribes («لغو عضویت (۱۱)»,
+`/line-optouts.php`). When a gateway sends the confirmation SMS itself, a platform admin switches on
+«درگاه خودش پیامک تأیید می‌فرستد» for it on «درگاه‌های پیامک» (off by default) and sets its parts (1–3):
+ELLSMS then sends none of its own, charges the line's customer their Persian SMS price for every 11 / 12
+(«بابت لغو پیامک (۱۱)» / «بابت دریافت مجدد پیامک (۱۲)» in «تاریخچه مالی»), counts the parts in the reports, and
+keeps the amount as a debt until the next top-up when there is no credit. On a shared line the customer
+who last messaged that recipient pays. Migration `db/migrations/2026_12_30_gateway_optout_confirm.sql`; no
+API route or `.env` variable. See [`docs/line-optouts.md`](docs/line-optouts.md).
+
 ## Opt-out footer — «افزودن لغو۱۱ به انتهای پیام»
 
 A platform admin decides per user (**Users → user → «افزودن «لغو۱۱» به انتهای پیام»**, default on)

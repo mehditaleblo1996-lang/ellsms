@@ -100,7 +100,7 @@ if (lazy_part_begin('traffic')) {
                  COUNT(*) n, SUM(" . message_parts_sql('ellsms_message_attempts', 'a', $attemptContent) . ") units
           FROM ellsms_message_attempts a
           WHERE a.status IN ('accepted', 'failed') AND a.attempted_at >= ? AND a.attempted_at < ?
-            AND a.reference_type IN ('direct_send', 'schedule', 'autoreply')
+            AND a.reference_type IN ('direct_send', 'schedule', 'autoreply', 'line_optout')
           GROUP BY originator, a.user_id, prefix, full_mobile, msg_status", [$fromUtc, $toUtc]],
     ];
 

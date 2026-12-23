@@ -147,7 +147,7 @@ if (!$showDelivery) {
     // refund and frozen price — never re-priced against today's tariff).
     $cost = $m['cost_breakdown'];
     $costBadge = ['charged' => 'sent', 'refunded' => 'delivered', 'partly_refunded' => 'delivered', 'refund_pending' => 'pending',
-                  'not_charged' => 'cancelled', 'reserved' => 'pending'][$cost['state']] ?? 'unknown';
+                  'not_charged' => 'cancelled', 'reserved' => 'pending', 'debt' => 'failed'][$cost['state']] ?? 'unknown';
     $rial = static fn(int $n): string => to_persian_digits(number_format($n)) . ' ریال';
     $formula = sent_report_cost_formula($cost);
   ?>

@@ -40,7 +40,7 @@ per request type (`?type=`; the filter form keeps the open tab and no longer has
   The old link `?view=requests` opens the same tab.
   Only sends to **more than one number** are listed: a single-number send (an API verification code,
   a one-off message) is not one-to-many and stays in «همه پیام‌ها» / «عادی / API» only.
-- «نظیر به نظیر», «عادی / API», «پیامک هوشمند», «ارسال تدریجی», «زمان‌بندی‌شده», «منشی پیامک», «ارسال
+- «نظیر به نظیر», «عادی / API», «پیامک هوشمند», «ارسال تدریجی», «زمان‌بندی‌شده», «منشی پیامک», «تأیید لغو / دریافت مجدد», «ارسال
   حجیم»: that type's messages, one row per recipient. A tab keeps the other filters (dates, sender, …)
   and drops the status card filter.
 

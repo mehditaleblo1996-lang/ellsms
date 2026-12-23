@@ -8,7 +8,8 @@
  * (check11And12MOMessage + the internal blacklist check at send time).
  *
  *  - line_optout_process_inbound(): called for every NEW inbound message (both inbound stores, from
- *    run_autoreply_pass()); idempotent per inbound message id; confirms by SMS from the same line.
+ *    run_autoreply_pass()); idempotent per inbound message id; confirms by SMS from the same line,
+ *    unless the gateway confirms by itself (then its SMS is charged, app/LineOptoutCharges.php).
  *  - line_optout_filter(): the send-time check, applied in dispatch_message_raw() (direct, scheduled,
  *    auto-reply, legacy URL API) and bulk_send_group() (every bulk/import job) — the numbers are simply
  *    not sent to and never charged.
@@ -20,6 +21,7 @@
  *   line_optout_confirm            '1' (default) send a confirmation SMS
  *   line_optout_stop_text / line_optout_start_text   confirmation texts ({line})
  *   line_optout_exempt_types       message types never filtered, default "otp"
+ *   line_optout_shared_days        who pays on a shared line, default 7 (app/LineOptoutCharges.php)
  */
 
 declare(strict_types=1);
@@ -110,7 +112,17 @@ function line_optout_process_inbound(array $msg): ?string {
     Logger::info('line_optout.' . $action, ['line' => $line, 'inbound_message_id' => $inboundId]);
     Metrics::increment('line_optout.' . $action, 1);
 
-    if (line_optout_setting('line_optout_confirm', '1') === '1') {
+    // A gateway that confirms by itself: ELLSMS sends nothing (the recipient would get two), and the
+    // line's customer pays for the gateway's SMS (app/LineOptoutCharges.php). The opt-out above stands
+    // whatever happens to the charge.
+    $gateway = line_optout_confirming_gateway($inboundId, $line);
+    if ($gateway !== null) {
+        try {
+            line_optout_charge_record($inboundId, $line, $mobile, $action, $gateway);
+        } catch (Throwable $t) {
+            Logger::error('line_optout.charge_failed', ['line' => $line, 'inbound_message_id' => $inboundId, 'exception' => $t]);
+        }
+    } elseif (line_optout_setting('line_optout_confirm', '1') === '1') {
         $template = line_optout_setting(
             $action === 'stop' ? 'line_optout_stop_text' : 'line_optout_start_text',
             $action === 'stop' ? LINE_OPTOUT_STOP_TEXT_DEFAULT : LINE_OPTOUT_START_TEXT_DEFAULT

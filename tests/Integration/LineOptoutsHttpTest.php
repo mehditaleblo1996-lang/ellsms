@@ -126,4 +126,27 @@ final class LineOptoutsHttpTest extends TestCase
         $this->request('POST', $sid, ['_csrf' => $m[1], 'do' => 'delete', 'id' => (string)$this->optoutIds[1]]);
         $this->assertSame(0, (int)db()->query('SELECT COUNT(*) FROM ellsms_line_optouts WHERE id = ' . $this->optoutIds[1])->fetchColumn());
     }
+
+    /** What a gateway's own confirmation cost: a customer sees only their own rows and debt, an admin every account's. */
+    public function testTheConfirmationChargesAreListedPerAccount(): void
+    {
+        $other = $this->makeUser(false, '5000900602');
+        $ids = [];
+        foreach ([[$this->customerId, '989121240011', 'pending', 4321], [$other, '989121240012', 'charged', 1500]] as [$userId, $mobile, $status, $amount]) {
+            $ids[] = $id = random_int(5_000_000_000, 6_000_000_000);
+            db()->prepare("INSERT INTO ellsms_line_optout_charges (inbound_message_id, user_id, originator, mobile, action, gateway_id, parts, amount, status)
+                           VALUES (?,?, '5000900601', ?, 'stop', 1, 1, ?, ?)")->execute([$id, $userId, $mobile, $amount, $status]);
+        }
+        try {
+            $mine = $this->request('GET', $this->session($this->customerId))['body'];
+            $this->assertStringContainsString('989121240011', $mine);
+            $this->assertStringContainsString('بدهی معوق</span> ۴,۳۲۱ ریال', $mine);
+            $this->assertStringNotContainsString('989121240012', $mine);
+            $admin = $this->request('GET', $this->session($this->adminId))['body'];
+            $this->assertStringContainsString('989121240011', $admin);
+            $this->assertStringContainsString('989121240012', $admin);
+        } finally {
+            db()->exec('DELETE FROM ellsms_line_optout_charges WHERE inbound_message_id IN (' . implode(',', $ids) . ')');
+        }
+    }
 }
