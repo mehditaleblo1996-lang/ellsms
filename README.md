@@ -511,7 +511,7 @@ day and three times until it tops up. The platform default limit (off until an a
 **هشدارها** (`/admin/alerts`); a platform admin sets a customer's own limit, or switches it off, in
 **کاربران** → the customer → «هشدار اعتبار» (`/users.php?edit=<id>`), and the customer can do the same in
 its profile. The SMS goes out from the default system line, is charged to the customer and appears in its
-reports. Sent by the `worker` container. No API route; migration `2026_12_26_low_credit_default.sql`.
+reports. The admins' Telegram alert chat is told which customers were alerted. Sent by the `worker` container. No API route; migration `2026_12_26_low_credit_default.sql`.
 See [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md).
 
 ## Daily Telegram report (گزارش روزانه‌ی مدیر)

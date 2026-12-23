@@ -228,16 +228,59 @@ function low_credit_alert_send_sms(string $mobile, string $text, ?array $owner, 
     return (bool)$ok;
 }
 
+/** The most customers named in one Telegram message (Telegram refuses more than 4096 characters). */
+const LOW_CREDIT_ALERT_TELEGRAM_MAX = 25;
+
 /**
- * One pass. $sendSms / $sendEmail are replaced by tests.
+ * Pure: the admins' Telegram message for the customers alerted in one pass — one message however many
+ * there are, so switching the default on does not flood the chat.
+ *
+ * @param list<array{user_id:int, username:string, name:string, balance:int, threshold:int, sms:?bool}> $alerted
+ */
+function low_credit_alert_telegram_text(array $alerted): string {
+    $lines = ['💳 اعتبار کم مشتری' . (count($alerted) > 1 ? ' (' . to_persian_digits((string)count($alerted)) . ' مشتری)' : '')];
+    foreach (array_slice($alerted, 0, LOW_CREDIT_ALERT_TELEGRAM_MAX) as $a) {
+        $who = mb_substr($a['name'], 0, 60) . ($a['username'] !== '' ? ' (' . $a['username'] . ')' : '');
+        $sms = $a['sms'] === null ? '' : ($a['sms'] ? ' — پیامک ارسال شد' : ' — پیامک ارسال نشد');
+        $lines[] = $who . ': ' . to_persian_digits(number_format($a['balance'])) . ' ریال، حد هشدار '
+            . to_persian_digits(number_format($a['threshold'])) . ' ریال' . $sms;
+    }
+    $more = count($alerted) - LOW_CREDIT_ALERT_TELEGRAM_MAX;
+    if ($more > 0) {
+        $lines[] = 'و ' . to_persian_digits((string)$more) . ' مشتری دیگر';
+    }
+    return implode("\n", $lines);
+}
+
+/** Tells the admins' alert chat (telegram_chat_id). A failure is logged and never stops the pass. */
+function low_credit_alert_notify_telegram(array $alerted, ?callable $sendTelegram = null): void {
+    if ($alerted === [] || ($sendTelegram === null && !telegram_configured())) {
+        return;
+    }
+    $sendTelegram ??= 'telegram_send_message';
+    $options = count($alerted) === 1 && $alerted[0]['user_id'] > 0
+        ? ['links' => ['👤 باز کردن مشتری' => '/users.php?edit=' . $alerted[0]['user_id']]] : [];
+    try {
+        [$ok, $info] = $sendTelegram(low_credit_alert_telegram_text($alerted), $options);
+        if (!$ok) {
+            Logger::warning('low_credit_alert.telegram_failed', ['reason' => $info]);
+        }
+    } catch (Throwable $e) {
+        Logger::error('low_credit_alert.telegram_failed', ['exception' => $e]);
+    }
+}
+
+/**
+ * One pass. $sendSms / $sendEmail / $sendTelegram are replaced by tests.
  *
  * @return array{checked:int, low:int, sent:int, reset:int, would_send:list<int>}
  */
-function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, ?callable $sendEmail = null): array {
+function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, ?callable $sendEmail = null, ?callable $sendTelegram = null): array {
     $db = db();
     $sendSms ??= 'low_credit_alert_send_sms';
     $sendEmail ??= 'notification_send_email';
     $summary = ['checked' => 0, 'low' => 0, 'sent' => 0, 'reset' => 0, 'would_send' => []];
+    $alerted = [];
 
     foreach (low_credit_alert_candidates($db) as $row) {
         $summary['checked']++;
@@ -307,6 +350,10 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
         }
 
         $summary['sent']++;
+        $alerted[] = [
+            'user_id' => (int)($owner['id'] ?? 0), 'username' => (string)($owner['username'] ?? ''),
+            'name' => $name !== '' ? $name : 'مشترک', 'balance' => $balance, 'threshold' => $threshold, 'sms' => $smsOk,
+        ];
         Metrics::increment('low_credit_alert.sent');
         Logger::info('low_credit_alert.sent', [
             'organization_id' => $organizationId, 'balance' => $balance, 'threshold' => $threshold,
@@ -315,6 +362,7 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
         audit($owner !== null ? (int)$owner['id'] : 0, 'credit.low_alert_sent',
             "org=#{$organizationId} balance={$balance} threshold={$threshold} sms=" . var_export($smsOk, true) . ' email=' . var_export($emailOk, true));
     }
+    low_credit_alert_notify_telegram($alerted, $sendTelegram);
 
     return $summary;
 }

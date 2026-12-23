@@ -39,7 +39,8 @@ rejects even one recipient, and resolves it on that gateway's next fully accepte
 (`app/Sms/GatewayRejectionAlert.php`, `docs/gateway-rejection-alerts.md`).
 
 Alerts to a customer about its own credit are not incidents and do not go through AlertManager; only their
-default limit is set on the same admin page (`docs/low-credit-alerts.md`).
+default limit is set on the same admin page, and a summary goes to the same Telegram chat
+(`docs/low-credit-alerts.md`).
 
 - **Fire** (`AlertManager::fire($alertKey, $severity, $title, $message, $context)`): if no
   open/acknowledged incident exists for this key, creates one and dispatches immediately. If one

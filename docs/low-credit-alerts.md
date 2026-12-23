@@ -64,6 +64,14 @@ no SMS goes out; the panel notice and the email (if on) still do, and the attemp
 alerts. Keep the limit well above the price of one SMS. A platform admin's own organization is not
 charged. The worker reads the line fresh, so changing it needs no restart. The line needs an active gateway.
 
+## Telegram notice to the admins
+
+After each pass that alerted someone, one message goes to the same Telegram chat as the system alerts
+(`telegram_chat_id`): each customer's name and username, credit, limit, and whether the SMS went out, with
+a link to the customer when there is only one. At most 25 customers are named, the rest are counted. It
+follows the customer's alert, so it obeys the same period and cap. Nothing is sent while the bot is not
+configured; a failed Telegram message is logged (`low_credit_alert.telegram_failed`) and not retried.
+
 ## Settings
 
 | Where | Name | Default |

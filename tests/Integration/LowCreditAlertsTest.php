@@ -12,13 +12,15 @@ final class LowCreditAlertsTest extends IntegrationTestCase
 {
     private array $sms = [];
     private array $emails = [];
+    private array $telegram = [];
 
     private function runAlerts(bool $dryRun = false): array
     {
         return low_credit_alerts_run(
             $dryRun,
             function (string $mobile, string $text): bool { $this->sms[] = [$mobile, $text]; return true; },
-            function (string $email, string $title, string $body): bool { $this->emails[] = [$email, $body]; return true; }
+            function (string $email, string $title, string $body): bool { $this->emails[] = [$email, $body]; return true; },
+            function (string $text, array $options): array { $this->telegram[] = [$text, $options]; return [true, 'ok']; }
         );
     }
 
@@ -228,5 +230,39 @@ final class LowCreditAlertsTest extends IntegrationTestCase
         $this->assertFalse(low_credit_default_save(true, '0', true, false, 1));
         $this->assertSame('invalid_threshold', profile_notifications_save($o['org'], ['low_credit_mode' => 'custom', 'low_credit_threshold' => '0'], 1)['reason']);
         $this->assertSame('invalid_threshold', profile_notifications_save($o['org'], ['low_credit_mode' => 'nope'], 1)['reason']);
+    }
+
+    public function testTheAdminsTelegramGetsOneMessagePerPassWithEveryAlertedCustomer(): void
+    {
+        $o = $this->makeOrganization(50);
+        $this->runAlerts(true);
+        $this->assertSame([], $this->telegram, 'a dry run tells nobody');
+        $this->runAlerts();
+        $this->assertCount(1, $this->telegram);
+        [$text, $options] = $this->telegram[0];
+        $this->assertStringContainsString('Sara Ahmadi', $text);
+        $this->assertStringContainsString('۵۰ ریال، حد هشدار ۱۰۰ ریال — پیامک ارسال شد', $text);
+        $this->assertSame(['/users.php?edit=' . $o['owner']], array_values($options['links']));
+
+        $this->runAlerts();
+        $this->assertCount(1, $this->telegram, 'nobody new was alerted');
+
+        $this->makeOrganization(10);
+        $this->makeOrganization(20);
+        $this->runAlerts();
+        $this->assertCount(2, $this->telegram, 'two customers, one message');
+        $this->assertStringContainsString('۲ مشتری', $this->telegram[1][0]);
+    }
+
+    public function testATelegramFailureDoesNotStopThePassAndALongListIsCut(): void
+    {
+        $this->makeOrganization(50);
+        $summary = low_credit_alerts_run(false, fn() => true, fn() => true, function (): array { throw new \RuntimeException('down'); });
+        $this->assertSame(1, $summary['sent']);
+
+        $one = ['user_id' => 1, 'username' => str_repeat('u', 30), 'name' => str_repeat('ن', 90), 'balance' => 9_999_999_999, 'threshold' => 9_999_999_999, 'sms' => false];
+        $text = low_credit_alert_telegram_text(array_fill(0, 40, $one));
+        $this->assertLessThan(4096, mb_strlen($text));
+        $this->assertStringContainsString('و ۱۵ مشتری دیگر', $text);
     }
 }
