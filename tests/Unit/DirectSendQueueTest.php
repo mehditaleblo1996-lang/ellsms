@@ -45,14 +45,15 @@ final class DirectSendQueueTest extends TestCase
         self::assertStringContainsString('direct_send_queue_enqueue(', $endpoint);
     }
 
-    public function testBrowserConfirmationRoutesImmediateSendsToQueue(): void
+    /** Immediate sends go through the page itself, so its answer (sent, or why not) is shown at once. */
+    public function testBrowserConfirmationKeepsImmediateSendsOnThePage(): void
     {
         $root = dirname(__DIR__, 2);
         $footer = (string)file_get_contents($root . '/app/views/footer.php');
+        self::assertStringContainsString("document.getElementById('sendConfirmForm')", $footer);
+        self::assertStringNotContainsString('send-queue.php', $footer);
 
-        self::assertStringContainsString("form.setAttribute('action', '/send-queue.php')", $footer);
-        self::assertStringContainsString("mode === 'direct'", $footer);
-        self::assertStringContainsString("mode === 'now'", $footer);
-        self::assertStringContainsString('button[name="do"][value="confirm"]', $footer);
+        self::assertStringContainsString('dispatch_with_channel($me, $originator, $dests, $content, $channel)', (string)file_get_contents($root . '/public/new-send.php'));
+        self::assertStringContainsString('dispatch_message($me, $originator, $dests, $content)', (string)file_get_contents($root . '/public/send.php'));
     }
 }

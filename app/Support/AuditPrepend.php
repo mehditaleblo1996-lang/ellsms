@@ -157,6 +157,7 @@ if (PHP_SAPI !== 'cli') {
                 '/queue-monitor.php' => '/admin/queue/monitor',
                 '/bulk-archive.php' => '/admin/bulk-archive',
                 '/alerts.php' => '/admin/alerts',
+                '/api-monitor.php' => '/admin/api-monitor',
                 '/prohibited-words.php' => '/admin/prohibited-words',
                 '/remote-db.php' => '/admin/remote-db',
                 '/landing-videos.php' => '/admin/content/videos',

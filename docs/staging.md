@@ -19,7 +19,7 @@ Everything is driven by `ops/staging/stage.sh`, run on the **staging** server.
 | Sending real SMS | All real gateways are archived; the mock gateway (`mock-sms-gateway` container) is the default and takes every route and pinned number. |
 | Replaying production's queue | Pending bulk jobs/items, schedules, direct-send queue, imports and regional bulk are cancelled. |
 | Calling customers | Webhook endpoints and remote-DB connections are disabled. |
-| Production integrations | Fresh keys/tokens; no backend API URL, Telegram, Bale or Vesal settings; Zarinpal sandbox + fake gateway. DB-stored settings for these are deleted (they would override `.env`). The production Saman terminal (`sep_terminal_id`) and the saved payment gateway choice are deleted too, so a restored database cannot charge cards through production's terminal. |
+| Production integrations | Fresh keys/tokens; no backend API URL, Telegram, Bale or Vesal settings; Zarinpal sandbox + fake gateway. DB-stored settings for these are deleted (they would override `.env`); the Telegram bot and chat are kept for deploy messages only. The production Saman terminal (`sep_terminal_id`) and the saved payment gateway choice are deleted too, so a restored database cannot charge cards through production's terminal. |
 
 The full list is in `ops/staging/sanitize.sql`; it runs after every restore.
 
@@ -105,9 +105,8 @@ and the image is rebuilt only when `docker/` changed. `./deploy.sh --full` force
 rebuild-everything behaviour; `./deploy.sh --plan` shows what would be done. The first run after
 this script arrived is a full one (it has no record of the previous deploy yet).
 
-To get staging's deploys on Telegram, set `DEPLOY_TELEGRAM_BOT_TOKEN` and `DEPLOY_TELEGRAM_CHAT_ID` in
-staging's `.env` (used for deploy messages only, `docs/telegram-messages.md`); without them staging
-deploys silently.
+Staging's deploys are reported to the same Telegram chat as production's, marked «استیجینگ», with
+nothing to set; its alerts and tickets are not (`docs/telegram-messages.md`).
 
 Staging deploys itself; **production never does** — a push to `main` changes nothing on
 `datisrayan.com` until someone runs `./deploy.sh` there. That holds for documentation-only changes

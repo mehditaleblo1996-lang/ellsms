@@ -4,6 +4,7 @@
 node_modules/
 /vendor/
 /.phpunit.cache/
+/storage/.stage-*
 composer.phar
 storage/kyc/*
 !storage/kyc/.gitkeep

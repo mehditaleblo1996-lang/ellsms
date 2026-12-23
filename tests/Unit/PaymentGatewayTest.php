@@ -151,8 +151,22 @@ final class PaymentGatewayTest extends TestCase
 
     public function testDispatcherRoutesFakeGatewayCallsToTheFakeAdapter(): void {
         putenv('ELLSMS_FAKE_PAYMENT_GATEWAY_ENABLED=1');
-        $create = payment_gateway_create('fake', 100000, 1, 'test', '');
+        // The dispatcher first aligns the payment with its invoice total, in the database.
+        $db = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+        $db->exec('CREATE TABLE ellsms_invoices (payment_id INTEGER, total_amount INTEGER)');
+        $db->exec('CREATE TABLE ellsms_payments (id INTEGER, amount_rial INTEGER)');
+        $db->exec('INSERT INTO ellsms_invoices VALUES (1, 110000)');
+        $db->exec('INSERT INTO ellsms_payments VALUES (1, 100000)');
+        $slot = &db_connection_slot();
+        $previous = $slot;
+        $slot = $db;
+        try {
+            $create = payment_gateway_create('fake', 100000, 1, 'test', '');
+        } finally {
+            $slot = $previous;
+        }
         self::assertTrue($create['ok']);
         self::assertStringStartsWith('FAKE-', $create['authority']);
+        self::assertSame(110000, (int)$db->query('SELECT amount_rial FROM ellsms_payments')->fetchColumn(), 'the invoice total, VAT included');
     }
 }
