@@ -20,11 +20,34 @@ A line an admin marks «عبور از لیست سیاه داخلی» on /numbers
 
 An opted-out recipient never reaches the provider and is never charged: callers settle only the
 recipients the provider accepted, and a skipped bulk row is failed before any request. A keyword
-message is applied once even if seen twice. Unless the gateway confirms by itself (next section), the confirmation SMS goes out from the same line through
-`system_sms_send()` (a platform notice, not a paid customer message).
+message is applied once even if seen twice. ELLSMS's own confirmation SMS is **off by default for
+all gateways**. Enabling it sends the confirmation from the same line through `system_sms_send()`
+(a platform notice, not a paid customer message), provided the global permission is on and the
+provider is not configured to send the confirmation itself.
 
 Keywords are matched after normalization: Persian/Arabic digits → Latin, whitespace and ZWNJ removed,
 lower-cased — so "۱۱", " 11 " and "١١" all count, while "111" or "سلام 11" do not.
+
+## ELLSMS's own confirmation per receiving gateway
+
+Platform Admin → «درگاه‌های پیامک» → gateway → card «تأیید لغو / دریافت مجدد (۱۱ / ۱۲)» →
+«سامانه پیامک تأیید ۱۱ / ۱۲ بفرستد» → «ذخیره تنظیم سامانه» (`do=optout_system_confirm_save`).
+The setting is `ellsms_sms_gateways.optout_confirm_by_ellsms`, default **0** for existing and new
+HTTP/SMPP gateways. The receiving gateway is identified exactly as for provider confirmations below:
+the recorded inbound gateway, otherwise the sender-line gateway. Unknown gateway, missing migration,
+or an unreadable setting means no ELLSMS confirmation. The decision is read fresh per keyword;
+normal SMS routing is unchanged. The global `line_optout_confirm` setting remains a master permission.
+
+| ELLSMS switch | Provider confirms itself | ELLSMS sends | Existing provider-billing path |
+|---|---|---|---|
+| off | off | no | no |
+| on | off | yes, only if global permission is on | no |
+| either | on | no | unchanged (provider's confirmation) |
+
+Non-keywords, opt-out/opt-in, duplicate claims, OTP exemptions, other auto-replies, billing, limits,
+reports and the existing provider-confirmation option are unchanged. This doesn't disable automatic
+messages a provider sends outside ELLSMS. No new API or environment variable. Migration:
+`db/migrations/2026_12_31_gateway_system_optout_confirm.sql` (additive, rerun-safe).
 
 ## Gateways that send the confirmation themselves («تأیید لغو / دریافت مجدد»)
 
@@ -98,7 +121,7 @@ and no `.env` variable.
 |---|---|
 | `line_optout_enabled` | `1` |
 | `line_optout_stop_keywords` / `line_optout_start_keywords` | `11` / `12` (comma lists) |
-| `line_optout_confirm` | `1` — send a confirmation SMS |
+| `line_optout_confirm` | `1` — global permission; per-gateway ELLSMS confirmation still defaults off |
 | `line_optout_stop_text` / `line_optout_start_text` | Persian defaults; `{line}` is replaced |
 | `line_optout_shared_days` | `7` — who pays for a gateway's confirmation on a shared line (above); `0` = always the owner |
 | `line_optout_exempt_types` | `otp` — message types always sent, even to an opted-out number |
@@ -110,7 +133,7 @@ asked to stop is for the recipient ("12") or a platform admin. A platform admin 
 or remove an opt-out by hand (audited as `line_optout.admin_add` / `line_optout.admin_remove`), and
 edits the settings.
 
-Tests: `tests/Integration/LineOptoutsTest.php`, `tests/Integration/LineOptoutChargesTest.php`, `tests/Integration/LineOptoutsHttpTest.php`.
+Tests: `tests/Integration/LineOptoutsTest.php`, `tests/Integration/LineOptoutChargesTest.php`, `tests/Integration/LineOptoutsHttpTest.php`, `tests/Integration/GatewayAdminHttpTest.php`, `tests/Unit/LineOptoutSystemConfirmTest.php`.
 
 Related: the panel adds «لغو۱۱» to the end of messages (per user, set by the admin, default on) so recipients know how to
 opt out — `docs/optout-suffix.md`.

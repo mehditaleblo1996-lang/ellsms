@@ -8,8 +8,9 @@
  * (check11And12MOMessage + the internal blacklist check at send time).
  *
  *  - line_optout_process_inbound(): called for every NEW inbound message (both inbound stores, from
- *    run_autoreply_pass()); idempotent per inbound message id; confirms by SMS from the same line,
- *    unless the gateway confirms by itself (then its SMS is charged, app/LineOptoutCharges.php).
+ *    run_autoreply_pass()); idempotent per inbound message id; ELLSMS confirms by SMS from the same line only if the
+ *    receiving gateway opts in (default off) and the global confirmation permission is on. A gateway
+ *    that confirms by itself still takes precedence (app/LineOptoutCharges.php).
  *  - line_optout_filter(): the send-time check, applied in dispatch_message_raw() (direct, scheduled,
  *    auto-reply, legacy URL API) and bulk_send_group() (every bulk/import job) — the numbers are simply
  *    not sent to and never charged.
@@ -18,7 +19,8 @@
  *   line_optout_enabled            '1' (default) / '0'
  *   line_optout_stop_keywords      comma list, default "11"
  *   line_optout_start_keywords     comma list, default "12"
- *   line_optout_confirm            '1' (default) send a confirmation SMS
+ *   line_optout_confirm            '1' (default) global permission for ELLSMS confirmations;
+ *                                  each gateway must also explicitly enable optout_confirm_by_ellsms
  *   line_optout_stop_text / line_optout_start_text   confirmation texts ({line})
  *   line_optout_exempt_types       message types never filtered, default "otp"
  *   line_optout_shared_days        who pays on a shared line, default 7 (app/LineOptoutCharges.php)
@@ -80,6 +82,52 @@ function line_optout_keyword_action(string $content): ?string {
     return null;
 }
 
+/** The receiving gateway when recorded, otherwise the existing sender-line gateway resolution. */
+function line_optout_inbound_gateway_id(int $inboundId, string $line): int {
+    $gatewayId = 0;
+    if (inbound_ellsms_store_available()) {
+        $st = db()->prepare('SELECT gateway_id FROM ellsms_inbound_messages WHERE id = ?');
+        $st->execute([$inboundId]);
+        $gatewayId = (int)$st->fetchColumn();
+    }
+    if ($gatewayId <= 0) $gatewayId = sms_gateway_id_for_sender($line);
+    return $gatewayId;
+}
+
+/** Read fresh: missing/unknown gateway, missing migration and DB errors must not send an SMS. */
+function line_optout_system_confirm_enabled(int $gatewayId, ?PDO $connection = null): bool {
+    if ($gatewayId <= 0) return false;
+    try {
+        $st = ($connection ?? db())->prepare('SELECT optout_confirm_by_ellsms FROM ellsms_sms_gateways WHERE id = ?');
+        $st->execute([$gatewayId]);
+        return (string)$st->fetchColumn() === '1';
+    } catch (Throwable) {
+        return false;
+    }
+}
+
+/** Save only the ELLSMS confirmation switch, never the existing provider-confirmation billing fields. */
+function line_optout_system_confirm_save(array $me, int $gatewayId, bool $enabled): array {
+    if ($gatewayId <= 0) return ['ok' => false, 'error' => 'درگاه پیدا نشد.'];
+    return db_transaction(function (PDO $db) use ($me, $gatewayId, $enabled): array {
+        try {
+            $st = $db->prepare('SELECT optout_confirm_by_ellsms FROM ellsms_sms_gateways WHERE id = ? FOR UPDATE');
+            $st->execute([$gatewayId]);
+            $old = $st->fetchColumn();
+        } catch (PDOException $e) {
+            if ($e->getCode() !== '42S22') throw $e;
+            return ['ok' => false, 'error' => 'ابتدا مایگریشن 2026_12_31_gateway_system_optout_confirm.sql را اجرا کنید.'];
+        }
+        if ($old === false) return ['ok' => false, 'error' => 'درگاه پیدا نشد.'];
+        if ((int)$old !== (int)$enabled) {
+            $db->prepare('UPDATE ellsms_sms_gateways SET optout_confirm_by_ellsms = ? WHERE id = ?')
+                ->execute([$enabled ? 1 : 0, $gatewayId]);
+            gateway_bump_version($gatewayId, 'optout_system_confirm', (int)$me['id'], json_encode(['enabled' => $enabled]) ?: '');
+        }
+        return ['ok' => true];
+    });
+}
+
 /**
  * Handles one inbound message ($msg: id, originator = the recipient's number, destination = our line,
  * content). Returns the action taken ('stop'/'start') or null when the message is not a keyword, the
@@ -122,7 +170,8 @@ function line_optout_process_inbound(array $msg): ?string {
         } catch (Throwable $t) {
             Logger::error('line_optout.charge_failed', ['line' => $line, 'inbound_message_id' => $inboundId, 'exception' => $t]);
         }
-    } elseif (line_optout_setting('line_optout_confirm', '1') === '1') {
+    } elseif (line_optout_setting('line_optout_confirm', '1') === '1'
+        && line_optout_system_confirm_enabled(line_optout_inbound_gateway_id($inboundId, $line))) {
         $template = line_optout_setting(
             $action === 'stop' ? 'line_optout_stop_text' : 'line_optout_start_text',
             $action === 'stop' ? LINE_OPTOUT_STOP_TEXT_DEFAULT : LINE_OPTOUT_START_TEXT_DEFAULT

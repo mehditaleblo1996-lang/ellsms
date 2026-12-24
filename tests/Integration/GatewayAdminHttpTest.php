@@ -222,6 +222,34 @@ final class GatewayAdminHttpTest extends TestCase
         $this->assertStringContainsString('<option value="2" selected>', $page);
     }
 
+    public function testSeparateSystemOptOutConfirmationSwitchIsDefaultOffAndCsrfProtected(): void
+    {
+        $session = $this->sessionFor($this->adminId);
+        $code = 'httpgw_' . bin2hex(random_bytes(3));
+        $this->request('POST', '/sms-gateways.php', $session, ['_csrf' => $this->csrfFor($session), 'do' => 'gateway_create', 'code' => $code, 'name' => 'system confirm']);
+        $gateway = $this->gatewayByCode($code);
+        $id = (int)$gateway['id'];
+        $this->assertSame(0, (int)$gateway['optout_confirm_by_ellsms']);
+        $post = ['do' => 'optout_system_confirm_save', 'gateway_id' => $id, 'tab' => 'connector', 'optout_confirm_by_ellsms' => '1'];
+        $this->request('POST', '/sms-gateways.php', $session, $post + ['_csrf' => 'invalid']);
+        $this->assertSame(0, (int)$this->gatewayByCode($code)['optout_confirm_by_ellsms']);
+        $this->assertSame(403, $this->request('POST', '/sms-gateways.php', $this->sessionFor($this->customerId), $post + ['_csrf' => 'anything'])['code']);
+        $this->assertSame(0, (int)$this->gatewayByCode($code)['optout_confirm_by_ellsms']);
+        $this->request('POST', '/sms-gateways.php', $session, $post + ['_csrf' => $this->csrfFor($session)]);
+        $saved = $this->gatewayByCode($code);
+        $this->assertSame([1, 0, 1], [(int)$saved['optout_confirm_by_ellsms'], (int)$saved['optout_confirm_by_gateway'], (int)$saved['optout_confirm_parts']]);
+        $this->assertGreaterThan((int)$gateway['config_version'], (int)$saved['config_version']);
+        $page = $this->request('GET', '/sms-gateways.php?gateway=' . $id, $session)['body'];
+        $this->assertStringContainsString('name="optout_confirm_by_ellsms" value="1" checked', $page);
+        $this->request('POST', '/sms-gateways.php', $session, ['_csrf' => $this->csrfFor($session), 'do' => 'optout_confirm_save', 'gateway_id' => $id, 'tab' => 'connector', 'optout_confirm_by_gateway' => '1', 'optout_confirm_parts' => '2']);
+        $saved = $this->gatewayByCode($code);
+        $this->assertSame([1, 1, 2], [(int)$saved['optout_confirm_by_ellsms'], (int)$saved['optout_confirm_by_gateway'], (int)$saved['optout_confirm_parts']]);
+        unset($post['optout_confirm_by_ellsms']);
+        $this->request('POST', '/sms-gateways.php', $session, $post + ['_csrf' => $this->csrfFor($session)]);
+        $saved = $this->gatewayByCode($code);
+        $this->assertSame([0, 1, 2], [(int)$saved['optout_confirm_by_ellsms'], (int)$saved['optout_confirm_by_gateway'], (int)$saved['optout_confirm_parts']]);
+    }
+
     /* ================= helpers ================= */
 
     private function gatewayCount(): int

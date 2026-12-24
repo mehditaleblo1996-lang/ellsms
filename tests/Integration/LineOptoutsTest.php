@@ -17,6 +17,7 @@ final class LineOptoutsTest extends IntegrationTestCase
 
     private string $line = '5000900500';
     private int $userId;
+    private int $gatewayId;
 
     public static function setUpBeforeClass(): void
     {
@@ -67,6 +68,8 @@ final class LineOptoutsTest extends IntegrationTestCase
         @file_put_contents(self::$recordFile, '');
         @file_put_contents(self::$recordFile . '.vesal', '');
         $this->userId = $this->makeUser(['originator' => $this->line]);
+        set_setting('line_optout_confirm', '1');
+        line_optout_settings_reset();
         $this->makeGateway();
     }
 
@@ -85,7 +88,7 @@ final class LineOptoutsTest extends IntegrationTestCase
         $code = 'optout_' . bin2hex(random_bytes(3));
         $db->prepare("INSERT INTO ellsms_sms_gateways (code, name, status, send_mode, send_enabled, status_enabled, is_default, config_version)
                       VALUES (?,?, 'active', 'batch', 1, 0, 0, 1)")->execute([$code, $code]);
-        $gatewayId = (int)$db->lastInsertId();
+        $gatewayId = $this->gatewayId = (int)$db->lastInsertId();
         $db->prepare("INSERT INTO ellsms_sms_gateway_send_connectors
                         (gateway_id, endpoint_url, http_method, content_type, connect_timeout_ms, request_timeout_ms, tls_verify, auth_type, success_rule_json, batch_mapping_json)
                       VALUES (?,?, 'POST','application/json',5000,30000,1,'none',?,?)")
@@ -127,12 +130,62 @@ final class LineOptoutsTest extends IntegrationTestCase
 
     public function testTheOptOutIsConfirmedBySmsFromTheSameLine(): void
     {
+        $this->assertSame(['ok' => true], line_optout_system_confirm_save(['id' => $this->userId], $this->gatewayId, true));
         line_optout_process_inbound($this->inbound('09121230015', $this->line, '11'));
         $expected = strtr(LINE_OPTOUT_STOP_TEXT_DEFAULT, ['{line}' => to_persian_digits($this->line)]);
         $this->assertSame(['989121230015'], $this->sentTo($expected));
         $st = db()->prepare("SELECT confirmed FROM ellsms_line_optout_events WHERE mobile = '989121230015'");
         $st->execute();
         $this->assertSame(1, (int)$st->fetchColumn());
+    }
+
+    public function testDefaultOffDoesNotSendButElevenAndTwelveStillWork(): void
+    {
+        $this->assertFalse(line_optout_system_confirm_enabled($this->gatewayId));
+        $this->assertSame('stop', line_optout_process_inbound($this->inbound('09121230019', $this->line, '۱۱')));
+        $this->assertSame(['989121230019' => true], line_optout_filter($this->line, ['989121230019']));
+        $this->assertSame('start', line_optout_process_inbound($this->inbound('09121230019', $this->line, '۱۲')));
+        $this->assertSame([], line_optout_filter($this->line, ['989121230019']));
+        $this->assertSame('', trim((string)file_get_contents(self::$recordFile)));
+    }
+
+    public function testSwitchAppliesToReceivingGatewayAndCanBeTurnedOffImmediately(): void
+    {
+        $db = db();
+        $code = 'optout_other_' . bin2hex(random_bytes(3));
+        $db->prepare("INSERT INTO ellsms_sms_gateways (code, name, status, send_mode, send_enabled, status_enabled, is_default, config_version) VALUES (?,?, 'active', 'batch', 1, 0, 0, 1)")->execute([$code, $code]);
+        $other = (int)$db->lastInsertId();
+        $me = ['id' => $this->userId];
+        $this->assertTrue(line_optout_system_confirm_save($me, $this->gatewayId, true)['ok']);
+        $this->assertFalse(line_optout_system_confirm_enabled($other));
+        $record = function (int $gateway, string $keyword) use ($db): array {
+            $db->prepare('INSERT INTO ellsms_inbound_messages (gateway_id, originator, destination, content, received_at, dedupe_key) VALUES (?,?,?,?,NOW(),?)')
+                ->execute([$gateway, '989121230020', $this->line, $keyword, hash('sha256', random_bytes(8))]);
+            return ['id' => (int)$db->lastInsertId(), 'originator' => '989121230020', 'destination' => $this->line, 'content' => $keyword];
+        };
+        $stop = $record($other, '11');
+        $this->assertSame('stop', line_optout_process_inbound($stop));
+        $this->assertSame('', trim((string)file_get_contents(self::$recordFile)), 'receiving gateway is off even though sender route is on');
+        $start = $record($this->gatewayId, '12');
+        $this->assertSame('start', line_optout_process_inbound($start));
+        $text = strtr(LINE_OPTOUT_START_TEXT_DEFAULT, ['{line}' => to_persian_digits($this->line)]);
+        $this->assertSame(['989121230020'], $this->sentTo($text));
+        $this->assertNull(line_optout_process_inbound($start));
+        $this->assertSame(['989121230020'], $this->sentTo($text), 'replay must not send twice');
+        $this->assertTrue(line_optout_system_confirm_save($me, $this->gatewayId, false)['ok']);
+        $this->assertSame('stop', line_optout_process_inbound($record($this->gatewayId, '11')));
+        $this->assertSame([], $this->sentTo(strtr(LINE_OPTOUT_STOP_TEXT_DEFAULT, ['{line}' => to_persian_digits($this->line)])));
+        $this->assertSame(['989121230020' => true], line_optout_filter($this->line, ['989121230020']));
+    }
+
+    public function testGlobalConfirmationPermissionStillSuppressesAnEnabledGateway(): void
+    {
+        $this->assertTrue(line_optout_system_confirm_save(['id' => $this->userId], $this->gatewayId, true)['ok']);
+        set_setting('line_optout_confirm', '0');
+        line_optout_settings_reset();
+        $this->assertSame('stop', line_optout_process_inbound($this->inbound('09121230021', $this->line, '11')));
+        $this->assertSame('', trim((string)file_get_contents(self::$recordFile)));
+        $this->assertSame(['989121230021' => true], line_optout_filter($this->line, ['989121230021']));
     }
 
     private function inbound(string $from, string $to, string $content): array
@@ -251,6 +304,7 @@ final class LineOptoutsTest extends IntegrationTestCase
     {
         $gatewayId = (int)db()->query('SELECT MAX(id) FROM ellsms_sms_gateways')->fetchColumn();
         $this->assertTrue(line_optout_gateway_confirm_save(['id' => $this->userId], $gatewayId, true, '1')['ok']);
+        $this->assertTrue(line_optout_system_confirm_save(['id' => $this->userId], $gatewayId, true)['ok']);
         try {
             $this->assertSame('stop', line_optout_process_inbound($this->inbound('09121230016', $this->line, '11')));
             $this->assertSame('', trim((string)file_get_contents(self::$recordFile)), 'nothing was sent');

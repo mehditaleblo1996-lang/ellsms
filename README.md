@@ -604,7 +604,9 @@ Two new per-user concepts came with this: a **do-not-contact list** (`/blacklist
 ## Opt-out «۱۱» / «۱۲» and the gateway's own confirmation
 
 A recipient who texts 11 to a line stops receiving from it, 12 re-subscribes («لغو عضویت (۱۱)»,
-`/line-optouts.php`). When a gateway sends the confirmation SMS itself, a platform admin switches on
+`/line-optouts.php`). ELLSMS’s own confirmation is independently configurable per receiving gateway
+via «سامانه پیامک تأیید ۱۱ / ۱۲ بفرستد» (off by default), with the existing global permission still required.
+Migration `db/migrations/2026_12_31_gateway_system_optout_confirm.sql`. When a gateway sends the confirmation SMS itself, a platform admin switches on
 «درگاه خودش پیامک تأیید می‌فرستد» for it on «درگاه‌های پیامک» (off by default) and sets its parts (1–3):
 ELLSMS then sends none of its own, charges the line's customer their Persian SMS price for every 11 / 12
 («بابت لغو پیامک (۱۱)» / «بابت دریافت مجدد پیامک (۱۲)» in «تاریخچه مالی»), counts the parts in the reports, and

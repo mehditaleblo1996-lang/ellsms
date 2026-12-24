@@ -100,13 +100,7 @@ function line_optout_gateway_confirm_save(array $me, int $gatewayId, bool $enabl
 function line_optout_confirming_gateway(int $inboundId, string $line): ?array {
     $map = line_optout_gateway_confirm_map();
     if ($map === []) return null;
-    $gatewayId = 0;
-    if (inbound_ellsms_store_available()) {
-        $st = db()->prepare('SELECT gateway_id FROM ellsms_inbound_messages WHERE id = ?');
-        $st->execute([$inboundId]);
-        $gatewayId = (int)$st->fetchColumn();
-    }
-    if ($gatewayId <= 0) $gatewayId = sms_gateway_id_for_sender($line);
+    $gatewayId = line_optout_inbound_gateway_id($inboundId, $line);
     return isset($map[$gatewayId]) ? ['gateway_id' => $gatewayId, 'parts' => $map[$gatewayId]] : null;
 }
 

@@ -203,7 +203,7 @@ require __DIR__ . '/../app/views/header.php';
     <?= csrf_field() ?><input type="hidden" name="do" value="settings">
     <div class="toolbar">
       <label><input type="checkbox" name="enabled" value="1"<?= line_optout_enabled() ? ' checked' : '' ?>> فعال</label>
-      <label><input type="checkbox" name="confirm" value="1"<?= setting_fresh('line_optout_confirm', '1') === '1' ? ' checked' : '' ?>> ارسال پیامک تأیید</label>
+      <label><input type="checkbox" name="confirm" value="1"<?= setting_fresh('line_optout_confirm', '1') === '1' ? ' checked' : '' ?>> مجوز کلی ارسال تأیید توسط سامانه (فعال‌سازی جداگانه در هر درگاه لازم است)</label>
       <label>کلمات لغو <input type="text" name="line_optout_stop_keywords" class="ltr" value="<?= e((string)setting_fresh('line_optout_stop_keywords', '11')) ?>"></label>
       <label>کلمات عضویت <input type="text" name="line_optout_start_keywords" class="ltr" value="<?= e((string)setting_fresh('line_optout_start_keywords', '12')) ?>"></label>
     </div>

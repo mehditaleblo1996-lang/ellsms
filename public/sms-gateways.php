@@ -135,6 +135,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
 
+            case 'optout_system_confirm_save': {
+                $r = line_optout_system_confirm_save($me, (int)($_POST['gateway_id'] ?? 0), ($_POST['optout_confirm_by_ellsms'] ?? '') === '1');
+                flash($r['ok'] ? 'success' : 'error', $r['ok'] ? 'تنظیم ارسال تأیید توسط سامانه ذخیره شد.' : $r['error']);
+                break;
+            }
+
             case 'optout_confirm_save': {
                 // «هزینه‌ی تأیید لغو / دریافت مجدد» (app/LineOptoutCharges.php, docs/line-optouts.md).
                 $r = line_optout_gateway_confirm_save($me, (int)$_POST['gateway_id'], !empty($_POST['optout_confirm_by_gateway']), (string)($_POST['optout_confirm_parts'] ?? '1'));
@@ -790,6 +796,20 @@ require __DIR__ . '/../app/views/header.php';
 
 <div class="card">
   <h2>تأیید لغو / دریافت مجدد (۱۱ / ۱۲)</h2>
+  <p class="muted">ارسال پیامک تأیید توسط ELLSMS برای پیام‌های ۱۱ و ۱۲ دریافتی از این درگاه، به‌صورت پیش‌فرض خاموش است. خاموش کردن آن فقط پیام تأیید سامانه را متوقف می‌کند؛ ثبت لغو و عضویت مجدد همچنان انجام می‌شود.</p>
+  <?php if (!array_key_exists('optout_confirm_by_ellsms', $gateway)): ?>
+    <p class="muted">برای فعال شدن این کلید مایگریشن <span class="ltr">db/migrations/2026_12_31_gateway_system_optout_confirm.sql</span> را اجرا کنید.</p>
+  <?php else: ?>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="optout_system_confirm_save">
+    <input type="hidden" name="gateway_id" value="<?= $gatewayId ?>"><input type="hidden" name="tab" value="connector">
+    <label><input type="checkbox" name="optout_confirm_by_ellsms" value="1"<?= (int)$gateway['optout_confirm_by_ellsms'] === 1 ? ' checked' : '' ?>> سامانه پیامک تأیید ۱۱ / ۱۲ بفرستد</label>
+    <button class="btn btn-primary">ذخیره تنظیم سامانه</button>
+  </form>
+  <p class="muted">فقط در صورت روشن بودن مجوز کلی ارسال تأیید در <a href="/line-optouts.php">تنظیمات لغو عضویت</a> و خاموش بودن گزینهٔ «درگاه خودش پیامک تأیید می‌فرستد» اعمال می‌شود.</p>
+  <?php endif; ?>
+  <hr>
+  <h3>پیامک تأیید خودِ درگاه و هزینه آن (تنظیم مستقل)</h3>
   <p class="muted">اگر این درگاه با رسیدن ۱۱ یا ۱۲ خودش پیامک تأیید می‌فرستد و هزینه‌اش را حساب می‌کند، این گزینه را روشن کنید: سامانه دیگر از خودش پیامک تأیید نمی‌فرستد، هزینه‌ی پیامک درگاه با تعرفه‌ی پیامک فارسی مشتری از اعتبار او کسر می‌شود و پارت‌هایش در گزارش‌ها شمرده می‌شود. هر ۱۱ یا ۱۲ یک بار حساب می‌شود.</p>
   <?php if (!line_optout_charges_available()): ?>
     <p class="muted">برای فعال شدن این بخش مایگریشن <span class="ltr">db/migrations/2026_12_30_gateway_optout_confirm.sql</span> را اجرا کنید.</p>
