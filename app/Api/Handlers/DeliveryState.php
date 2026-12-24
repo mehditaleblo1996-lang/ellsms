@@ -402,7 +402,7 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
     if ($source === 'attempt') {
         // The rows the panel's report lists (sent_report_find()): accepted or refused, with a recipient.
         $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at
-                              FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed')");
+                              FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed') AND reference_type <> 'line_optout'");
         $st->execute([$rowId]);
         $row = $st->fetch();
         if (!$row || (string)($row['destination'] ?? '') === ''

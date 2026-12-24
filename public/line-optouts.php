@@ -87,13 +87,12 @@ $st = db()->prepare('SELECT id, originator, mobile, source, created_at FROM ells
 $st->execute($params);
 $rows = $st->fetchAll();
 
-// What the gateways' own confirmations cost (app/LineOptoutCharges.php): an admin sees every account's,
-// anyone else only what their own account paid or owes.
+// Per-message confirmation report is platform-admin only; ordinary users retain the financial ledger.
 $charges = [];
 $chargesTotal = 0;
 $chargesPer = 50;
 $debt = ['count' => 0, 'amount' => 0];
-$showCharges = line_optout_charges_available();
+$showCharges = is_admin() && line_optout_charges_available();
 if ($showCharges) {
     $chargeWhere = is_admin() ? '1=1' : 'user_id = ?';
     $chargeParams = is_admin() ? [] : [(int)$me['id']];

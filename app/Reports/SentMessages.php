@@ -39,8 +39,8 @@ const SENT_REPORT_DEFAULT_PER_PAGE = 100;
 const SENT_REPORT_TEXT_SEARCH_MAX_DAYS = 7;
 
 /** Request types («نوع درخواست»): key => label. */
-function sent_report_types(): array {
-    return [
+function sent_report_types(bool $isAdmin = true): array {
+    $types = [
         'direct'    => 'عادی / API',
         'schedule'  => 'زمان‌بندی‌شده',
         'autoreply' => 'منشی پیامک',
@@ -51,6 +51,8 @@ function sent_report_types(): array {
         'gradual'   => 'ارسال تدریجی',
         'bulk'      => 'ارسال حجیم',
     ];
+    if (!$isAdmin) unset($types['optout']);
+    return $types;
 }
 
 /**
@@ -720,7 +722,7 @@ function sent_report_find(string $ref, ?array $scope, bool $hide, bool $isAdmin)
     $st = db()->prepare($sql);
     $st->execute($params);
     $row = $st->fetch();
-    if (!$row) return null;
+    if (!$row || (!$isAdmin && $source === 'attempt' && ($row['reference_type'] ?? '') === LINE_OPTOUT_REF_TYPE)) return null;
 
     $row['source'] = $source;
     $row['id'] = $id;

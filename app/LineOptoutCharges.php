@@ -32,12 +32,6 @@ const LINE_OPTOUT_REF_TYPE = 'line_optout';
 const LINE_OPTOUT_CONFIRM_PARTS_MAX = 3;
 const LINE_OPTOUT_SHARED_DAYS_DEFAULT = 7;
 const LINE_OPTOUT_SHARED_DAYS_MAX = 90;
-/** The text shown for the message in reports: what the gateway really wrote is not known to ELLSMS. */
-const LINE_OPTOUT_CHARGE_TEXTS = [
-    'stop'  => 'پیامک تأیید لغو (۱۱) که درگاه برای گیرنده فرستاد',
-    'start' => 'پیامک تأیید دریافت مجدد (۱۲) که درگاه برای گیرنده فرستاد',
-];
-
 /** gateway id => parts, for the gateways that send the confirmation themselves. Cached like the gateway versions. */
 function line_optout_gateway_confirm_map(): array {
     $cached = $GLOBALS['__line_optout_confirm_map'] ?? null;
@@ -255,6 +249,7 @@ function line_optout_charge_record(int $inboundId, string $line, string $mobile,
 /**
  * The confirmation as a sent message in ellsms_message_attempts, which every message report reads. It
  * has no provider id (the gateway never told ELLSMS about it), so it is never polled for delivery.
+ * Content is the agreed expected text, not a received provider payload.
  */
 function line_optout_charge_message(PDO $db, ?int $organizationId, int $userId, int $inboundId, string $line, string $mobile, string $action, array $gateway, array $priced): int {
     $entry = $priced['per_mobile'][$mobile] ?? [];
@@ -265,7 +260,7 @@ function line_optout_charge_message(PDO $db, ?int $organizationId, int $userId, 
         'route_id' => $entry['route_id'] ?? null, 'operator_id' => $entry['operator_id'] ?? null,
         'destination' => $mobile, 'delivery_status' => 'sent',
     ];
-    if (backend_message_attempts_have_report_columns()) $row += ['originator' => $line, 'content' => LINE_OPTOUT_CHARGE_TEXTS[$action]];
+    if (backend_message_attempts_have_report_columns()) $row += ['originator' => $line, 'content' => line_optout_default_confirmation_text($action, $line)];
     if (message_parts_available('ellsms_message_attempts')) $row['parts'] = $gateway['parts'];
     if (send_channel_column_available('ellsms_message_attempts')) $row['send_channel'] = 'optout';
     if (delivery_billing_available()) $row['charged_credits'] = 0; // set when the money is taken

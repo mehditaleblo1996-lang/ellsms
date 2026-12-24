@@ -26,6 +26,8 @@ if (!$isAdmin && $failed && $m['source'] === 'attempt' && !empty($m['gateway_id'
     $errorCode = '';
 }
 $providerResponse = $isAdmin ? ($m['provider_response'] ?? null) : null;
+$confirmationAdminOnly = ($m['reference_type'] ?? '') === LINE_OPTOUT_REF_TYPE;
+$canHide = $canHide && !$confirmationAdminOnly;
 $hiddenSource = ['bulk' => 'bulk_job', 'attempt' => 'attempt', 'legacy' => 'outbound'][$m['source']];
 $hiddenId = $m['source'] === 'bulk' ? (int)$m['job_id'] : (int)$m['id'];
 $isHidden = $canHide && hidden_messages_is_hidden($hiddenSource, $hiddenId);
@@ -71,6 +73,9 @@ if (!$showDelivery) {
   <?php if ($isHidden): ?><p><?= hidden_messages_badge() ?></p><?php endif; ?>
 
   <section class="detail-message">
+    <?php if ($confirmationAdminOnly): ?>
+      <p class="hint">فقط برای مدیر — متن مورد انتظار تأیید درگاه (ثبت گزارش)، نه متن یا تأیید تحویل دریافت‌شده از درگاه.</p>
+    <?php endif; ?>
     <div class="detail-bubble" dir="auto"><?= $content !== '' ? e($content) : '<span class="muted">متن این پیام ثبت نشده است.</span>' ?></div>
     <div class="detail-message-meta">
       <span><?= to_persian_digits((string)$m['characters']) ?> نویسه</span>

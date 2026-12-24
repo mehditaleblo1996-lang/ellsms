@@ -12,8 +12,8 @@
  *   attempt   — ellsms_message_attempts.id  (direct/API/scheduled sends that went straight to a gateway)
  *   bulk_job  — ellsms_bulk_jobs.id         (a whole bulk / P2P send and every item in it)
  *
- * Until the migration is applied every helper here is a no-op (nothing is hidden, nothing can be),
- * so deploying the code before the schema never breaks a report.
+ * Until the manual-hide migration is applied, those lookups are no-ops. The independent admin-only
+ * confirmation restriction uses the existing attempt reference_type and never needs that migration.
  */
 
 const HIDDEN_MESSAGE_SOURCES = ['outbound', 'attempt', 'bulk_job'];
@@ -35,15 +35,19 @@ function hidden_messages_available(): bool {
 }
 
 /**
- * SQL to append to a WHERE clause that drops hidden rows: " AND NOT EXISTS (...)" or '' when there is
- * nothing to filter (an admin viewer, or the migration not applied yet). $idColumn is a trusted,
+ * SQL to append to a WHERE clause that drops customer-invisible rows (including line confirmation
+ * records); an admin viewer gets no exclusion. $idColumn is a trusted,
  * code-supplied column reference such as 'm.id' — never request input.
  */
 function hidden_messages_exclude_sql(string $source, string $idColumn, bool $applies = true): string {
-    if (!$applies || !in_array($source, HIDDEN_MESSAGE_SOURCES, true) || !hidden_messages_available()) {
-        return '';
+    if (!$applies || !in_array($source, HIDDEN_MESSAGE_SOURCES, true)) return '';
+    // Confirmation records are permanently admin-only, independent of manual hide/restore and its schema.
+    // Every attempt caller supplies the qualified attempt primary key (e.g. a.id).
+    $sql = $source === 'attempt' ? " AND " . substr($idColumn, 0, -2) . "reference_type <> 'line_optout'" : '';
+    if (hidden_messages_available()) {
+        $sql .= " AND NOT EXISTS (SELECT 1 FROM ellsms_hidden_messages hm WHERE hm.source = '{$source}' AND hm.message_id = {$idColumn})";
     }
-    return " AND NOT EXISTS (SELECT 1 FROM ellsms_hidden_messages hm WHERE hm.source = '{$source}' AND hm.message_id = {$idColumn})";
+    return $sql;
 }
 
 /** Whether removed messages are left out for the current viewer — everyone except a platform admin. */

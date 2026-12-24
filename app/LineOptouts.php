@@ -28,8 +28,8 @@
 
 declare(strict_types=1);
 
-const LINE_OPTOUT_STOP_TEXT_DEFAULT = 'مشترک گرامی، عضویت شما در خط {line} لغو شد. برای عضویت مجدد عدد ۱۲ را ارسال کنید.';
-const LINE_OPTOUT_START_TEXT_DEFAULT = 'عضویت شما در خط {line} فعال شد. برای لغو، عدد ۱۱ را ارسال کنید.';
+const LINE_OPTOUT_STOP_TEXT_DEFAULT = "مشترک گرامی\nعضویت شما لغو گردید.\nفعالسازی مجدد ارسال عدد 12";
+const LINE_OPTOUT_START_TEXT_DEFAULT = "مشترک گرامی\nشماره شما به لیست باشگاه مشتریان {line} اضافه شد";
 const LINE_OPTOUT_ERROR = 'گیرنده عضویت خود در این خط را لغو کرده است (۱۱) — ارسال نشد و هزینه‌ای کسر نشد.';
 
 /** Settings are re-read at most every few seconds: dispatch is a hot path, admin changes are rare. */
@@ -80,6 +80,17 @@ function line_optout_keyword_action(string $content): ?string {
         if (in_array($text, $keywords, true)) return $action;
     }
     return null;
+}
+
+/** Expected confirmation text with the actual sender-line digits (not the recipient number). */
+function line_optout_default_confirmation_text(string $action, string $line): string {
+    return strtr($action === 'stop' ? LINE_OPTOUT_STOP_TEXT_DEFAULT : LINE_OPTOUT_START_TEXT_DEFAULT, ['{line}' => $line]);
+}
+
+/** ELLSMS uses the admin's template; an empty stored setting falls back to the requested default. */
+function line_optout_confirmation_text(string $action, string $line): string {
+    $template = line_optout_setting($action === 'stop' ? 'line_optout_stop_text' : 'line_optout_start_text', '');
+    return trim($template) === '' ? line_optout_default_confirmation_text($action, $line) : strtr($template, ['{line}' => $line]);
 }
 
 /** The receiving gateway when recorded, otherwise the existing sender-line gateway resolution. */
@@ -151,32 +162,40 @@ function line_optout_process_inbound(array $msg): ?string {
     $claim->execute([$inboundId, $line, $mobile, $action]);
     if ($claim->rowCount() !== 1) return null;
 
-    if ($action === 'stop') {
+    // Resolve ownership once. The existing provider-confirmation setting delegates the 11 block
+    // to the provider: don't create a second, local blacklist entry for a provider-managed stop.
+    // With no provider delegation ELLSMS still enforces 11, regardless of its SMS-reply switch.
+    $gateway = null;
+    $gatewayResolved = true;
+    try {
+        $gateway = line_optout_confirming_gateway($inboundId, $line);
+    } catch (Throwable $t) {
+        // If ownership cannot be resolved, protect the subscriber locally and don't send a duplicate.
+        $gatewayResolved = false;
+        Logger::warning('line_optout.gateway_resolution_failed', ['line' => $line, 'exception' => $t]);
+    }
+    if ($action === 'stop' && $gateway === null) {
         $db->prepare("INSERT INTO ellsms_line_optouts (originator, mobile, source, source_inbound_id) VALUES (?,?,'sms',?)
                       ON DUPLICATE KEY UPDATE id = id")->execute([$line, $mobile, $inboundId]);
-    } else {
+    } elseif ($action === 'start') {
+        // Clear any existing local entry on an explicit 12, including records from before delegation.
         $db->prepare('DELETE FROM ellsms_line_optouts WHERE originator = ? AND mobile = ?')->execute([$line, $mobile]);
     }
     Logger::info('line_optout.' . $action, ['line' => $line, 'inbound_message_id' => $inboundId]);
     Metrics::increment('line_optout.' . $action, 1);
 
     // A gateway that confirms by itself: ELLSMS sends nothing (the recipient would get two), and the
-    // line's customer pays for the gateway's SMS (app/LineOptoutCharges.php). The opt-out above stands
+    // line's customer pays for the gateway's SMS (app/LineOptoutCharges.php). Its own opt-out stands
     // whatever happens to the charge.
-    $gateway = line_optout_confirming_gateway($inboundId, $line);
     if ($gateway !== null) {
         try {
             line_optout_charge_record($inboundId, $line, $mobile, $action, $gateway);
         } catch (Throwable $t) {
             Logger::error('line_optout.charge_failed', ['line' => $line, 'inbound_message_id' => $inboundId, 'exception' => $t]);
         }
-    } elseif (line_optout_setting('line_optout_confirm', '1') === '1'
+    } elseif ($gatewayResolved && line_optout_setting('line_optout_confirm', '1') === '1'
         && line_optout_system_confirm_enabled(line_optout_inbound_gateway_id($inboundId, $line))) {
-        $template = line_optout_setting(
-            $action === 'stop' ? 'line_optout_stop_text' : 'line_optout_start_text',
-            $action === 'stop' ? LINE_OPTOUT_STOP_TEXT_DEFAULT : LINE_OPTOUT_START_TEXT_DEFAULT
-        );
-        $text = strtr($template, ['{line}' => to_persian_digits($line)]);
+        $text = line_optout_confirmation_text($action, $line);
         try {
             // system_sms_send(), not dispatch: the confirmation must reach a number that just opted
             // out, and it is a platform notice from the same line, not a customer's paid message.

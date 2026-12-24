@@ -445,12 +445,21 @@ function report_export_touch(int $exportId, int $exportedRows, int $lastRowId, i
     )->execute([$exportedRows, $lastRowId, $leaseSeconds, $exportId]);
 }
 
+/** Older ready CSVs might contain records now reserved to platform admins. A new customer export
+ * is marked by the worker only after it finishes using the filtered queries. No file is deleted. */
+function report_export_customer_download_allowed(array $export): bool {
+    $filters = json_decode((string)($export['filters_json'] ?? ''), true);
+    return is_array($filters) && array_key_exists('is_admin', $filters) && !$filters['is_admin']
+        && (int)($filters['optout_admin_only_version'] ?? 0) === 1;
+}
+
 /** Mark an export ready for download. */
 function report_export_complete(int $exportId, string $storageKey, int $exportedRows, int $fileBytes): void {
     db()->prepare(
         "UPDATE ellsms_report_exports
          SET status = 'ready', storage_key = ?, exported_rows = ?, file_bytes = ?,
-             completed_at = NOW(), lease_expires_at = NULL, error_message = NULL
+             completed_at = NOW(), lease_expires_at = NULL, error_message = NULL,
+             filters_json = JSON_SET(filters_json, '$.optout_admin_only_version', 1)
          WHERE id = ?"
     )->execute([$storageKey, $exportedRows, $fileBytes, $exportId]);
 
@@ -491,7 +500,7 @@ function report_export_list(int $organizationId, int $limit = 20, ?int $userId =
         ? ['organization_id = ?', [$organizationId]]
         : ['organization_id = 0 AND user_id = ?', [$userId]];
     $st = db()->prepare(
-        "SELECT id, status, download_filename, total_rows, exported_rows, file_bytes,
+        "SELECT id, status, download_filename, total_rows, exported_rows, file_bytes, filters_json,
                 error_message, created_at, completed_at, expires_at
          FROM ellsms_report_exports
          WHERE {$scopeSql}

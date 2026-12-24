@@ -124,7 +124,7 @@ function report_delivery_lookup_by_destination(array $outboundRows, ?int $organi
                     ma.reference_type, ma.attempted_at
              FROM ellsms_message_attempts ma
              WHERE ma.destination IN ({$placeholders}){$scopeSql}
-               AND ma.status = 'accepted'
+               AND ma.status = 'accepted' AND ma.reference_type <> 'line_optout'
              ORDER BY ma.id DESC"
         );
         $st->execute($params);
@@ -261,7 +261,7 @@ function report_attempts_for_reference(string $referenceType, string $referenceI
     $sql = 'SELECT * FROM ellsms_message_attempts WHERE reference_type = ? AND reference_id = ?';
     $params = [$referenceType, $referenceId];
     if ($organizationId !== null) {
-        $sql .= ' AND organization_id = ?';
+        $sql .= " AND organization_id = ? AND reference_type <> 'line_optout'";
         $params[] = $organizationId;
     }
     $sql .= ' ORDER BY id DESC';
@@ -274,7 +274,7 @@ function report_attempt_by_id(int $attemptId, ?int $organizationId): ?array {
     $sql = 'SELECT * FROM ellsms_message_attempts WHERE id = ?';
     $params = [$attemptId];
     if ($organizationId !== null) {
-        $sql .= ' AND organization_id = ?';
+        $sql .= " AND organization_id = ? AND reference_type <> 'line_optout'";
         $params[] = $organizationId;
     }
     $st = db()->prepare($sql);

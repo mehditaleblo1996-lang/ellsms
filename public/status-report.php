@@ -286,7 +286,7 @@ require __DIR__ . '/../app/views/header.php';
     <label class="sr-wide">عامل ارسال پیام
       <select name="channel">
         <option value="">همه</option>
-        <?php foreach (SEND_CHANNELS as $key => $label): ?><option value="<?= e($key) ?>"<?= $f['channel'] === $key ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?>
+        <?php foreach (SEND_CHANNELS as $key => $label): if (!$admin && $key === 'optout') continue; ?><option value="<?= e($key) ?>"<?= $f['channel'] === $key ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?>
       </select>
     </label>
   </div>

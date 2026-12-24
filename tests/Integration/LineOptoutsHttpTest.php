@@ -128,7 +128,7 @@ final class LineOptoutsHttpTest extends TestCase
     }
 
     /** What a gateway's own confirmation cost: a customer sees only their own rows and debt, an admin every account's. */
-    public function testTheConfirmationChargesAreListedPerAccount(): void
+    public function testTheConfirmationChargesAreListedOnlyForPlatformAdmin(): void
     {
         $other = $this->makeUser(false, '5000900602');
         $ids = [];
@@ -139,8 +139,8 @@ final class LineOptoutsHttpTest extends TestCase
         }
         try {
             $mine = $this->request('GET', $this->session($this->customerId))['body'];
-            $this->assertStringContainsString('989121240011', $mine);
-            $this->assertStringContainsString('بدهی معوق</span> ۴,۳۲۱ ریال', $mine);
+            $this->assertStringNotContainsString('989121240011', $mine);
+            $this->assertStringNotContainsString('بدهی معوق</span> ۴,۳۲۱ ریال', $mine);
             $this->assertStringNotContainsString('989121240012', $mine);
             $admin = $this->request('GET', $this->session($this->adminId))['body'];
             $this->assertStringContainsString('989121240011', $admin);

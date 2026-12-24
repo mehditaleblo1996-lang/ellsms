@@ -39,6 +39,23 @@ final class LineOptoutSystemConfirmTest extends TestCase {
         self::assertFalse(line_optout_system_confirm_enabled(1, $db));
     }
 
+    public function testBothDefaultTextsAndVariableLineAreExact(): void {
+        self::assertSame("مشترک گرامی\nعضویت شما لغو گردید.\nفعالسازی مجدد ارسال عدد 12", line_optout_default_confirmation_text('stop', '5000314826'));
+        self::assertSame("مشترک گرامی\nشماره شما به لیست باشگاه مشتریان 5000314826 اضافه شد", line_optout_default_confirmation_text('start', '5000314826'));
+        self::assertSame("مشترک گرامی\nشماره شما به لیست باشگاه مشتریان 5000991234 اضافه شد", line_optout_default_confirmation_text('start', '5000991234'));
+    }
+
+    public function testReportTabsAndStoredExportsRespectAdminOnlyVisibility(): void {
+        require_once __DIR__ . '/../../app/Reports/SentMessages.php';
+        require_once __DIR__ . '/../../app/Reports/ExportJobs.php';
+        self::assertArrayHasKey('optout', sent_report_types(true));
+        self::assertArrayNotHasKey('optout', sent_report_types(false));
+        self::assertFalse(report_export_customer_download_allowed(['filters_json'=>'{"is_admin":false}']));
+        self::assertFalse(report_export_customer_download_allowed(['filters_json'=>'{"is_admin":true,"optout_admin_only_version":1}']));
+        self::assertFalse(report_export_customer_download_allowed(['filters_json'=>'invalid']));
+        self::assertTrue(report_export_customer_download_allowed(['filters_json'=>'{"is_admin":false,"optout_admin_only_version":1}']));
+    }
+
     public function testInboundFlowWithIsolatedTransportAndRealSettingsRead(): void {
         if (!in_array('sqlite', PDO::getAvailableDrivers(), true) || !function_exists('proc_open')) self::markTestSkipped('SQLite and proc_open required');
         $process = proc_open([PHP_BINARY, __DIR__ . '/../fixtures/line_optout_system_confirm_flow.php'], [1 => ['pipe','w'], 2 => ['pipe','w']], $pipes);
@@ -47,7 +64,7 @@ final class LineOptoutSystemConfirmTest extends TestCase {
         $err = stream_get_contents($pipes[2]);
         fclose($pipes[1]); fclose($pipes[2]);
         self::assertSame(0, proc_close($process), $err);
-        self::assertCount(12, array_filter(explode("\n", $out)), $out);
+        self::assertCount(22, array_filter(explode("\n", $out)), $out);
     }
 
 }

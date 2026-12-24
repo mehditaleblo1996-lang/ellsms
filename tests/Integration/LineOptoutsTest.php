@@ -132,7 +132,7 @@ final class LineOptoutsTest extends IntegrationTestCase
     {
         $this->assertSame(['ok' => true], line_optout_system_confirm_save(['id' => $this->userId], $this->gatewayId, true));
         line_optout_process_inbound($this->inbound('09121230015', $this->line, '11'));
-        $expected = strtr(LINE_OPTOUT_STOP_TEXT_DEFAULT, ['{line}' => to_persian_digits($this->line)]);
+        $expected = line_optout_default_confirmation_text('stop', $this->line);
         $this->assertSame(['989121230015'], $this->sentTo($expected));
         $st = db()->prepare("SELECT confirmed FROM ellsms_line_optout_events WHERE mobile = '989121230015'");
         $st->execute();
@@ -168,13 +168,13 @@ final class LineOptoutsTest extends IntegrationTestCase
         $this->assertSame('', trim((string)file_get_contents(self::$recordFile)), 'receiving gateway is off even though sender route is on');
         $start = $record($this->gatewayId, '12');
         $this->assertSame('start', line_optout_process_inbound($start));
-        $text = strtr(LINE_OPTOUT_START_TEXT_DEFAULT, ['{line}' => to_persian_digits($this->line)]);
+        $text = line_optout_default_confirmation_text('start', $this->line);
         $this->assertSame(['989121230020'], $this->sentTo($text));
         $this->assertNull(line_optout_process_inbound($start));
         $this->assertSame(['989121230020'], $this->sentTo($text), 'replay must not send twice');
         $this->assertTrue(line_optout_system_confirm_save($me, $this->gatewayId, false)['ok']);
         $this->assertSame('stop', line_optout_process_inbound($record($this->gatewayId, '11')));
-        $this->assertSame([], $this->sentTo(strtr(LINE_OPTOUT_STOP_TEXT_DEFAULT, ['{line}' => to_persian_digits($this->line)])));
+        $this->assertSame([], $this->sentTo(line_optout_default_confirmation_text('stop', $this->line)));
         $this->assertSame(['989121230020' => true], line_optout_filter($this->line, ['989121230020']));
     }
 
@@ -308,7 +308,7 @@ final class LineOptoutsTest extends IntegrationTestCase
         try {
             $this->assertSame('stop', line_optout_process_inbound($this->inbound('09121230016', $this->line, '11')));
             $this->assertSame('', trim((string)file_get_contents(self::$recordFile)), 'nothing was sent');
-            $this->assertSame(['989121230016' => true], line_optout_filter($this->line, ['989121230016']));
+            $this->assertSame([], line_optout_filter($this->line, ['989121230016']), 'provider handles 11; no new local block');
         } finally {
             line_optout_charges_cache_reset();
         }

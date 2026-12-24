@@ -331,7 +331,7 @@ require __DIR__ . '/../app/views/header.php';
 // «نوع درخواست» as tabs under the summary cards: «همه پیام‌ها» (one-to-many messages included, one row
 // per recipient) and one tab per request type; «پیامک انبوه» lists those sends one row per send.
 $tabBase = array_diff_key($filterQuery, ['type' => 1, 'status' => 1, 'group' => 1]);
-$tabs = ['' => 'همه پیام‌ها'] + ['onetomany' => 'پیامک انبوه'] + array_diff_key(sent_report_types(), ['onetomany' => 1]);
+$tabs = ['' => 'همه پیام‌ها'] + ['onetomany' => 'پیامک انبوه'] + array_diff_key(sent_report_types($isAdmin), ['onetomany' => 1]);
 ?>
 <nav class="req-tabs" aria-label="نوع درخواست">
   <?php foreach ($tabs as $key => $label): $on = $f['type'] === (string)$key; ?>

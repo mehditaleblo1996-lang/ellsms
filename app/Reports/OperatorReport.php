@@ -195,7 +195,7 @@ function operator_report_counts(array $scope, string $from, string $to, ?string 
         array_push($p, ...$scopeParams);
         if ($sender !== null) { $w .= ' AND sender = ?'; $p[] = $sender; }
         $w .= operator_report_gateway_filter('gateway_id', $gatewayId, $p);
-        if ($hideRemoved) $w .= ' AND hidden = 0';
+        if ($hideRemoved) $w .= " AND hidden = 0 AND channel <> 'optout'";
         $st = db()->prepare("SELECT operator name, encoding enc, status st, SUM(message_count) c, SUM(message_count * parts) p FROM ellsms_operator_report_daily
                              WHERE {$w} GROUP BY operator, encoding, status");
         $st->execute($p);
@@ -461,7 +461,7 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
         $attemptKey = "CASE WHEN a.status = 'failed' THEN 'send' WHEN {$attemptDlr} THEN 'dlr' ELSE '' END xk,
                        CASE WHEN a.status = 'failed' OR ({$attemptDlr}) THEN COALESCE(a.gateway_id, 0) ELSE 0 END gw,
                        CASE WHEN a.status = 'failed' THEN COALESCE(a.error_code, '') WHEN {$attemptDlr} THEN a.provider_status ELSE '' END tok";
-        $attemptChannel = "CASE WHEN a.reference_type = 'schedule' THEN 'schedule' WHEN a.reference_type = 'autoreply' THEN 'autoreply' "
+        $attemptChannel = "CASE WHEN a.reference_type = 'line_optout' THEN 'optout' WHEN a.reference_type = 'schedule' THEN 'schedule' WHEN a.reference_type = 'autoreply' THEN 'autoreply' "
             . (send_channel_column_available('ellsms_message_attempts') ? "WHEN a.send_channel IS NOT NULL AND a.send_channel <> '' THEN a.send_channel " : '')
             . "ELSE 'direct' END";
         [$sel, $grp] = $dims('gateway', 'a.user_id', 'COALESCE(a.organization_id, 0)', $reportCols ? "COALESCE(a.originator, '')" : "''", 'COALESCE(a.route_id, 0)', 'COALESCE(a.gateway_id, 0)', $hiddenSql('attempt', 'a.id'), $attemptChannel);

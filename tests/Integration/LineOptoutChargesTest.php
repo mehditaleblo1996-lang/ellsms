@@ -143,17 +143,19 @@ final class LineOptoutChargesTest extends IntegrationTestCase
         $this->assertSame(['gateway_id' => $this->gatewayId, 'parts' => 1], line_optout_confirming_gateway(1, $this->line));
     }
 
-    public function testWithoutCreditTheOptOutStandsAndTheDebtIsTakenAfterATopUp(): void
+    public function testProviderManagedOptOutDoesNotAddInternalBlacklistAndDebtIsTakenAfterATopUp(): void
     {
         $this->enable(2);
         $poor = $this->customer(1000);
         db()->prepare('UPDATE ellsms_numbers SET assigned_user_id = ? WHERE id = ?')->execute([$poor, $this->numberId]);
         $msg = $this->text('11');
-        $this->assertSame(['989121250001' => true], line_optout_filter($this->line, ['989121250001']));
+        $this->assertSame([], line_optout_filter($this->line, ['989121250001']));
         $this->assertSame('pending', $this->charge($msg)['status']);
         $this->assertSame(1000, $this->credit($poor), 'nothing is taken, the balance never goes negative');
         $this->assertSame(['count' => 1, 'amount' => 3000], line_optout_debt($poor));
-        $detail = sent_report_find(sent_report_ref('attempt', (int)$this->charge($msg)['attempt_id']), [$poor], true, false);
+        $ref = sent_report_ref('attempt', (int)$this->charge($msg)['attempt_id']);
+        $this->assertNull(sent_report_find($ref, [$poor], true, false));
+        $detail = sent_report_find($ref, [$poor], false, true);
         $this->assertSame('debt', $detail['cost_breakdown']['state']);
 
         $this->assertSame(0, line_optout_charges_collect(true));
@@ -178,22 +180,36 @@ final class LineOptoutChargesTest extends IntegrationTestCase
         $this->assertSame(['sms_debit', -3000], [$rows[0]['type'], (int)$rows[0]['amount']]);
     }
 
-    public function testTheMessageAndItsPartsAreCountedInTheReports(): void
+    public function testConfirmationRowsAndPartsAreAdminOnlyButFinancialChargesRemain(): void
     {
         $this->enable(3);
         $msg = $this->text('11');
         $today = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Tehran')))->format('Y-m-d');
 
         $f = sent_report_filters(['from' => $today, 'to' => $today, 'type' => 'optout'], false, $today);
-        $page = sent_report_page($f, [$this->owner], true);
+        $this->assertCount(0, sent_report_page($f, [$this->owner], true)['rows']);
+        $this->assertSame(0, sent_report_count($f, [$this->owner], true));
+        $page = sent_report_page($f, [$this->owner], false);
         $this->assertCount(1, $page['rows']);
         $this->assertSame(['optout', 3], [$page['rows'][0]['report_type'], (int)$page['rows'][0]['parts']]);
-        $detail = sent_report_find(sent_report_ref('attempt', (int)$this->charge($msg)['attempt_id']), [$this->owner], true, false);
+        $ref = sent_report_ref('attempt', (int)$this->charge($msg)['attempt_id']);
+        $this->assertNull(sent_report_find($ref, [$this->owner], true, false));
+        $detail = sent_report_find($ref, [$this->owner], false, true);
+        $this->assertSame(line_optout_default_confirmation_text('stop', $this->line), $detail['content']);
         $this->assertSame(['charged', 4500, 4500], [$detail['cost_breakdown']['state'], $detail['cost_breakdown']['charged'], $detail['cost_breakdown']['formula_amount']]);
 
         [$from, $to] = local_day_range_to_utc($today, $today);
         $raw = array_values(array_filter(operator_report_raw_rows($from, $to, null, null, null, false, true), fn(array $r): bool => (int)$r['uid'] === $this->owner));
         $this->assertSame([1, 3, 'optout', $this->gatewayId], [(int)$raw[0]['c'], (int)$raw[0]['p'], $raw[0]['ch'], (int)$raw[0]['gwy']]);
+        $scope = ['members' => [$this->owner], 'bulk_org' => 0, 'bulk_user' => $this->owner];
+        $this->assertSame([], operator_report_raw_rows($from, $to, $scope, null, null, true, false));
+        $this->assertSame([], dashboard_recent_messages([$this->owner]));
+        $filters = ['from_utc' => $from, 'to_utc' => $to, 'member_ids' => [$this->owner], 'is_admin' => false];
+        $this->assertSame(0, report_export_gateway_count(...report_export_gateway_filter_sql($filters)));
+        $filters['is_admin'] = true;
+        $filters['user_id'] = $this->owner;
+        $this->assertSame(1, report_export_gateway_count(...report_export_gateway_filter_sql($filters)));
+
 
         $sms = statement_messages($this->owner, $from, $to);
         $this->assertSame([1, 3, 4500], [$sms['messages'], $sms['parts'], $sms['amount']]);

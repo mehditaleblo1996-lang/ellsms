@@ -35,6 +35,11 @@ if (isset($_GET['download'])) {
         exit('یافت نشد');
     }
 
+    if (!is_admin() && !report_export_customer_download_allowed($export)) {
+        http_response_code(410);
+        exit('لطفاً برای اعمال سطح دسترسی فعلی، خروجی جدید بگیرید.');
+    }
+
     try {
         $path = report_export_path((string)$export['storage_key']);
     } catch (InvalidArgumentException) {
@@ -127,7 +132,9 @@ require __DIR__ . '/../app/views/header.php';
         <td><?= e(jdate((string)$x['created_at'])) ?></td>
         <td><?= !empty($x['expires_at']) ? e(jdate((string)$x['expires_at'])) : '—' ?></td>
         <td>
-          <?php if ($x['status'] === 'ready'): ?>
+          <?php if ($x['status'] === 'ready' && !is_admin() && !report_export_customer_download_allowed($x)): ?>
+            <span class="hint">خروجی جدید بگیرید</span>
+          <?php elseif ($x['status'] === 'ready'): ?>
             <a class="btn btn-sm" href="?download=<?= (int)$x['id'] ?>">دانلود</a>
           <?php elseif ($x['status'] === 'failed'): ?>
             <span class="hint"><?= e((string)($x['error_message'] ?? 'خطا')) ?></span>

@@ -608,11 +608,11 @@ A recipient who texts 11 to a line stops receiving from it, 12 re-subscribes («
 via «سامانه پیامک تأیید ۱۱ / ۱۲ بفرستد» (off by default), with the existing global permission still required.
 Migration `db/migrations/2026_12_31_gateway_system_optout_confirm.sql`. When a gateway sends the confirmation SMS itself, a platform admin switches on
 «درگاه خودش پیامک تأیید می‌فرستد» for it on «درگاه‌های پیامک» (off by default) and sets its parts (1–3):
-ELLSMS then sends none of its own, charges the line's customer their Persian SMS price for every 11 / 12
-(«بابت لغو پیامک (۱۱)» / «بابت دریافت مجدد پیامک (۱۲)» in «تاریخچه مالی»), counts the parts in the reports, and
+ELLSMS then sends none of its own, leaves new `11` blocking to the provider (no new local blacklist entry), charges the line's customer their Persian SMS price for every 11 / 12
+(«بابت لغو پیامک (۱۱)» / «بابت دریافت مجدد پیامک (۱۲)» in «تاریخچه مالی»), counts the parts in admin-only SMS reports (financial ledger remains unchanged), and
 keeps the amount as a debt until the next top-up when there is no credit. On a shared line the customer
 who last messaged that recipient pays. Migration `db/migrations/2026_12_30_gateway_optout_confirm.sql`; no
-API route or `.env` variable. See [`docs/line-optouts.md`](docs/line-optouts.md).
+API route or `.env` variable. Exact 11/12 templates are installed through `db/migrations/2027_01_01_line_optout_confirmation_texts.sql`. See [`docs/line-optouts.md`](docs/line-optouts.md).
 
 ## Opt-out footer — «افزودن لغو۱۱ به انتهای پیام»
 

@@ -52,7 +52,7 @@ campaigns (`docs/ai-outreach.md`) and marks finished campaigns done.
 
 The `health-watchdog` container (`cron/health-watchdog.php --loop`) checks the database, disks, network, the scheduler itself and the send queues every `HEALTH_WATCHDOG_INTERVAL_SECONDS` (60) and alerts Telegram directly, also while the database is down (`docs/health-watchdog.md`).
 
-The `worker` container processes 11/12 as before; it sends its own confirmation only for gateways
+The `worker` container processes 11/12 and delegates new stop blocks to an explicitly configured managing provider; it sends its own confirmation only for gateways
 that explicitly opt in and while the global permission is on (`docs/line-optouts.md`).
 
 The `worker` container's auto-reply pass also takes the unpaid «۱۱» / «۱۲» confirmation charges of accounts

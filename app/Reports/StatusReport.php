@@ -315,7 +315,7 @@ function status_report_cells(array $f, array $scope, bool $hideRemoved, bool $sh
         [$filterSql, $filterParams] = status_report_filter_sql($f, 'sender', 'operator', 'encoding', 'parts', 'channel');
         $w .= $filterSql;
         array_push($p, ...$filterParams);
-        if ($hideRemoved) $w .= ' AND hidden = 0';
+        if ($hideRemoved) $w .= " AND hidden = 0 AND channel <> 'optout'";
         $st = db()->prepare("SELECT period_date d, status st, SUM(message_count) c, SUM(message_count * parts) p
                              FROM ellsms_operator_report_daily WHERE {$w} GROUP BY period_date, status");
         $st->execute($p);
@@ -329,7 +329,7 @@ function status_report_cells(array $f, array $scope, bool $hideRemoved, bool $sh
     foreach (operator_report_unbuilt_spans($f['from'], $f['to'], array_keys($built)) as [$spanFrom, $spanTo]) {
         foreach (status_report_utc_pieces($spanFrom, $spanTo) as [$fromUtc, $toUtcExclusive, $offset]) {
             foreach (operator_report_raw_rows($fromUtc, $toUtcExclusive, $scope, null, null, $hideRemoved, true, $offset) as $r) {
-                if ($hideRemoved && (int)$r['hid'] === 1) continue;
+                if ($hideRemoved && ((int)$r['hid'] === 1 || (string)$r['ch'] === 'optout')) continue;
                 $row = [
                     'sender' => (string)$r['snd'],
                     'operator' => operator_report_row_operator($r, $names, $byPrefix),

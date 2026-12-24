@@ -141,7 +141,7 @@ function mobile_handle_operator_report(array $ctx, array $params): void {
 
     $asOf = null;
     $parts = null;
-    $counts = operator_report_counts(operator_report_scope($me, $admin, 0), $from, $to, $sender, null, hidden_messages_apply_to_viewer(), $asOf, $parts);
+    $counts = operator_report_counts(operator_report_scope($me, $admin, 0), $from, $to, $sender, null, !$admin, $asOf, $parts);
     $rows = [];
     $total = ['sent' => 0, 'received' => 0, 'parts' => 0];
     $statusTotal = array_fill_keys(array_keys(OPERATOR_REPORT_STATUSES), 0);
