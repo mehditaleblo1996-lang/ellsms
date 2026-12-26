@@ -143,7 +143,7 @@ require __DIR__ . '/../app/views/public_header.php';
           <?php endforeach; ?>
         </div>
       </div>
-      <div class="hx-concept-note"><span>تصویر مفهومی ارتباط پنج خدمت داتیس</span><button type="button" class="hx-motion-toggle" aria-pressed="false" data-hx-toggle>توقف حرکت نقشه</button></div>
+      <div class="hx-concept-note"><span>تصویر مفهومی ارتباط پنج خدمت داتیس</span><button type="button" class="hx-motion-toggle" aria-pressed="false" data-hx-toggle hidden>توقف حرکت نقشه</button></div>
       <nav class="hx-mobile-products" aria-label="خدمات داتیس">
         <?php foreach ($productsMenu as [$href, $title, , $icon]): ?>
           <a href="<?= e(strstr($href, '#')) ?>"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><?= $icon ?></svg><?= e($title) ?></a>
@@ -344,6 +344,7 @@ require __DIR__ . '/../app/views/public_header.php';
   var hero = document.querySelector('.hx-hero');
   var heroToggle = hero && hero.querySelector('[data-hx-toggle]');
   if (heroToggle) {
+    heroToggle.hidden = false;
     var heroPaused = false;
     var heroMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     function syncHeroMotion() {

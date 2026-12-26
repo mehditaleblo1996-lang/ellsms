@@ -17,7 +17,7 @@
 .lp-home .hx-mark-pool { animation:none; opacity:.2; }
 .lp-home .hx-label { background:#fff; border-radius:7px; box-shadow:0 2px 6px #25292b12; }
 .lp-home .hx-label:is(:hover,:focus-visible) { border-color:var(--landing-teal); box-shadow:0 0 0 2px #087f8c35; }
-.lp-home .hx-concept-note { position:absolute; color:#465659; font-size:12px; inset-inline-end:2.5%; bottom:4.7%; margin:0; padding:5px 9px; background:#f6f4f4e8; border-inline-start:2px solid #087f8c; z-index:2; }
+.lp-home .hx-concept-note { position:absolute; color:#465659; font-size:12px; inset-inline-start:2.5%; bottom:4.7%; margin:0; padding:5px 9px; background:#f6f4f4e8; border-inline-start:2px solid #087f8c; z-index:2; }
 .lp-home .hx-band { border-radius:18px 18px 0 0; }
 .lp-home .hx-streak-glow { opacity:.18; }
 .lp-home .hx-streak-run { opacity:.7; }
