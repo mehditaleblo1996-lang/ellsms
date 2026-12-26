@@ -31,6 +31,9 @@ or the panel UI.
 «Delivery state without webhooks»): `GET /api/v1/messages/{id}/state`, `GET /api/v1/otp/{id}/state` and
 `GET /api/v1/bulk-jobs/{id}/state`.
 
+The platform's own messages — sign-in codes, low-credit alerts, «۱۱» / «۱۲» confirmations — emit no
+`message.*` event.
+
 **Per-message events (#39).** `message.delivered`, `message.undelivered` and `message.received` can
 be one event per message on a large job, so they are recorded **only for an organization with an
 enabled endpoint subscribed to that type** (no event rows otherwise), and each fires **exactly once**:

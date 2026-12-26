@@ -20,8 +20,12 @@
  *  - once the balance is back at or above the threshold both counters reset, so the next drop
  *    alerts again.
  *
- * The SMS is an ordinary send of the customer's own (low_credit_alert_send_sms()): from the system line,
- * charged to its credit and shown in its reports.
+ * With a step (the default and each custom limit can have one) the alert is not repeated by time: there
+ * is one each time the balance falls another step below the limit — 20m, 15m, 10m, 5m for a limit of 20m
+ * and a step of 5m, or of 25 percent (low_credit_level_crossed()).
+ *
+ * The SMS is an ordinary send of the customer's own (low_credit_alert_send_sms()): from the system line
+ * and charged to its credit. Like sign-in codes, only admins see it in reports (ADMIN_ONLY_SEND_CHANNELS).
  *
  * The claim is one conditional UPDATE, so two workers (or a worker and a manual run) can never both
  * send the same alert.
@@ -60,11 +64,80 @@ function low_credit_alert_text(string $name, int $credit, int $threshold): strin
 const LOW_CREDIT_DEFAULT_THRESHOLD = 500000;
 const LOW_CREDIT_DEFAULT_ACTIVE_DAYS = 30;
 
+/** Step type => label. */
+const LOW_CREDIT_STEP_TYPES = [
+    'none'    => 'بدون پله (یادآوری زمان‌دار)',
+    'amount'  => 'با هر مبلغ ثابت کاهش',
+    'percent' => 'با هر درصد کاهش از حد هشدار',
+];
+/** The most alerts one limit can produce, so that a typing error cannot send hundreds of paid SMS. */
+const LOW_CREDIT_MAX_LEVELS = 20;
+const LOW_CREDIT_MIN_STEP_PERCENT = 5;
+
+/** Pure: the step in Rial; 0 = no step. A percentage is of the limit, not of the balance. */
+function low_credit_step_size(int $threshold, string $type, int $value): int {
+    if ($threshold <= 0 || $value <= 0) {
+        return 0;
+    }
+    return match ($type) {
+        'amount'  => $value,
+        // In two parts, so that a very large limit does not overflow.
+        'percent' => max(1, intdiv($threshold, 100) * $value + intdiv(($threshold % 100) * $value, 100)),
+        default   => 0,
+    };
+}
+
+/**
+ * Pure: the lowest alert level $balance is below; null when it is not below the limit. The levels are the
+ * limit, then one step lower each time, down to the last one above zero.
+ */
+function low_credit_level_crossed(int $balance, int $threshold, int $step): ?int {
+    if ($balance >= $threshold) {
+        return null;
+    }
+    if ($step <= 0) {
+        return $threshold;
+    }
+    return $threshold - $step * intdiv($threshold - 1 - max(0, $balance), $step);
+}
+
+/**
+ * Pure: reads the step fields of a form ($prefix step_type, step_amount, step_percent).
+ *
+ * @return array{type:string, value:int}|null null when the step does not fit the limit
+ */
+function low_credit_step_from_input(array $input, int $threshold, string $prefix = 'low_credit_'): ?array {
+    $type = (string)($input[$prefix . 'step_type'] ?? 'none');
+    if ($type === 'none') {
+        return ['type' => 'none', 'value' => 0];
+    }
+    if ($type === 'percent') {
+        $value = (int)profile_normalize_digits((string)($input[$prefix . 'step_percent'] ?? ''));
+        return $value >= LOW_CREDIT_MIN_STEP_PERCENT && $value < 100 ? ['type' => 'percent', 'value' => $value] : null;
+    }
+    if ($type !== 'amount') {
+        return null;
+    }
+    $value = (int)profile_normalize_digits((string)($input[$prefix . 'step_amount'] ?? ''));
+    return $value > 0 && $value < $threshold && intdiv($threshold - 1, $value) < LOW_CREDIT_MAX_LEVELS
+        ? ['type' => 'amount', 'value' => $value] : null;
+}
+
+/** Pure: «۲۰,۰۰۰,۰۰۰ ریال، سپس هر ۵,۰۰۰,۰۰۰ ریال کاهش». */
+function low_credit_limit_label(int $threshold, string $stepType, int $stepValue): string {
+    $label = to_persian_digits(number_format($threshold)) . ' ریال';
+    return match ($stepType) {
+        'amount'  => $label . '، سپس هر ' . to_persian_digits(number_format($stepValue)) . ' ریال کاهش',
+        'percent' => $label . '، سپس هر ' . to_persian_digits((string)$stepValue) . '٪ کاهش',
+        default   => $label,
+    };
+}
+
 /**
  * The platform default. Off until an admin saves it. $fresh for the long-running worker, which must see
  * an admin's change without a restart.
  *
- * @return array{enabled:bool, threshold:int, sms:bool, email:bool}
+ * @return array{enabled:bool, threshold:int, sms:bool, email:bool, step_type:string, step_value:int}
  */
 function low_credit_default(bool $fresh = false): array {
     $get = $fresh ? 'setting_fresh' : 'setting';
@@ -74,19 +147,29 @@ function low_credit_default(bool $fresh = false): array {
         'threshold' => $threshold,
         'sms'       => $get('low_credit_default_sms', '1') === '1',
         'email'     => $get('low_credit_default_email', '0') === '1',
+        'step_type'  => (string)$get('low_credit_default_step_type', 'none'),
+        'step_value' => (int)$get('low_credit_default_step_value', '0'),
     ];
 }
 
-function low_credit_default_save(bool $enabled, string $threshold, bool $sms, bool $email, int $actorUserId): bool {
+/** $stepInput: the step fields as posted, low_credit_default_step_* (low_credit_step_from_input()). */
+function low_credit_default_save(bool $enabled, string $threshold, bool $sms, bool $email, int $actorUserId, array $stepInput = []): bool {
     $value = (int)profile_normalize_digits($threshold);
     if ($value <= 0) {
         return false;
     }
+    $step = low_credit_step_from_input($stepInput, $value, 'low_credit_default_');
+    if ($step === null) {
+        return false;
+    }
+    set_setting('low_credit_default_step_type', $step['type']);
+    set_setting('low_credit_default_step_value', (string)$step['value']);
     set_setting('low_credit_default_threshold', (string)$value);
     set_setting('low_credit_default_sms', $sms ? '1' : '0');
     set_setting('low_credit_default_email', $email ? '1' : '0');
     set_setting('low_credit_default_enabled', $enabled ? '1' : '0');
-    audit($actorUserId, 'low_credit.default_update', 'enabled=' . (int)$enabled . " threshold={$value} sms=" . (int)$sms . ' email=' . (int)$email);
+    audit($actorUserId, 'low_credit.default_update', 'enabled=' . (int)$enabled . " threshold={$value} sms=" . (int)$sms . ' email=' . (int)$email
+        . " step={$step['type']}:{$step['value']}");
     return true;
 }
 
@@ -128,7 +211,7 @@ function low_credit_mode_counts(PDO $db): array {
 }
 
 /**
- * Organizations that have an alert in force, with their current spendable balance; threshold and
+ * Organizations that have an alert in force, with their current spendable balance; threshold, step and
  * channels are already the ones in force (the default's or their own).
  */
 function low_credit_alert_candidates(PDO $db, ?array $default = null): array {
@@ -149,6 +232,8 @@ function low_credit_alert_candidates(PDO $db, ?array $default = null): array {
                 COALESCE(p.sms_alert_enabled, 0) AS sms_alert_enabled, COALESCE(p.email_alert_enabled, 0) AS email_alert_enabled,
                 COALESCE(p.alert_mobile, '') AS alert_mobile, COALESCE(p.alert_email, '') AS alert_email,
                 COALESCE(p.low_credit_alert_count, 0) AS low_credit_alert_count, p.last_low_credit_alert_at,
+                COALESCE(p.low_credit_step_type, 'none') AS low_credit_step_type, COALESCE(p.low_credit_step_value, 0) AS low_credit_step_value,
+                p.low_credit_alert_level,
                 o.name AS organization_name,
                 COALESCE((SELECT SUM(w.available_balance) FROM ellsms_wallet_accounts w
                           WHERE w.organization_id = o.id), 0) AS balance
@@ -164,6 +249,8 @@ function low_credit_alert_candidates(PDO $db, ?array $default = null): array {
             $row['low_credit_threshold'] = $default['threshold'];
             $row['sms_alert_enabled'] = (int)$default['sms'];
             $row['email_alert_enabled'] = (int)$default['email'];
+            $row['low_credit_step_type'] = $default['step_type'];
+            $row['low_credit_step_value'] = $default['step_value'];
         }
     }
     return $rows;
@@ -198,9 +285,22 @@ function low_credit_alert_claim(PDO $db, int $organizationId): bool {
     return $st->rowCount() === 1;
 }
 
+/** The same for a stepped alert: false when this level, or a lower one, was already alerted. */
+function low_credit_alert_claim_level(PDO $db, int $organizationId, int $level): bool {
+    $st = $db->prepare(
+        'UPDATE ellsms_organization_notification_preferences
+         SET last_low_credit_alert_at = CURRENT_TIMESTAMP, low_credit_alert_level = ?
+         WHERE organization_id = ? AND (low_credit_use_default = 1 OR low_credit_alert_enabled = 1)
+           AND (low_credit_alert_level IS NULL OR low_credit_alert_level > ?)'
+    );
+    $st->execute([$level, $organizationId, $level]);
+    return $st->rowCount() === 1;
+}
+
 /**
  * Sends the alert as the customer's own message, through dispatch_message(): priced, charged to $owner,
- * counted in the plan quota and listed in the reports like any other send. The system line is granted for
+ * counted in the plan quota and in the financial log like any other send, but shown only to admins in the
+ * message reports. The system line is granted for
  * this one call; the customer still cannot send from it. A customer who cannot pay for it gets no SMS
  * (the panel notice and the email still go out).
  *
@@ -292,7 +392,7 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
             // Topped up (or never low): re-arm the alert for the next drop.
             if (!$dryRun && ((int)$row['low_credit_alert_count'] > 0 || $row['last_low_credit_alert_at'] !== null)) {
                 $db->prepare('UPDATE ellsms_organization_notification_preferences
-                              SET low_credit_alert_count = 0, last_low_credit_alert_at = NULL WHERE organization_id = ?')
+                              SET low_credit_alert_count = 0, last_low_credit_alert_at = NULL, low_credit_alert_level = NULL WHERE organization_id = ?')
                    ->execute([$organizationId]);
                 $summary['reset']++;
             }
@@ -300,7 +400,26 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
         }
         $summary['low']++;
 
+        $step = low_credit_step_size($threshold, (string)$row['low_credit_step_type'], (int)$row['low_credit_step_value']);
+        $level = (int)low_credit_level_crossed($balance, $threshold, $step);
+        $lastLevel = $step > 0 && $row['low_credit_alert_level'] !== null ? (int)$row['low_credit_alert_level'] : null;
+        if ($lastLevel !== null && $lastLevel <= $level) {
+            // Nothing lower was crossed. A top-up of a full step or more above the last level re-arms the
+            // levels in between; less than that does not, so a balance moving around one level alerts once.
+            if (!$dryRun && $balance >= $lastLevel + $step) {
+                $db->prepare('UPDATE ellsms_organization_notification_preferences SET low_credit_alert_level = ?
+                              WHERE organization_id = ? AND low_credit_alert_level = ?')
+                   ->execute([$level, $organizationId, $lastLevel]);
+                $summary['reset']++;
+            }
+            continue;
+        }
+
         if ($dryRun) {
+            if ($step > 0) {
+                $summary['would_send'][] = $organizationId;
+                continue;
+            }
             $lastAt = $row['last_low_credit_alert_at'] !== null ? strtotime((string)$row['last_low_credit_alert_at']) : false;
             $due = (int)$row['low_credit_alert_count'] < low_credit_alert_max_count()
                 && ($lastAt === false || $lastAt <= time() - low_credit_alert_period_hours() * 3600);
@@ -315,7 +434,7 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
             $db->prepare('INSERT IGNORE INTO ellsms_organization_notification_preferences (organization_id, low_credit_use_default) VALUES (?, 1)')
                ->execute([$organizationId]);
         }
-        if (!low_credit_alert_claim($db, $organizationId)) {
+        if (!($step > 0 ? low_credit_alert_claim_level($db, $organizationId, $level) : low_credit_alert_claim($db, $organizationId))) {
             continue;
         }
 
@@ -325,7 +444,7 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
             $personal = trim(($owner['first_name'] ?? '') . ' ' . ($owner['last_name'] ?? ''));
             $name = $personal !== '' ? $personal : $name;
         }
-        $text = low_credit_alert_text($name !== '' ? $name : 'مشترک', $balance, $threshold);
+        $text = low_credit_alert_text($name !== '' ? $name : 'مشترک', $balance, $level);
         $title = 'اعتبار کم';
 
         $smsOk = null;
@@ -352,15 +471,15 @@ function low_credit_alerts_run(bool $dryRun = false, ?callable $sendSms = null, 
         $summary['sent']++;
         $alerted[] = [
             'user_id' => (int)($owner['id'] ?? 0), 'username' => (string)($owner['username'] ?? ''),
-            'name' => $name !== '' ? $name : 'مشترک', 'balance' => $balance, 'threshold' => $threshold, 'sms' => $smsOk,
+            'name' => $name !== '' ? $name : 'مشترک', 'balance' => $balance, 'threshold' => $level, 'sms' => $smsOk,
         ];
         Metrics::increment('low_credit_alert.sent');
         Logger::info('low_credit_alert.sent', [
-            'organization_id' => $organizationId, 'balance' => $balance, 'threshold' => $threshold,
+            'organization_id' => $organizationId, 'balance' => $balance, 'threshold' => $threshold, 'level' => $level,
             'sms' => $smsOk, 'email' => $emailOk,
         ]);
         audit($owner !== null ? (int)$owner['id'] : 0, 'credit.low_alert_sent',
-            "org=#{$organizationId} balance={$balance} threshold={$threshold} sms=" . var_export($smsOk, true) . ' email=' . var_export($emailOk, true));
+            "org=#{$organizationId} balance={$balance} threshold={$threshold} level={$level} sms=" . var_export($smsOk, true) . ' email=' . var_export($emailOk, true));
     }
     low_credit_alert_notify_telegram($alerted, $sendTelegram);
 

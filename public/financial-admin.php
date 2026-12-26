@@ -93,6 +93,7 @@ if ($tab === 'invoices' && $rows) {
     $gwSt->execute(array_map('intval', array_column($rows, 'payment_id')));
     foreach ($gwSt->fetchAll() as $gw) $rowGateways[(int)$gw['id']] = (string)$gw['gateway'];
 }
+$rowUsers = $tab === 'invoices' ? backend_usernames_by_ids(array_column($rows, 'user_id')) : [];
 $manualPending = manual_payments_pending_count(0);
 $paymentStatusFa=['pending'=>'در انتظار','verification_failed'=>'در حال بررسی مجدد','paid'=>'موفق','failed'=>'ناموفق'];
 $purposeFa=['credit'=>'خرید اعتبار','subscription'=>'اشتراک','number'=>'خرید/تمدید شماره'];
@@ -123,10 +124,11 @@ require __DIR__ . '/../app/views/header.php';
   <div class="table-wrap">
   <?php if ($tab==='invoices'): ?>
     <table>
-      <tr><th>شماره</th><th>سازمان</th><th>نوع</th><th>روش پرداخت</th><th>مبلغ پایه</th><th>ارزش افزوده</th><th>درآمد عمومی دولت</th><th>مبلغ نهایی</th><th>وضعیت</th><th>تاریخ</th><th>عملیات</th></tr>
+      <tr><th>شماره</th><th>کاربر</th><th>سازمان</th><th>نوع</th><th>روش پرداخت</th><th>مبلغ پایه</th><th>ارزش افزوده</th><th>درآمد عمومی دولت</th><th>مبلغ نهایی</th><th>وضعیت</th><th>تاریخ</th><th>عملیات</th></tr>
       <?php foreach($rows as $r): $adminState=invoice_admin_state($r); $rowManual=$rowManuals[(int)$r['payment_id']]??null; ?>
       <tr>
-        <td class="num ltr"><?= e($r['invoice_number']) ?></td>
+        <td><span class="num ltr" style="display:block;white-space:nowrap;margin-bottom:6px"><?= e($r['invoice_number']) ?></span><a class="btn btn-sm" href="/invoices.php?id=<?= (int)$r['id'] ?>">مشاهده فاکتور</a></td>
+        <td><a class="ltr" href="/users.php?edit=<?= (int)$r['user_id'] ?>"><?= e($rowUsers[(int)$r['user_id']] ?? '#' . (int)$r['user_id']) ?></a></td>
         <td class="num"><?= (int)($r['organization_id']??0) ?: '—' ?></td>
         <td><?= e($purposeFa[$r['purpose']]??$r['purpose']) ?></td>
         <td><?= e(manual_payment_method_label($rowGateways[(int)$r['payment_id']] ?? 'zarinpal')) ?></td>

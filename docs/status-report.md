@@ -120,7 +120,7 @@ already keep, through each gateway's own mappings (`operator_report_refine_statu
 ### Send channel («عامل ارسال پیام»)
 
 `SEND_CHANNELS` in `app/SendContext.php`: پنل کاربری (`panel`), وب‌سرویس (`api`), ارسال زمان‌بندی‌شده
-(`schedule`), منشی پیامک (`autoreply`), تأیید لغو / دریافت مجدد (`optout` — a gateway's own «۱۱» / «۱۲» confirmation, `docs/line-optouts.md`), هشدار اعتبار کم (`alert`, `docs/low-credit-alerts.md`), منشی هوشمند (`ai` — the AI secretary's replies and outreach,
+(`schedule`), منشی پیامک (`autoreply`), تأیید لغو / دریافت مجدد (`optout` — a gateway's own «۱۱» / «۱۲» confirmation, `docs/line-optouts.md`), هشدار اعتبار کم (`alert`, `docs/low-credit-alerts.md`), کد ورود به پنل (`login`, `send_2fa_code()`), منشی هوشمند (`ai` — the AI secretary's replies and outreach,
 `app/Ai/AiSecretary.php`, `app/Ai/AiOutreach.php`; a reply an operator types in the panel is `panel`),
 نظیر به نظیر (`p2p`), پیامک هوشمند (`smart`), ارسال تدریجی
 (`gradual`), ارسال حجیم (`bulk`).
@@ -155,6 +155,27 @@ by (operator, encoding, parts), with the send's user, organization, line and cha
 * Recording is reporting only: a failure is logged (`send_drops.record_failed`) and never fails a send.
 * The migration backfills the blacklist counters import jobs and aimed-bulk requests already kept
   (their operator, encoding and parts were never recorded, so those rows show under «نامشخص»).
+
+### Messages only admins see
+
+Three channels are the platform's own messages, recorded under the customer's account:
+`ADMIN_ONLY_SEND_CHANNELS` in `app/SendContext.php` — `login` (sign-in codes), `alert` (low-credit alerts)
+and `optout` («۱۱» / «۱۲» confirmations). A platform admin sees them everywhere, with the hint «این پیام
+سامانه است» in the message's detail. For everyone else they are left out of the sent list, the message
+detail, this report (counts, drops and the channel filter), the operator reports, the dashboard, the CSV
+exports, the mobile app and the message API, and they emit no `message.*` webhook. The rule is
+`customer_visible_attempt_sql()` / `attempt_is_admin_only()` in `app/HiddenMessages.php`; a new report over
+`ellsms_message_attempts` must use one of them.
+
+What was charged is not hidden: an alert SMS stays in «تاریخچه مالی» and the monthly statement. Sign-in codes
+cost the customer nothing and are not in the statement.
+
+* Codes sent before the `login` channel existed are marked by
+  `db/migrations/2027_01_02_login_code_channel.sql`, by their fixed text (`LOGIN_CODE_TEXT_PREFIX`). In the
+  legacy `outbound_message`, which has no channel, they are recognized by the same text at read time.
+* The daily summary picks the change up as `report-summary-worker` rebuilds it (about the last five weeks).
+  In the **counts** of older days the old codes stay under `panel` / `direct`: their messages may already
+  be archived, so those days must not be rebuilt. The lists are right for every date.
 
 ## SMS parts everywhere
 

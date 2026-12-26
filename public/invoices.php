@@ -62,6 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($create['ok']) {
             db()->prepare("UPDATE ellsms_payments SET status='pending', authority=?, gateway=? WHERE id=?")
                 ->execute([$create['authority'], $gateway, $payment['id']]);
+            invoice_event_record((int)$invoice['id'], 'payment_retry', (int)$me['id']);
             audit((int)$me['id'], 'invoice.payment_retry', "invoice={$invoice['invoice_number']} payment=#{$payment['id']}");
             redirect(payment_gateway_redirect_url($gateway, $create['authority']));
         }
@@ -71,11 +72,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 if ($invoiceId > 0) {
-    $invoice = billing_invoice_with_payment($invoiceId, $orgId, (int)$me['id']);
+    // A platform admin opens any customer's invoice (from /admin/billing/finance); everyone else only their own.
+    $ownInvoice = billing_invoice_by_id($invoiceId, $orgId, (int)$me['id']) !== null;
+    $invoice = $ownInvoice || is_admin() ? billing_invoice_with_payment($invoiceId, null, null) : null;
     if (!$invoice) {
         flash('error', 'فاکتور یافت نشد یا متعلق به شما نیست.');
         redirect('/invoices.php');
     }
+    invoice_event_record($invoiceId, 'viewed', (int)$me['id']);
+    $invoiceLog = is_admin() ? invoice_events($invoiceId) : [];
+    $invoiceOwner = is_admin() ? (backend_users_by_ids([(int)$invoice['user_id']])[(int)$invoice['user_id']] ?? null) : null;
+    $backUrl = $ownInvoice ? '/invoices.php' : '/financial-admin.php?tab=invoices';
     require __DIR__ . '/../app/views/header.php';
     $purposeFa = ['credit'=>'خرید اعتبار','subscription'=>'اشتراک','number'=>'خرید/تمدید شماره'];
     $adminState = invoice_admin_state($invoice);
@@ -85,7 +92,7 @@ if ($invoiceId > 0) {
 <div class="card print-invoice">
   <div class="toolbar" style="justify-content:space-between">
     <h2>فاکتور <?= e($invoice['invoice_number']) ?></h2>
-    <div class="toolbar"><button type="button" class="btn btn-sm" onclick="window.print()">چاپ</button><a class="btn btn-sm" href="/invoices.php">بازگشت</a></div>
+    <div class="toolbar"><button type="button" class="btn btn-sm" onclick="window.print()">چاپ</button><a class="btn btn-sm" href="<?= e($backUrl) ?>">بازگشت</a></div>
   </div>
 
   <?php if (is_admin()): ?>
@@ -118,6 +125,7 @@ if ($invoiceId > 0) {
 
   <table>
     <tr><th>وضعیت</th><td><span class="badge badge-<?= $statusBadge ?>"><?= e($statusLabel) ?></span></td></tr>
+    <?php if ($invoiceOwner !== null): ?><tr><th>مشتری</th><td><a href="/users.php?edit=<?= (int)$invoice['user_id'] ?>"><?= e(trim($invoiceOwner['first_name'] . ' ' . $invoiceOwner['last_name']) ?: $invoiceOwner['username']) ?></a> <span class="hint ltr"><?= e($invoiceOwner['username']) ?></span></td></tr><?php endif; ?>
     <?php if ($manual === null): ?><tr><th>دسترسی پرداخت</th><td><span class="badge badge-<?= $adminState==='approved'?'ok':'off' ?>"><?= $adminState==='approved'?'فعال':'غیرفعال توسط مدیر' ?></span></td></tr><?php endif; ?>
     <tr><th>نوع</th><td><?= e($purposeFa[$invoice['purpose']]??$invoice['purpose']) ?></td></tr>
     <?php if ($invoice['payment']): ?><tr><th>روش پرداخت</th><td><?= e(manual_payment_method_label((string)($invoice['payment']['gateway'] ?? 'zarinpal'))) ?></td></tr><?php endif; ?>
@@ -162,10 +170,32 @@ if ($invoiceId > 0) {
   </table>
   <?php endif; ?>
 
-  <?php if($manual === null && invoice_admin_payable($invoice) && $invoice['payment'] && in_array($invoice['payment']['status'],['pending','verification_failed','failed'],true)): ?>
+  <?php if($ownInvoice && $manual === null && invoice_admin_payable($invoice) && $invoice['payment'] && in_array($invoice['payment']['status'],['pending','verification_failed','failed'],true)): ?>
   <form method="post" style="margin-top:16px"><?= csrf_field() ?><input type="hidden" name="do" value="pay"><input type="hidden" name="invoice_id" value="<?= (int)$invoice['id'] ?>"><button class="btn btn-primary">پرداخت این فاکتور</button></form>
   <?php endif; ?>
 </div>
+
+<?php if (is_admin()): ?>
+<div class="card no-print" id="invoice-log">
+  <h2>لاگ فاکتور</h2>
+  <?php if (!invoice_log_available()): ?>
+    <p class="muted">برای فعال شدن این بخش مایگریشن <span class="ltr">db/migrations/2027_01_02_invoice_events.sql</span> را اجرا کنید.</p>
+  <?php else: ?>
+  <p class="hint">فقط برای مدیر. باز کردن دوباره‌ی فاکتور تا <?= to_persian_digits((string)INVOICE_VIEW_REPEAT_MINUTES) ?> دقیقه یک «مشاهده» حساب می‌شود.</p>
+  <div class="table-wrap"><table data-cards>
+    <tr><th>زمان</th><th>رویداد</th><th>کاربر</th><th>IP</th><th>توضیح</th></tr>
+    <?php foreach ($invoiceLog as $ev): ?><tr>
+      <td class="num"><?= jdate_from_utc($ev['created_at']) ?></td>
+      <td><?= e($ev['label']) ?></td>
+      <td><?php if ($ev['username'] === ''): ?><span class="muted">سامانه / نامشخص</span><?php else: ?><a class="ltr" href="/users.php?edit=<?= (int)$ev['user_id'] ?>"><?= e($ev['username']) ?></a><?php endif; ?><?php if ($ev['impersonator'] !== ''): ?> <span class="hint">(ورود پشتیبانی توسط <?= e($ev['impersonator']) ?>)</span><?php endif; ?></td>
+      <td class="ltr"><?= $ev['ip'] !== '' ? e($ev['ip']) : '—' ?></td>
+      <td><?= $ev['note'] !== '' ? e($ev['note']) : '—' ?></td>
+    </tr><?php endforeach; ?>
+    <?php if (!$invoiceLog): ?><tr><td colspan="5" class="empty">رویدادی ثبت نشده.</td></tr><?php endif; ?>
+  </table></div>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
 <?php require __DIR__ . '/../app/views/footer.php'; return; }
 
 $perPage=20;

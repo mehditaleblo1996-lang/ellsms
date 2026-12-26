@@ -93,6 +93,7 @@ require_once __DIR__ . '/Entitlements.php';
 // Financial-commerce continuation (FIN-1) — the immutable invoice layer sitting on top of
 // ellsms_payments. Loaded after Billing.php because it calls billing_currency().
 require_once __DIR__ . '/Financial.php';
+require_once __DIR__ . '/InvoiceLog.php';
 // FIN-2/FIN-3 — generic payment gateway abstraction (wraps the existing, unchanged zarinpal.php)
 // plus the fake/sandbox adapter. Loaded globally (not per-entrypoint like the old direct
 // zarinpal.php require) since payment_gateway_name()/payment_gateway_create()/

@@ -27,7 +27,9 @@ if (!$isAdmin && $failed && $m['source'] === 'attempt' && !empty($m['gateway_id'
 }
 $providerResponse = $isAdmin ? ($m['provider_response'] ?? null) : null;
 $confirmationAdminOnly = ($m['reference_type'] ?? '') === LINE_OPTOUT_REF_TYPE;
-$canHide = $canHide && !$confirmationAdminOnly;
+// The platform's own messages are never in the customer's panel, so there is nothing to remove from it.
+$platformMessage = $m['source'] === 'attempt' && attempt_is_admin_only($m);
+$canHide = $canHide && !$confirmationAdminOnly && !$platformMessage;
 $hiddenSource = ['bulk' => 'bulk_job', 'attempt' => 'attempt', 'legacy' => 'outbound'][$m['source']];
 $hiddenId = $m['source'] === 'bulk' ? (int)$m['job_id'] : (int)$m['id'];
 $isHidden = $canHide && hidden_messages_is_hidden($hiddenSource, $hiddenId);
@@ -75,6 +77,8 @@ if (!$showDelivery) {
   <section class="detail-message">
     <?php if ($confirmationAdminOnly): ?>
       <p class="hint">فقط برای مدیر — متن مورد انتظار تأیید درگاه (ثبت گزارش)، نه متن یا تأیید تحویل دریافت‌شده از درگاه.</p>
+    <?php elseif ($platformMessage): ?>
+      <p class="hint">فقط برای مدیر — این پیام سامانه است و در پنل مشتری نمایش داده نمی‌شود.</p>
     <?php endif; ?>
     <div class="detail-bubble" dir="auto"><?= $content !== '' ? e($content) : '<span class="muted">متن این پیام ثبت نشده است.</span>' ?></div>
     <div class="detail-message-meta">

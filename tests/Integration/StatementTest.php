@@ -64,6 +64,9 @@ final class StatementTest extends IntegrationTestCase
                                  VALUES (?, 'direct_send', 'st-1', ?, '989351000001', ?, 1, ?, ?)");
         $attempt->execute([$this->userId, 'accepted', $mtn, 1200, self::utc('2001-03-01 10:00:00')]);
         $attempt->execute([$this->userId, 'failed', $mtn, null, self::utc('2001-03-01 10:01:00')]);
+        // A sign-in code is the platform's own message and is not counted.
+        $db->prepare("INSERT INTO ellsms_message_attempts (user_id, reference_type, reference_id, status, destination, operator_id, parts, send_channel, attempted_at)
+                      VALUES (?, 'direct_send', 'st-login', 'accepted', '989351000001', ?, 2, 'login', ?)")->execute([$this->userId, $mtn, self::utc('2001-03-02 10:00:00')]);
     }
 
     public function testTheMonthRangeIsTheJalaliMonthInTehranTime(): void

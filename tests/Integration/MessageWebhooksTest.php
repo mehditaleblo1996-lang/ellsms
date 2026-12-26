@@ -110,6 +110,18 @@ final class MessageWebhooksTest extends IntegrationTestCase
         $this->assertSame('attempt:' . $attemptId, $events[0]['payload']['data']['message_id']);
     }
 
+    public function testThePlatformsOwnMessagesEmitNothing(): void
+    {
+        $this->subscribe($this->orgId, ['message.delivered']);
+        foreach (['login', 'alert'] as $channel) {
+            db()->prepare("INSERT INTO ellsms_message_attempts (organization_id, user_id, reference_type, reference_id, status, destination, originator, delivery_status, send_channel)
+                           VALUES (?, ?, 'direct_send', ?, 'accepted', '989121250002', ?, 'sent', ?)")
+                ->execute([$this->orgId, $this->ownerId, 'ref-' . $channel, $this->line, $channel]);
+            gateway_status_record('attempt', (int)db()->lastInsertId(), 'sent', 'delivered', null, 'DELIVRD');
+        }
+        $this->assertSame([], $this->events($this->orgId, 'message.delivered'));
+    }
+
     public function testNoSubscriberMeansNoEventRowAtAll(): void
     {
         $itemId = $this->bulkItem();

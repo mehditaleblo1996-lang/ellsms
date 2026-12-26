@@ -258,6 +258,29 @@ Real payment-provider refund (actually returning money through ZarinPal) is **no
 `payment_gateway_supports_refund('zarinpal')` returns `false` honestly; no such integration exists.
 The fake gateway reports `true` as a capability flag only, never auto-invoked.
 
+## The admin's invoice view and the invoice log («لاگ فاکتور»)
+
+On «گزارش مالی» (`/admin/billing/finance`, `public/financial-admin.php`) every invoice row names its user
+(«کاربر», linked to the customer's page) and has a «مشاهده فاکتور» button. It opens the full invoice
+(`/invoices.php?id=…`): a platform admin can open anyone's, everyone else only their own. The pay button
+shows only on the viewer's own invoice.
+
+Below the invoice, **for platform admins only**, «لاگ فاکتور» lists who did what, newest first: time, event,
+user (and the admin behind a support session), IP and note.
+
+| Event (`INVOICE_EVENTS`, `app/InvoiceLog.php`) | Recorded by |
+|---|---|
+| `issued` | `billing_invoice_create()` |
+| `viewed` | opening `/invoices.php?id=…`; the same user and IP within 10 minutes is one view |
+| `payment_retry` | «پرداخت این فاکتور» |
+| `paid`, `cancelled`, `refunded` | `billing_invoice_mark_paid()`, `billing_invoice_cancel()`, `billing_refund_invoice()` |
+| `marked_paid`, `disabled`, `enabled` | the admin buttons (`app/InvoiceAdmin.php`) |
+
+No user means a scheduled job or an unknown one. A failed insert is logged and never stops the invoice
+action. Table `ellsms_invoice_events`, migration `db/migrations/2027_01_02_invoice_events.sql`, which also
+fills in what is already known of older invoices (issue, payment, cancel and refund times, admin actions with
+their IP). Views before it were never recorded. Tests: `tests/Integration/InvoiceLogHttpTest.php`.
+
 ## Security
 
 - **Tenant isolation**: `billing_invoice_by_id()`/`billing_invoices_for_organization()` scope every

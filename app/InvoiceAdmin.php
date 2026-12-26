@@ -39,6 +39,7 @@ function invoice_admin_set_state(int $invoiceId, string $state, int $adminUserId
 
         $db->prepare('UPDATE ellsms_invoices SET admin_state=?,admin_note=?,admin_reviewed_by=?,admin_reviewed_at=UTC_TIMESTAMP() WHERE id=? AND status=\'issued\'')
             ->execute([$state, $note !== '' ? $note : null, $adminUserId, $invoiceId]);
+        invoice_event_record($invoiceId, $state === 'approved' ? 'enabled' : 'disabled', $adminUserId, $note);
         audit($adminUserId, $state === 'approved' ? 'invoice.admin_approved' : 'invoice.admin_disabled', 'invoice=' . $invoice['invoice_number'] . ($note !== '' ? ' note=' . $note : ''));
         Logger::info($state === 'approved' ? 'invoice.admin_approved' : 'invoice.admin_disabled', ['invoice_id' => $invoiceId, 'admin_user_id' => $adminUserId]);
         return ['ok' => true, 'reason' => $state, 'invoice_number' => $invoice['invoice_number']];
@@ -94,6 +95,7 @@ function invoice_admin_mark_paid(int $invoiceId, int $adminUserId, string $note)
 
     db()->prepare('UPDATE ellsms_invoices SET admin_note=?,admin_reviewed_by=?,admin_reviewed_at=UTC_TIMESTAMP() WHERE id=?')
         ->execute([$note, $adminUserId, $invoiceId]);
+    invoice_event_record($invoiceId, 'marked_paid', $adminUserId, $note);
     audit($adminUserId, 'invoice.admin_marked_paid', 'invoice=' . $invoice['invoice_number'] . ' note=' . $note);
     Logger::warning('invoice.admin_marked_paid', ['invoice_id' => $invoiceId, 'admin_user_id' => $adminUserId]);
     return ['ok' => true, 'reason' => 'paid', 'invoice_number' => $invoice['invoice_number']];

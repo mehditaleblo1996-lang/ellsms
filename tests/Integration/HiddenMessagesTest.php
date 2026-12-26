@@ -81,6 +81,24 @@ final class HiddenMessagesTest extends IntegrationTestCase
         self::assertContains($goneId, array_map('intval', array_column(\backend_outbound_export_page($where, $params, 50, 0), 'id')));
     }
 
+    public function testTheMigrationMarksOnlyOldSignInCodes(): void
+    {
+        $userId = $this->makeUser();
+        $ids = [];
+        foreach (['code' => LOGIN_CODE_TEXT_PREFIX . '123456', 'own' => 'متن خود مشتری: ' . LOGIN_CODE_TEXT_PREFIX] as $key => $text) {
+            db()->prepare("INSERT INTO ellsms_message_attempts (user_id, reference_type, reference_id, status, destination, content, send_channel)
+                           VALUES (?, 'direct_send', ?, 'accepted', '989120000000', ?, 'panel')")->execute([$userId, 'mig-' . $key, $text]);
+            $ids[$key] = (int)db()->lastInsertId();
+        }
+        $isolation = db()->query('SELECT @@SESSION.transaction_isolation')->fetchColumn();
+        for ($i = 0; $i < 2; $i++) {
+            self::runSqlFile(db(), dirname(__DIR__, 2) . '/db/migrations/2027_01_02_login_code_channel.sql');
+        }
+        $channel = static fn(int $id): string => (string)db()->query('SELECT send_channel FROM ellsms_message_attempts WHERE id = ' . $id)->fetchColumn();
+        $this->assertSame(['login', 'panel'], [$channel($ids['code']), $channel($ids['own'])]);
+        $this->assertSame($isolation, db()->query('SELECT @@SESSION.transaction_isolation')->fetchColumn());
+    }
+
     public function testUnknownSourceIsRefused(): void
     {
         self::assertFalse(\hidden_messages_hide('everything', 1, 1)['ok']);

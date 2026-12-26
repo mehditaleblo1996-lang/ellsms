@@ -722,7 +722,7 @@ function sent_report_find(string $ref, ?array $scope, bool $hide, bool $isAdmin)
     $st = db()->prepare($sql);
     $st->execute($params);
     $row = $st->fetch();
-    if (!$row || (!$isAdmin && $source === 'attempt' && ($row['reference_type'] ?? '') === LINE_OPTOUT_REF_TYPE)) return null;
+    if (!$row || (!$isAdmin && $source === 'attempt' && attempt_is_admin_only($row))) return null;
 
     $row['source'] = $source;
     $row['id'] = $id;

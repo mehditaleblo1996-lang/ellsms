@@ -195,7 +195,7 @@ function operator_report_counts(array $scope, string $from, string $to, ?string 
         array_push($p, ...$scopeParams);
         if ($sender !== null) { $w .= ' AND sender = ?'; $p[] = $sender; }
         $w .= operator_report_gateway_filter('gateway_id', $gatewayId, $p);
-        if ($hideRemoved) $w .= " AND hidden = 0 AND channel <> 'optout'";
+        if ($hideRemoved) $w .= ' AND hidden = 0 AND channel NOT IN ' . admin_only_send_channels_sql();
         $st = db()->prepare("SELECT operator name, encoding enc, status st, SUM(message_count) c, SUM(message_count * parts) p FROM ellsms_operator_report_daily
                              WHERE {$w} GROUP BY operator, encoding, status");
         $st->execute($p);
@@ -476,7 +476,8 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
         array_push($rows, ...$st->fetchAll());
     }
 
-    /* Legacy backend sends (no route, no gateway, no recorded operator, no channel). */
+    /* Legacy backend sends (no route, no gateway, no recorded operator; of the channels only a sign-in
+       code can be told apart, by its text). */
     $ids = $gatewayId === null ? operator_report_legacy_id_bounds($fromUtc, $toUtcExclusive) : null;
     if ($ids !== null) {
         $p = [$ids[0], $ids[1], $fromUtc, $toUtcExclusive];
@@ -486,7 +487,8 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
         $w .= $exclude('outbound', 'm.id');
         $legacyStatus = "CASE WHEN m.status = 'delivered' THEN 'delivered' WHEN m.status = 'failed' THEN 'undelivered'
                               WHEN m.status = 'send_failed' THEN 'failed_send' WHEN m.status = 'sent' THEN 'sent' ELSE 'queued' END";
-        [$sel, $grp] = $dims('legacy', 'm.sender_user_id', '0', 'm.originator', '0', '0', $hiddenSql('outbound', 'm.id'), "'direct'");
+        [$sel, $grp] = $dims('legacy', 'm.sender_user_id', '0', 'm.originator', '0', '0', $hiddenSql('outbound', 'm.id'),
+            "CASE WHEN m.content LIKE " . $q(LOGIN_CODE_TEXT_PREFIX . '%') . " THEN 'login' ELSE 'direct' END");
         [$daySel, $dayGrp] = $day('m.sent_at');
         $sel .= $daySel;
         $grp .= $dayGrp;

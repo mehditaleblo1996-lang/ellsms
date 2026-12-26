@@ -176,10 +176,12 @@ function statement_messages(int $userId, string $fromUtc, string $toUtc): array 
     $attemptParts = message_parts_sql('ellsms_message_attempts', 'a', $content);
     $charged = delivery_billing_available() ? 'SUM(COALESCE(a.charged_credits, 0))' : '0';
     $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
+    // Sign-in codes are the platform's own messages. A low-credit alert stays: the customer paid for it.
+    $notLogin = send_channel_column_available('ellsms_message_attempts') ? " AND (a.send_channel IS NULL OR a.send_channel <> 'login')" : '';
     $st = $db->prepare("SELECT a.status, COALESCE(a.operator_id, 0) op, COUNT(*) n, SUM({$attemptParts}) p, {$charged} amount
                         FROM ellsms_message_attempts a
                         WHERE a.user_id = ? AND a.attempted_at >= ? AND a.attempted_at < ? AND a.reference_type IN ({$types})
-                          AND a.status IN ('accepted','failed') AND a.destination IS NOT NULL
+                          AND a.status IN ('accepted','failed') AND a.destination IS NOT NULL{$notLogin}
                         GROUP BY a.status, op");
     $st->execute([$userId, $fromUtc, $toUtc]);
     foreach ($st->fetchAll() as $r) {
@@ -192,7 +194,8 @@ function statement_messages(int $userId, string $fromUtc, string $toUtc): array 
 
     if (sent_report_legacy_available()) {
         $st = $db->prepare("SELECT COUNT(*) n, COALESCE(SUM(" . sms_parts_sql('m.content') . "), 0) p FROM outbound_message m
-                            WHERE m.sender_user_id = ? AND m.sent_at >= ? AND m.sent_at < ? AND m.status IN ('sent','delivered')");
+                            WHERE m.sender_user_id = ? AND m.sent_at >= ? AND m.sent_at < ? AND m.status IN ('sent','delivered')
+                              AND (m.content IS NULL OR m.content NOT LIKE " . $db->quote(LOGIN_CODE_TEXT_PREFIX . '%') . ')');
         $st->execute([$userId, $fromUtc, $toUtc]);
         $r = $st->fetch();
         if ($r && (int)$r['n'] > 0) {

@@ -10,10 +10,11 @@ $lcMode = low_credit_mode($lowCreditPrefs);
 $lcDefault = low_credit_default();
 // Fields of the «آستانه‌ی اختصاصی» choice start from the default the customer has now.
 $lcFields = $lcMode === 'default'
-    ? ['threshold' => $lcDefault['threshold'], 'sms' => $lcDefault['sms'], 'email' => $lcDefault['email']]
-    : ['threshold' => (int)$lowCreditPrefs['low_credit_threshold'], 'sms' => (bool)$lowCreditPrefs['sms_alert_enabled'], 'email' => (bool)$lowCreditPrefs['email_alert_enabled']];
+    ? ['threshold' => $lcDefault['threshold'], 'step_type' => $lcDefault['step_type'], 'step_value' => $lcDefault['step_value'], 'sms' => $lcDefault['sms'], 'email' => $lcDefault['email']]
+    : ['threshold' => (int)$lowCreditPrefs['low_credit_threshold'], 'step_type' => (string)$lowCreditPrefs['low_credit_step_type'],
+       'step_value' => (int)$lowCreditPrefs['low_credit_step_value'], 'sms' => (bool)$lowCreditPrefs['sms_alert_enabled'], 'email' => (bool)$lowCreditPrefs['email_alert_enabled']];
 $lcDefaultLabel = $lcDefault['enabled']
-    ? to_persian_digits(number_format($lcDefault['threshold'])) . ' ریال'
+    ? low_credit_limit_label($lcDefault['threshold'], $lcDefault['step_type'], $lcDefault['step_value'])
     : 'فعلاً خاموش';
 ?>
 <form method="post" style="margin-top:var(--sp-3)" data-low-credit-form>
@@ -32,6 +33,10 @@ $lcDefaultLabel = $lcDefault['enabled']
         </select>
       </label>
       <label data-low-credit-custom>آستانه‌ی اعتبار کم (ریال) <input type="text" name="low_credit_threshold" class="ltr" inputmode="numeric" value="<?= e((string)$lcFields['threshold']) ?>" <?= $lowCreditDisabled ?>></label>
+      <?php
+      [$lcsPrefix, $lcsType, $lcsValue, $lcsDisabled, $lcsAttr] = ['low_credit_', $lcFields['step_type'], $lcFields['step_value'], $lowCreditDisabled, 'data-low-credit-custom'];
+      require __DIR__ . '/low_credit_step_fields.php';
+      ?>
     </div>
   </div>
   <div class="form-section">
@@ -42,7 +47,7 @@ $lcDefaultLabel = $lcDefault['enabled']
       <label class="span-2">موبایل اعلان <input type="text" name="alert_mobile" class="ltr" inputmode="tel" value="<?= e((string)$lowCreditPrefs['alert_mobile']) ?>" maxlength="20" <?= $lowCreditDisabled ?>></label>
       <label class="span-2">ایمیل اعلان <input type="email" name="alert_email" class="ltr" value="<?= e((string)$lowCreditPrefs['alert_email']) ?>" maxlength="190" <?= $lowCreditDisabled ?>></label>
     </div>
-    <p class="hint">موبایل و ایمیل خالی = همان موبایل و ایمیل صاحب حساب. اعلان داخل پنل همیشه ثبت می‌شود. هزینه‌ی پیامک هشدار از اعتبار حساب کسر می‌شود.</p>
+    <p class="hint">موبایل و ایمیل خالی = همان موبایل و ایمیل صاحب حساب. اعلان داخل پنل همیشه ثبت می‌شود. هزینه‌ی پیامک هشدار از اعتبار حساب کسر می‌شود و در گزارش مالی می‌آید؛ خود پیامک در گزارش ارسال نمایش داده نمی‌شود.</p>
   </div>
   <?php if ($lowCreditDisabled === ''): ?><div class="form-actions"><button class="btn btn-primary">ذخیره‌ی تنظیمات</button></div><?php endif; ?>
 </form>

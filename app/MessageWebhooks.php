@@ -46,11 +46,13 @@ function webhook_emit_delivery_state(string $source, int $rowId, string $state, 
     try {
         $eventType = $state === 'delivered' ? WebhookEvents::MESSAGE_DELIVERED : WebhookEvents::MESSAGE_UNDELIVERED;
         if ($source === 'attempt') {
-            $st = db()->prepare('SELECT id, organization_id, reference_type, reference_id, destination, originator, provider_message_id
+            $channel = send_channel_column_available('ellsms_message_attempts') ? ', send_channel' : '';
+            $st = db()->prepare('SELECT id, organization_id, reference_type, reference_id, destination, originator, provider_message_id' . $channel . '
                                  FROM ellsms_message_attempts WHERE id = ?');
             $st->execute([$rowId]);
             $row = $st->fetch();
-            if (!$row) return;
+            // Sign-in codes, low-credit alerts and «۱۱» confirmations are the platform's, not the customer's sends.
+            if (!$row || attempt_is_admin_only($row)) return;
             $organizationId = (int)($row['organization_id'] ?? 0);
             $resourceType = 'message_attempt';
             $data = [

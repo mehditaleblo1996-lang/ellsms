@@ -172,7 +172,7 @@ function status_report_filters(array $query, bool $isAdmin, string $today): arra
         'operator' => mb_substr(trim((string)($query['operator'] ?? '')), 0, 120),
         'encoding' => isset(STATUS_REPORT_ENCODINGS[$encoding]) ? $encoding : '',
         'parts' => $parts >= 1 && $parts <= 255 ? $parts : 0,
-        'channel' => isset(SEND_CHANNELS[$channel]) ? $channel : '',
+        'channel' => isset(send_channels_for_viewer($isAdmin)[$channel]) ? $channel : '',
         'vip' => $isAdmin ? vip_filter_from($query) : '',
         'notice' => $notice,
     ];
@@ -315,7 +315,7 @@ function status_report_cells(array $f, array $scope, bool $hideRemoved, bool $sh
         [$filterSql, $filterParams] = status_report_filter_sql($f, 'sender', 'operator', 'encoding', 'parts', 'channel');
         $w .= $filterSql;
         array_push($p, ...$filterParams);
-        if ($hideRemoved) $w .= " AND hidden = 0 AND channel <> 'optout'";
+        if ($hideRemoved) $w .= ' AND hidden = 0 AND channel NOT IN ' . admin_only_send_channels_sql();
         $st = db()->prepare("SELECT period_date d, status st, SUM(message_count) c, SUM(message_count * parts) p
                              FROM ellsms_operator_report_daily WHERE {$w} GROUP BY period_date, status");
         $st->execute($p);
@@ -329,7 +329,7 @@ function status_report_cells(array $f, array $scope, bool $hideRemoved, bool $sh
     foreach (operator_report_unbuilt_spans($f['from'], $f['to'], array_keys($built)) as [$spanFrom, $spanTo]) {
         foreach (status_report_utc_pieces($spanFrom, $spanTo) as [$fromUtc, $toUtcExclusive, $offset]) {
             foreach (operator_report_raw_rows($fromUtc, $toUtcExclusive, $scope, null, null, $hideRemoved, true, $offset) as $r) {
-                if ($hideRemoved && ((int)$r['hid'] === 1 || (string)$r['ch'] === 'optout')) continue;
+                if ($hideRemoved && ((int)$r['hid'] === 1 || in_array((string)$r['ch'], ADMIN_ONLY_SEND_CHANNELS, true))) continue;
                 $row = [
                     'sender' => (string)$r['snd'],
                     'operator' => operator_report_row_operator($r, $names, $byPrefix),
@@ -344,7 +344,7 @@ function status_report_cells(array $f, array $scope, bool $hideRemoved, bool $sh
     }
 
     // 3. Recipients the panel dropped before sending.
-    foreach (status_report_drops($f, $scope) as $r) {
+    foreach (status_report_drops($f, $scope, $hideRemoved) as $r) {
         status_report_add($cells, status_report_period_key((string)$r['d'], $f['granularity']), status_report_drop_column((string)$r['reason']), (int)$r['c'], (int)$r['p']);
     }
 
@@ -423,11 +423,11 @@ function status_report_utc_pieces(string $from, string $to, string $zone = 'Asia
  * @param array{members:?list<int>,bulk_org:int,bulk_user:int} $scope
  * @return list<array{d:string,reason:string,c:int,p:int}>
  */
-function status_report_drops(array $f, array $scope): array {
+function status_report_drops(array $f, array $scope, bool $hideAdminOnly = false): array {
     if (!send_drops_available()) return [];
     $out = [];
     foreach (status_report_utc_pieces($f['from'], $f['to']) as [$fromUtc, $toUtcExclusive, $offset]) {
-        array_push($out, ...status_report_drops_window($f, $scope, $fromUtc, $toUtcExclusive, $offset));
+        array_push($out, ...status_report_drops_window($f, $scope, $fromUtc, $toUtcExclusive, $offset, $hideAdminOnly));
     }
     return $out;
 }
@@ -438,9 +438,10 @@ function status_report_drops(array $f, array $scope): array {
  * @param array{members:?list<int>,bulk_org:int,bulk_user:int} $scope
  * @return list<array{d:string,reason:string,c:int,p:int}>
  */
-function status_report_drops_window(array $f, array $scope, string $fromUtc, string $toUtcExclusive, int $offset): array {
+function status_report_drops_window(array $f, array $scope, string $fromUtc, string $toUtcExclusive, int $offset, bool $hideAdminOnly = false): array {
     $p = [$fromUtc, $toUtcExclusive];
     $w = 'sd.created_at >= ? AND sd.created_at < ?';
+    if ($hideAdminOnly) $w .= ' AND sd.channel NOT IN ' . admin_only_send_channels_sql();
     if ($scope['members'] !== null) {
         $who = $scope['members'] === [] ? '1=0' : 'sd.user_id IN (' . implode(',', array_fill(0, count($scope['members']), '?')) . ')';
         array_push($p, ...array_map('intval', $scope['members']));

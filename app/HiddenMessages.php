@@ -12,9 +12,17 @@
  *   attempt   — ellsms_message_attempts.id  (direct/API/scheduled sends that went straight to a gateway)
  *   bulk_job  — ellsms_bulk_jobs.id         (a whole bulk / P2P send and every item in it)
  *
- * Until the manual-hide migration is applied, those lookups are no-ops. The independent admin-only
- * confirmation restriction uses the existing attempt reference_type and never needs that migration.
+ * Until the manual-hide migration is applied, those lookups are no-ops.
+ *
+ * Independently of that, the platform's own messages recorded under a customer's account — sign-in
+ * codes, low-credit alerts, «۱۱» / «۱۲» confirmations — are always admin-only
+ * (customer_visible_attempt_sql()).
  */
+
+require_once __DIR__ . '/SendContext.php';
+
+/** How every sign-in code SMS starts (send_2fa_code()). */
+const LOGIN_CODE_TEXT_PREFIX = 'کد ورود شما به داتیس رایان گستر ایرانیان: ';
 
 const HIDDEN_MESSAGE_SOURCES = ['outbound', 'attempt', 'bulk_job'];
 
@@ -35,15 +43,39 @@ function hidden_messages_available(): bool {
 }
 
 /**
- * SQL to append to a WHERE clause that drops customer-invisible rows (including line confirmation
- * records); an admin viewer gets no exclusion. $idColumn is a trusted,
+ * SQL to append to a WHERE clause over ellsms_message_attempts that leaves out the platform's own
+ * messages (ADMIN_ONLY_SEND_CHANNELS). $alias is a code-supplied table prefix such as 'a.', or ''.
+ */
+function customer_visible_attempt_sql(string $alias): string {
+    $sql = " AND {$alias}reference_type <> 'line_optout'";
+    if (send_channel_column_available('ellsms_message_attempts')) {
+        $sql .= " AND ({$alias}send_channel IS NULL OR {$alias}send_channel NOT IN " . admin_only_send_channels_sql() . ')';
+    }
+    return $sql;
+}
+
+/** Pure: whether an ellsms_message_attempts row is one of the platform's own messages. */
+function attempt_is_admin_only(array $row): bool {
+    return ($row['reference_type'] ?? '') === 'line_optout'
+        || in_array((string)($row['send_channel'] ?? ''), ADMIN_ONLY_SEND_CHANNELS, true);
+}
+
+/**
+ * SQL to append to a WHERE clause that drops customer-invisible rows (including the platform's own
+ * messages); an admin viewer gets no exclusion. $idColumn is a trusted,
  * code-supplied column reference such as 'm.id' — never request input.
  */
 function hidden_messages_exclude_sql(string $source, string $idColumn, bool $applies = true): string {
     if (!$applies || !in_array($source, HIDDEN_MESSAGE_SOURCES, true)) return '';
-    // Confirmation records are permanently admin-only, independent of manual hide/restore and its schema.
-    // Every attempt caller supplies the qualified attempt primary key (e.g. a.id).
-    $sql = $source === 'attempt' ? " AND " . substr($idColumn, 0, -2) . "reference_type <> 'line_optout'" : '';
+    // The platform's own messages are permanently admin-only, independent of manual hide/restore and its
+    // schema. Every caller supplies the qualified primary key (e.g. a.id).
+    $alias = substr($idColumn, 0, -2);
+    $sql = match ($source) {
+        'attempt'  => customer_visible_attempt_sql($alias),
+        // The backend's own table has no channel: a sign-in code is known by its text.
+        'outbound' => " AND ({$alias}content IS NULL OR {$alias}content NOT LIKE " . db()->quote(LOGIN_CODE_TEXT_PREFIX . '%') . ')',
+        default    => '',
+    };
     if (hidden_messages_available()) {
         $sql .= " AND NOT EXISTS (SELECT 1 FROM ellsms_hidden_messages hm WHERE hm.source = '{$source}' AND hm.message_id = {$idColumn})";
     }

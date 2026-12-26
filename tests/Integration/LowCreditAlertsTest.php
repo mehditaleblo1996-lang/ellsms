@@ -224,6 +224,97 @@ final class LowCreditAlertsTest extends IntegrationTestCase
         $this->assertCount(2, $this->smsTo($o['mobile']));
     }
 
+    private function setBalance(array $o, int $balance): void
+    {
+        db()->prepare('UPDATE ellsms_wallet_accounts SET available_balance = ? WHERE user_id = ?')->execute([$balance, $o['owner']]);
+    }
+
+    /** Runs a pass at each balance; returns how many SMS were sent after each. */
+    private function smsCountsAt(array $o, array $balances): array
+    {
+        $counts = [];
+        foreach ($balances as $balance) {
+            $this->setBalance($o, $balance);
+            $this->runAlerts();
+            $counts[] = count($this->smsTo($o['mobile']));
+        }
+        return $counts;
+    }
+
+    public function testTheLevelsOfAnAmountAndAPercentStep(): void
+    {
+        $this->assertSame(5_000_000, low_credit_step_size(20_000_000, 'percent', 25));
+        $this->assertSame(5_000_000, low_credit_step_size(20_000_000, 'amount', 5_000_000));
+        $this->assertSame(0, low_credit_step_size(20_000_000, 'none', 5));
+        $this->assertGreaterThan(0, low_credit_step_size(PHP_INT_MAX, 'percent', 99), 'no overflow');
+        foreach ([[20_000_000, null], [19_999_999, 20_000_000], [15_000_000, 20_000_000], [14_999_999, 15_000_000],
+                  [5_000_000, 10_000_000], [4_999_999, 5_000_000], [0, 5_000_000], [-10, 5_000_000]] as [$balance, $level]) {
+            $this->assertSame($level, low_credit_level_crossed($balance, 20_000_000, 5_000_000), "balance {$balance}");
+        }
+        $this->assertSame(10_000_000, low_credit_level_crossed(0, 20_000_000, 10_000_000), 'zero itself is not a level');
+        $this->assertSame(20_000_000, low_credit_level_crossed(3, 20_000_000, 0));
+    }
+
+    public function testAStepAlertsOncePerLevelAndNotByTime(): void
+    {
+        $o = $this->makeOrganization(25_000_000);
+        $save = ['low_credit_mode' => 'custom', 'low_credit_threshold' => '20,000,000', 'sms_alert_enabled' => 1,
+                 'low_credit_step_type' => 'amount', 'low_credit_step_amount' => '۵,۰۰۰,۰۰۰'];
+        $this->assertTrue(profile_notifications_save($o['org'], $save, 1)['ok']);
+
+        $this->assertSame([0, 1, 1, 2], $this->smsCountsAt($o, [20_000_000, 19_000_000, 15_000_000, 14_000_000]));
+        $this->agePreviousAlert($o['org'], 24 * 30);
+        $this->assertSame([2], $this->smsCountsAt($o, [14_000_000]), 'no reminder however long it stays there');
+        $this->assertSame([3, 3], $this->smsCountsAt($o, [2_000_000, 0]), 'two levels in one pass are one SMS');
+        profile_notifications_save($o['org'], $save, 1);
+        $this->assertSame([3], $this->smsCountsAt($o, [0]), 'a plain save does not repeat it');
+        $this->assertStringContainsString('حد هشدار ۵,۰۰۰,۰۰۰ ریال', end($this->telegram)[0], 'the level crossed, not the limit');
+    }
+
+    public function testATopUpReArmsOnlyTheLevelsItRoseAbove(): void
+    {
+        $o = $this->makeOrganization(9_000_000);
+        profile_notifications_save($o['org'], ['low_credit_mode' => 'custom', 'low_credit_threshold' => '20000000', 'sms_alert_enabled' => 1,
+            'low_credit_step_type' => 'percent', 'low_credit_step_percent' => '25'], 1);
+        $this->assertSame([1, 1, 1, 1], $this->smsCountsAt($o, [9_000_000, 10_500_000, 9_900_000, 14_900_000]), 'moving around one level alerts once');
+        $this->assertSame([1, 2], $this->smsCountsAt($o, [16_000_000, 14_000_000]));
+        $this->assertSame([2, 3], $this->smsCountsAt($o, [30_000_000, 19_000_000]), 'above the limit everything starts again');
+    }
+
+    public function testTheDefaultCanHaveAStepAndADryRunFollowsIt(): void
+    {
+        $this->assertTrue(low_credit_default_save(true, '500000', true, false, 1,
+            ['low_credit_default_step_type' => 'percent', 'low_credit_default_step_percent' => '50']));
+        $o = $this->makeDefaultOrganization(400_000);
+        $this->assertContains($o['org'], $this->runAlerts(true)['would_send']);
+        $this->assertSame([1, 1], $this->smsCountsAt($o, [400_000, 300_000]));
+        $this->assertNotContains($o['org'], $this->runAlerts(true)['would_send']);
+        $this->setBalance($o, 200_000);
+        $this->assertContains($o['org'], $this->runAlerts(true)['would_send']);
+        $this->assertSame([2], $this->smsCountsAt($o, [200_000]));
+    }
+
+    public function testALevelIsClaimedOnlyOnce(): void
+    {
+        $o = $this->makeOrganization(10);
+        $this->assertTrue(low_credit_alert_claim_level(db(), $o['org'], 80));
+        $this->assertFalse(low_credit_alert_claim_level(db(), $o['org'], 80), 'a concurrent second claim must lose');
+        $this->assertFalse(low_credit_alert_claim_level(db(), $o['org'], 100));
+        $this->assertTrue(low_credit_alert_claim_level(db(), $o['org'], 60));
+    }
+
+    public function testAStepThatDoesNotFitTheLimitIsRefused(): void
+    {
+        $o = $this->makeOrganization(50);
+        $input = ['low_credit_mode' => 'custom', 'low_credit_threshold' => '20000000'];
+        foreach ([['amount', '0'], ['amount', '20000000'], ['amount', '999999'], ['percent', '4'], ['percent', '100'], ['weekly', '5']] as [$type, $value]) {
+            $step = ['low_credit_step_type' => $type, 'low_credit_step_amount' => $value, 'low_credit_step_percent' => $value];
+            $this->assertSame('invalid_step', profile_notifications_save($o['org'], $input + $step, 1)['reason'], "{$type} {$value}");
+        }
+        $this->assertTrue(profile_notifications_save($o['org'], $input + ['low_credit_step_type' => 'amount', 'low_credit_step_amount' => '1000000'], 1)['ok']);
+        $this->assertFalse(low_credit_default_save(true, '500000', true, false, 1, ['low_credit_default_step_type' => 'amount', 'low_credit_default_step_amount' => '500000']));
+    }
+
     public function testInvalidInputIsRefused(): void
     {
         $o = $this->makeOrganization(50);

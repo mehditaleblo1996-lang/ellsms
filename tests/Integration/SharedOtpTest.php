@@ -351,7 +351,7 @@ final class SharedOtpTest extends IntegrationTestCase
             ['low_credit_mode' => 'custom', 'low_credit_threshold' => '500000', 'sms_alert_enabled' => '1'], $this->userId)['ok']);
     }
 
-    public function testTheLowCreditAlertIsTheCustomersOwnChargedAndReportedSendFromTheSystemLine(): void
+    public function testTheLowCreditAlertIsChargedToTheCustomerAndSentFromTheSystemLine(): void
     {
         $this->makeLowCreditCustomer(100000);
         low_credit_alerts_run();
@@ -371,7 +371,7 @@ final class SharedOtpTest extends IntegrationTestCase
         $st = db()->prepare("SELECT reference_type, send_channel, status, organization_id FROM ellsms_message_attempts WHERE user_id = ?");
         $st->execute([$this->userId]);
         $rows = $st->fetchAll();
-        $this->assertCount(1, $rows, 'one row in the customer\'s sent report');
+        $this->assertCount(1, $rows, 'recorded once, for the admin reports');
         $this->assertSame(['direct_send', 'alert', 'accepted', $this->organizationId],
             [$rows[0]['reference_type'], $rows[0]['send_channel'], $rows[0]['status'], (int)$rows[0]['organization_id']]);
         $this->assertFalse(can_use_originator($this->user(), $this->lineA), 'the system line stays closed to the customer');

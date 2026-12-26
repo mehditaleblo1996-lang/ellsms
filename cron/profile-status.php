@@ -59,6 +59,9 @@ function profile_status_for_organization(int $organizationId): array {
             'mode'      => low_credit_mode($notifications),
             'enabled'   => $lowCreditThreshold > 0,
             'threshold' => $lowCreditThreshold,
+            'step'      => low_credit_mode($notifications) === 'default'
+                ? $lowCreditDefault['step_type'] . ':' . $lowCreditDefault['step_value']
+                : $notifications['low_credit_step_type'] . ':' . $notifications['low_credit_step_value'],
             'email'     => low_credit_mode($notifications) === 'default' ? $lowCreditDefault['email'] : (bool)$notifications['email_alert_enabled'],
             'sms'       => low_credit_mode($notifications) === 'default' ? $lowCreditDefault['sms'] : (bool)$notifications['sms_alert_enabled'],
         ],

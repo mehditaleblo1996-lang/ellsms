@@ -9,7 +9,7 @@
  *     are both recorded as reference_type 'direct_send', so the request context says which it was:
  *     the public API front controller (public/api/index.php) sets 'api', the auto-reply worker
  *     'autoreply', the AI secretary's replies and outreach 'ai', a schedule is 'schedule' by its own
- *     id, and everything else is 'panel'. The
+ *     id, the panel's sign-in codes 'login', and everything else is 'panel'. The
  *     channel is written onto each ellsms_message_attempts row (send_channel) and onto a bulk job
  *     created through the API (ellsms_bulk_jobs.send_channel).
  *
@@ -33,6 +33,7 @@ const SEND_CHANNELS = [
     'ai'        => 'منشی هوشمند',
     'optout'    => 'تأیید لغو / دریافت مجدد (۱۱ / ۱۲)',
     'alert'     => 'هشدار اعتبار کم',
+    'login'     => 'کد ورود به پنل',
     'p2p'       => 'نظیر به نظیر',
     'onetomany' => 'پیامک انبوه',
     'smart'     => 'پیامک هوشمند',
@@ -40,6 +41,22 @@ const SEND_CHANNELS = [
     'bulk'      => 'ارسال حجیم',
     'direct'    => 'پنل / وب‌سرویس (سوابق قدیمی)',
 ];
+
+/**
+ * Channels of the platform's own messages. They are recorded under the customer's account, but only a
+ * platform admin sees them in reports: see customer_visible_attempt_sql() (app/HiddenMessages.php).
+ */
+const ADMIN_ONLY_SEND_CHANNELS = ['optout', 'login', 'alert'];
+
+/** Pure: the send channels a viewer can filter reports by. */
+function send_channels_for_viewer(bool $isAdmin): array {
+    return $isAdmin ? SEND_CHANNELS : array_diff_key(SEND_CHANNELS, array_flip(ADMIN_ONLY_SEND_CHANNELS));
+}
+
+/** SQL list of the admin-only channels, for "col NOT IN (...)". */
+function admin_only_send_channels_sql(): string {
+    return "('" . implode("','", ADMIN_ONLY_SEND_CHANNELS) . "')";
+}
 
 /** Why the panel dropped a recipient before sending. */
 const SEND_DROP_REASONS = ['blacklist', 'optout', 'invalid_sender'];

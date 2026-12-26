@@ -193,6 +193,7 @@ function billing_invoice_create(
 
         $db->prepare('UPDATE ellsms_payments SET invoice_id = ? WHERE id = ?')->execute([$invoiceId, $paymentId]);
 
+        invoice_event_record($invoiceId, 'issued', $userId);
         Logger::info('invoice.issued', ['invoice_id' => $invoiceId, 'invoice_number' => $invoiceNumber, 'payment_id' => $paymentId, 'total_amount' => $totalAmount]);
         Metrics::increment('billing.invoice.issued', 1, ['purpose' => $purpose]);
 
@@ -213,7 +214,9 @@ function billing_invoice_mark_paid(PDO $db, int $invoiceId): bool {
     // invoice must then say paid.
     $st = $db->prepare("UPDATE ellsms_invoices SET status='paid', paid_at=UTC_TIMESTAMP() WHERE id=? AND status IN ('issued','expired')");
     $st->execute([$invoiceId]);
-    return $st->rowCount() > 0;
+    if ($st->rowCount() === 0) return false;
+    invoice_event_record($invoiceId, 'paid');
+    return true;
 }
 
 /** Cancels an unpaid invoice — used when a payment attempt fails/expires (FIN's "failed/cancelled payments" — invoice must NOT be paid). Idempotent: cancelling an already-cancelled/paid invoice is a safe no-op. */
@@ -222,6 +225,7 @@ function billing_invoice_cancel(int $invoiceId, string $reason = ''): bool {
     $st->execute([$invoiceId]);
     $changed = $st->rowCount() > 0;
     if ($changed) {
+        invoice_event_record($invoiceId, 'cancelled', null, $reason);
         Logger::info('invoice.cancelled', ['invoice_id' => $invoiceId, 'reason' => $reason]);
     }
     return $changed;
@@ -476,6 +480,7 @@ function billing_refund_invoice(int $invoiceId, int $actorUserId, string $reason
             (int)$invoice['total_amount'], $walletReversed ? 1 : 0, $reason, $actorUserId, 'invoice_refund:' . $invoiceId,
         ]);
 
+        invoice_event_record($invoiceId, 'refunded', $actorUserId, $reason);
         Logger::info('invoice.refunded', ['invoice_id' => $invoiceId, 'actor_user_id' => $actorUserId, 'wallet_reversed' => $walletReversed, 'amount' => (int)$invoice['total_amount']]);
         audit($actorUserId, 'billing.invoice.refunded', "invoice={$invoice['invoice_number']} amount={$invoice['total_amount']} wallet_reversed=" . ($walletReversed ? '1' : '0') . " reason={$reason}");
 

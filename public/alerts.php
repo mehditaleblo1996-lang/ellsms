@@ -79,9 +79,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($do === 'save_low_credit_default') {
         $ok = low_credit_default_save(
             !empty($_POST['low_credit_default_enabled']), (string)($_POST['low_credit_default_threshold'] ?? ''),
-            !empty($_POST['low_credit_default_sms']), !empty($_POST['low_credit_default_email']), (int)$me['id']
+            !empty($_POST['low_credit_default_sms']), !empty($_POST['low_credit_default_email']), (int)$me['id'], $_POST
         );
-        flash($ok ? 'success' : 'error', $ok ? 'حد پیش‌فرض هشدار اعتبار ذخیره شد.' : 'حد هشدار باید مبلغی بیشتر از صفر (ریال) باشد.');
+        flash($ok ? 'success' : 'error', $ok ? 'حد پیش‌فرض هشدار اعتبار ذخیره شد.' : 'ذخیره نشد: حد هشدار باید بیشتر از صفر (ریال) باشد. فاصله‌ی هشدارها هم باید کمتر از حد باشد و بیش از ' . to_persian_digits((string)LOW_CREDIT_MAX_LEVELS) . ' هشدار نسازد، یا درصدی بین ' . to_persian_digits((string)LOW_CREDIT_MIN_STEP_PERCENT) . ' تا ۹۹ باشد.');
         redirect('/admin/alerts#low-credit');
     }
     redirect('/admin/alerts');
@@ -182,8 +182,8 @@ require __DIR__ . '/../app/views/header.php';
 <div class="card" id="low-credit">
   <h2>هشدار اعتبار کم مشتری‌ها</h2>
   <p class="muted">
-    وقتی اعتبار یک مشتری از این حد کمتر شود به او خبر داده می‌شود: حداکثر هر <?= to_persian_digits((string)low_credit_alert_period_hours()) ?> ساعت یک بار و تا <?= to_persian_digits((string)low_credit_alert_max_count()) ?> بار، تا وقتی حساب را شارژ کند.
-    پیامک هشدار از «خط ارسال‌کننده‌ی پیش‌فرض» (تنظیمات) می‌رود، از اعتبار خود مشتری کسر می‌شود و در گزارش ارسال او می‌آید. هم‌زمان به گفت‌وگوی تلگرام هشدارها هم خبر داده می‌شود.
+    وقتی اعتبار یک مشتری از این حد کمتر شود به او خبر داده می‌شود. با «تکرار هشدار» می‌توانید تعیین کنید بعد از آن با هر چه‌قدر کاهش اعتبار یک هشدار دیگر برود؛ مثلاً زیر ۲۰ میلیون ریال، هر ۵ میلیون ریال یا هر ۲۵ درصد.
+    پیامک هشدار از «خط ارسال‌کننده‌ی پیش‌فرض» (تنظیمات) می‌رود، از اعتبار خود مشتری کسر می‌شود و در گزارش مالی او می‌آید، ولی در گزارش ارسال فقط مدیر آن را می‌بیند. هم‌زمان به گفت‌وگوی تلگرام هشدارها هم خبر داده می‌شود.
     این حد فقط برای مشتری‌هایی است که در <?= to_persian_digits((string)LOW_CREDIT_DEFAULT_ACTIVE_DAYS) ?> روز اخیر گردش اعتبار داشته‌اند. برای تعیین حد جدا برای هر مشتری (یا خاموش کردن آن)، در «کاربران» همان مشتری را باز کنید و به زبانه‌ی هشدار اعتبار بروید.
   </p>
   <p class="muted">
@@ -192,13 +192,19 @@ require __DIR__ . '/../app/views/header.php';
     خاموش <strong><?= to_persian_digits((string)$lowCreditModes['off']) ?></strong>.
     با حد ذخیره‌شده، الان <strong><?= to_persian_digits((string)count($lowCreditBelow)) ?></strong> مشتری از <?= to_persian_digits((string)count($lowCreditCovered)) ?> مشتری فعالِ پیش‌فرض زیر حد هستند<?= $lowCreditDefault['enabled'] ? '' : ' و با روشن کردن هشدار، پیام می‌گیرند' ?>.
   </p>
-  <form method="post" class="toolbar">
+  <form method="post">
     <?= csrf_field() ?><input type="hidden" name="do" value="save_low_credit_default">
-    <label><input type="checkbox" name="low_credit_default_enabled" value="1"<?= $lowCreditDefault['enabled'] ? ' checked' : '' ?>> هشدار پیش‌فرض روشن باشد</label>
-    <label>حد پیش‌فرض (ریال) <input type="text" name="low_credit_default_threshold" class="ltr" inputmode="numeric" value="<?= $lowCreditDefault['threshold'] ?>" size="14"></label>
-    <label><input type="checkbox" name="low_credit_default_sms" value="1"<?= $lowCreditDefault['sms'] ? ' checked' : '' ?>> پیامک</label>
-    <label><input type="checkbox" name="low_credit_default_email" value="1"<?= $lowCreditDefault['email'] ? ' checked' : '' ?>> ایمیل</label>
-    <button class="btn btn-primary">ذخیره</button>
+    <div class="form-grid">
+    <label class="check span-full"><input type="checkbox" name="low_credit_default_enabled" value="1"<?= $lowCreditDefault['enabled'] ? ' checked' : '' ?>> هشدار پیش‌فرض روشن باشد</label>
+    <label>حد پیش‌فرض (ریال) <input type="text" name="low_credit_default_threshold" class="ltr" inputmode="numeric" value="<?= $lowCreditDefault['threshold'] ?>"></label>
+    <?php
+    [$lcsPrefix, $lcsType, $lcsValue, $lcsDisabled, $lcsAttr] = ['low_credit_default_', $lowCreditDefault['step_type'], $lowCreditDefault['step_value'], '', ''];
+    require __DIR__ . '/../app/views/low_credit_step_fields.php';
+    ?>
+    <label class="check"><input type="checkbox" name="low_credit_default_sms" value="1"<?= $lowCreditDefault['sms'] ? ' checked' : '' ?>> پیامک</label>
+    <label class="check"><input type="checkbox" name="low_credit_default_email" value="1"<?= $lowCreditDefault['email'] ? ' checked' : '' ?>> ایمیل</label>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary">ذخیره</button></div>
   </form>
 </div>
 

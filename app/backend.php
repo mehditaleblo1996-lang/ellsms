@@ -1461,14 +1461,16 @@ function send_2fa_code(int $userId, string $mobile): array {
     if ($originator === '') {
         return [false, 'خط ارسال پیش‌فرض تنظیم نشده — از مدیر بخواهید آن را در تنظیمات مشخص کند.'];
     }
-    $text = "کد ورود شما به داتیس رایان گستر ایرانیان: {$code}\nاعتبار کد: ۵ دقیقه";
+    $text = LOGIN_CODE_TEXT_PREFIX . "{$code}\nاعتبار کد: ۵ دقیقه";
 
     // System message — sent under the target user's own id but with role
     // forced to 'admin' here only to bypass dispatch_message()'s credit
     // check, since logging in shouldn't cost the user SMS credit.
     // 'otp' as the message type — again server-determined from the call site, and never selectable
     // by a client (a cheaper OTP tariff must not be reachable by simply claiming the type, STEP 16).
-    [$ok, $info] = dispatch_message(['id' => $userId, 'role' => 'admin', 'credit' => 0], $originator, [$mobile], $text, null, null, null, 'otp');
+    // Channel 'login' keeps the code out of the customer's own reports (ADMIN_ONLY_SEND_CHANNELS).
+    [$ok, $info] = send_context_with(['channel' => 'login'], static fn(): array =>
+        dispatch_message(['id' => $userId, 'role' => 'admin', 'credit' => 0], $originator, [$mobile], $text, null, null, null, 'otp'));
     return [$ok, $ok ? 'کد ارسال شد.' : $info];
 }
 

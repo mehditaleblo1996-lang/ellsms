@@ -339,7 +339,9 @@ SMS parts (بخش)** were رسیده به گوشی, رسیده به مخابرا
 شماره فرستنده نامعتبر (plus در صف ارسال when any wait), with the totals, a bar chart per period, a donut
 of the range, print and a CSV (Excel) download. Filters: organization (admins), sender lines, user,
 language (نوع پیام), operator, year, month, start/end date, part count and send channel (عامل ارسال پیام:
-panel, API, scheduled, auto-reply, AI secretary, p2p, smart, gradual, bulk). Admins see everyone; a customer sees their
+panel, API, scheduled, auto-reply, AI secretary, p2p, smart, gradual, bulk). The platform's own
+messages — sign-in codes, low-credit alerts, «۱۱» confirmations — are in the admins' reports only (migration
+`2027_01_02_login_code_channel.sql`). Admins see everyone; a customer sees their
 organization, without the delivery columns unless they are on delivery-based billing. It reads the
 operator report's daily summary (now with channel and part-count dimensions) and records the recipients
 the panel drops before sending — customer blacklist, opt-outs (11), a disallowed sender line — in
@@ -477,6 +479,13 @@ The panel is Persian (Farsi) and right-to-left throughout — every menu, label,
 - **KYC profile layer** (Users page for admins, Profile page for self-service) — father's name, address, and two document photo uploads (ID card + a second document such as a passport) live entirely in ELLSMS's own tables, layered on top of a granted-access account. ELLSMS does not create or edit the backend's own `user_` row for this — see "Login model" above for why. Photos are stored outside the web root (`storage/kyc/`, gitignored) and served only through `public/kyc-photo.php`, which checks the viewer is either that user or an admin before streaming anything.
 - **SMS-based 2FA** — admin can enable it per user (Users → edit) or for everyone at once (Users → "فعال‌سازی ورود دومرحله‌ای برای همه"). When enabled, a correct password redirects to a 6-digit code sent to the account's `user_.mobile` (5-minute expiry, 5 wrong attempts before being sent back to login, 60-second resend cooldown) before a session is actually created.
 
+## Invoice view and log (مشاهده فاکتور، لاگ فاکتور)
+
+On **گزارش مالی** (`/admin/billing/finance`) each invoice names its user and has a «مشاهده فاکتور» button that
+opens the full invoice of any customer. Under it, platform admins see «لاگ فاکتور»: who issued, viewed, paid,
+enabled, disabled, cancelled or refunded it, when and from which IP. No API route; migration
+`2027_01_02_invoice_events.sql`. See [`docs/financial-commerce.md`](docs/financial-commerce.md).
+
 ## Financial log (تاریخچه مالی)
 
 **«مالی» → «تاریخچه مالی»** (`/financial-log.php`) lists every increase and decrease of the balance with the balance before and after, from the wallet ledger; admins see every account, and can charge or debit one with **«مدیریت اعتبار»** (opened from the «شارژ اعتبار» icon on each row of مدیریت → کاربران). A **bulk send is one row** («هزینه‌ی ارسال گروهی» — the sum of its per-message charges, with the balance before and after the send); the per-message charges stay in the ledger. Every charged bulk send is checked when it finishes or is cancelled (sent = charged = frozen prices, reservation released); a mismatch is flagged on its row and job page (admins), sent to the admins as a panel notification and to the support Telegram group. No API route. Migration `db/migrations/2026_11_17_bulk_billing_issues.sql`. See [`docs/financial-log.md`](docs/financial-log.md).
@@ -506,12 +515,14 @@ change with its estimate; a scheduled one can be cancelled and an applied one **
 
 ## Low-credit alerts (هشدار اعتبار کم)
 
-A customer whose credit drops below a limit is told by SMS and/or email and in the panel, at most once a
-day and three times until it tops up. The platform default limit (off until an admin switches it on) is on
+A customer whose credit drops below a limit is told by SMS and/or email and in the panel: at most once a
+day and three times until it tops up, or — with a step — once for every further amount or percentage the
+credit falls (below 20m, every 5m or every 25%). The platform default limit (off until an admin switches it on) is on
 **هشدارها** (`/admin/alerts`); a platform admin sets a customer's own limit, or switches it off, in
 **کاربران** → the customer → «هشدار اعتبار» (`/users.php?edit=<id>`), and the customer can do the same in
-its profile. The SMS goes out from the default system line, is charged to the customer and appears in its
-reports. The admins' Telegram alert chat is told which customers were alerted. Sent by the `worker` container. No API route; migration `2026_12_26_low_credit_default.sql`.
+its profile. The SMS goes out from the default system line, is charged to the customer and is in its
+financial log, but only admins see the message itself in the reports. The admins' Telegram alert chat is told which customers were alerted. Sent by the `worker` container. No API route; migrations `2026_12_26_low_credit_default.sql` and
+`2027_01_02_low_credit_steps.sql`.
 See [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md).
 
 ## Daily Telegram report (گزارش روزانه‌ی مدیر)

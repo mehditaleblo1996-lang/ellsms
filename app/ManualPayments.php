@@ -657,8 +657,7 @@ function manual_payment_review(int $manualId, string $decision, int $collector, 
             if ($decision === 'reject') {
                 $db->prepare("UPDATE ellsms_payments SET status = 'failed' WHERE id = ? AND status = 'pending'")->execute([(int)$payment['id']]);
                 if (!empty($payment['invoice_id'])) {
-                    $db->prepare("UPDATE ellsms_invoices SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'issued'")
-                       ->execute([(int)$payment['invoice_id']]);
+                    billing_invoice_cancel((int)$payment['invoice_id'], $note);
                 }
             } else {
                 // The credit moves first: a refused transfer (the reseller's balance is short) then
