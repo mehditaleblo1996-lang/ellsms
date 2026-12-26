@@ -10,7 +10,7 @@ if (reseller_brand_for_host() !== null) redirect('/login');
 $registrationOpen = registration_enabled();
 $pageTitle = 'پنل هوشمند پیامک';
 $landingTypography = true;
-$extraStyles = ['/assets/css/home.css', '/assets/css/home-hero.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css', '/assets/css/landing-polish.css', '/assets/css/landing-cloud.css'];
+$extraStyles = ['/assets/css/home.css', '/assets/css/home-hero.css', '/assets/css/landing-products.css', '/assets/css/landing-ai.css', '/assets/css/landing-polish.css', '/assets/css/landing-cloud.css', '/assets/css/landing-anti-slop.css'];
 $metaDescription = 'سامانه پیامکی و بازاریابی، خدمات ابری (VPS، هاست، دامنه و فضای ابری)، هوش مصنوعی و اتوماسیون، خدمات فناوری اطلاعات و تلفن سازمانی VoIP — ارسال مستقیم، دوره‌ای و تدریجی، پیامک هوشمند با قالب پویا، منشی هوشمند با هوش مصنوعی، منشی پیامک خودکار و گزارش لحظه‌ای — همه در یک پنل پیامکی یکپارچه.';
 // «مشتریان و همکاران»: one tile per customer (banks, ministries, companies). The logo is public/assets/img/customers/<slug>.(svg|webp|png|jpg);
 // until a file is there the tile shows a coloured monogram in the bank's colour instead.
@@ -121,7 +121,7 @@ require __DIR__ . '/../app/views/public_header.php';
       </div>
       <div class="hx-view">
         <div class="hx-scene">
-          <img class="hx-scene-img" src="<?= e(asset_url('/assets/img/home/ecosystem-scene.webp')) ?>" width="1487" height="770" alt="پنج ساختمان خدمات داتیس که با کابل‌های نوری به سکوی مرکزی داتیس وصل شده‌اند" fetchpriority="high">
+          <img class="hx-scene-img" src="<?= e(asset_url('/assets/img/home/ecosystem-scene.webp')) ?>" width="1487" height="770" alt="تصویر مفهومی پنج خانواده خدمات داتیس که با کابل‌های نوری به سکوی مرکزی وصل شده‌اند" fetchpriority="high">
           <svg class="hx-wires" viewBox="0 0 1487 770" aria-hidden="true" focusable="false">
             <?php require __DIR__ . '/../app/views/landing_ecosystem_live.php'; ?>
             <g class="hx-wire is-rim"><path class="hx-wire-base" d="<?= $hxRim ?>"/><path class="hx-wire-halo" d="<?= $hxRim ?>" pathLength="100"/><path class="hx-wire-flow" d="<?= $hxRim ?>" pathLength="100"/></g>
@@ -143,6 +143,7 @@ require __DIR__ . '/../app/views/public_header.php';
           <?php endforeach; ?>
         </div>
       </div>
+      <div class="hx-concept-note"><span>تصویر مفهومی ارتباط پنج خدمت داتیس</span><button type="button" class="hx-motion-toggle" aria-pressed="false" data-hx-toggle>توقف حرکت نقشه</button></div>
       <nav class="hx-mobile-products" aria-label="خدمات داتیس">
         <?php foreach ($productsMenu as [$href, $title, , $icon]): ?>
           <a href="<?= e(strstr($href, '#')) ?>"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><?= $icon ?></svg><?= e($title) ?></a>
@@ -191,8 +192,8 @@ require __DIR__ . '/../app/views/public_header.php';
     <div class="dx-show-grid">
       <div class="dx-show-copy lp-reveal">
         <p class="dx-kicker">سامانه پیامکی و بازاریابی</p>
-        <h2 id="product-sms-t">از ارسال انبوه <span class="dx-accent">تا گزارش هر پیام</span>، همان لحظه</h2>
-        <p class="dx-lead">پنل پیامک تحت وب برای ارسال انبوه، شخصی‌سازی‌شده و خودکار؛ از یک پیام تبلیغاتی ساده تا کمپین‌های هدفمند با قالب پویا، زمان‌بندی با تقویم شمسی، منشی هوشمند با هوش مصنوعی و گزارش لحظه‌ای تحویل هر پیام.</p>
+        <h2 id="product-sms-t">از ارسال انبوه <span class="dx-accent">تا پیگیری تحویل هر پیام</span></h2>
+        <p class="dx-lead">پنل پیامک تحت وب برای ارسال انبوه، شخصی‌سازی‌شده و خودکار؛ از یک پیام تبلیغاتی ساده تا کمپین‌های هدفمند با قالب پویا، زمان‌بندی با تقویم شمسی، منشی هوشمند با هوش مصنوعی و گزارش وضعیت تحویل هر پیام.</p>
         <ul class="dx-feats">
           <li><span class="dx-ico"><?= $dxIcon('send') ?></span><div><strong>ارسال انبوه و هدفمند</strong><span>ارسال به فایل مخاطبین، گروه‌ها، ارسال منطقه‌ای و نظیربه‌نظیر با خط اختصاصی.</span></div></li>
           <li><span class="dx-ico"><?= $dxIcon('spark') ?></span><div><strong>پیامک هوشمند با قالب پویا</strong><span>یک قالب بنویسید و برای هر ردیف فایل، پیامی با نام و مبلغ و کد خودش بفرستید.</span></div></li>
@@ -204,7 +205,7 @@ require __DIR__ . '/../app/views/public_header.php';
           <ul>
             <li><?= $dxIcon('chat') ?><div><b>پیامک</b><span>فوری یا زمان‌بندی‌شده، با پیگیری تحویل هر پیام</span></div></li>
             <li><?= $dxIcon('mic') ?><div><b>پیام صوتی</b><span>تماس خودکار روی تلفن ثابت و همراه، بدون نیاز به اینترنت</span></div></li>
-            <li><?= $dxIcon('send') ?><div><b>پیام در بله</b><span>ارزان‌تر از پیامک؛ برای هر کس که در بله نبود، پیامک جایگزین</span></div></li>
+            <li><?= $dxIcon('send') ?><div><b>پیام در بله</b><span>ارسال در بله و امکان پیامک جایگزین برای مخاطبان خارج از بله</span></div></li>
           </ul>
         </div>
         <div class="dx-actions">
@@ -212,15 +213,17 @@ require __DIR__ . '/../app/views/public_header.php';
           <a href="/guide.php" class="btn btn-ghost">راهنمای استفاده</a>
         </div>
       </div>
-      <div class="dx-show-visual lp-reveal" style="--i:1" data-dx-live aria-hidden="true">
+      <div class="dx-show-visual lp-reveal dx-sms-demo" style="--i:1" data-dx-live role="group" aria-label="نمونه نمایشی پیامک هوشمند و گزارش تحویل">
+        <p class="dx-demo-note"><span>نمونهٔ نمایشی پنل</span><small>داده‌ها ساختگی‌اند و آمار ارسال واقعی نیستند.</small></p>
         <div class="dx-ui dx-ui-template">
-          <div class="dx-ui-head"><span class="dx-ui-dots"><i></i><i></i><i></i></span><b>پیامک هوشمند</b></div>
+          <div class="dx-ui-head"><span class="dx-demo-step">۱</span><b>نوشتن قالب پیام</b></div>
           <div class="dx-ui-body">
-            <span class="dx-ui-label">قالب پیام</span>
             <p class="dx-ui-template-text">سلام <b>{نام}</b>، سفارش <b>{کد}</b> شما ارسال شد.</p>
+            <span class="dx-ui-label">ردیف‌های فایل مخاطبان (نمونه)</span>
             <div class="dx-ui-rows">
               <span><b>سارا</b>۴۸۲۱</span><span><b>علی</b>۴۸۲۲</span><span><b>مریم</b>۴۸۲۳</span>
             </div>
+            <div class="dx-ui-result-title"><span class="dx-demo-step">۲</span><b>پیش‌نمایش پیام هر مخاطب</b></div>
             <div class="dx-ui-out">
               <p style="--i:0">سلام <b>سارا</b>، سفارش <b>۴۸۲۱</b> شما ارسال شد.</p>
               <p style="--i:1">سلام <b>علی</b>، سفارش <b>۴۸۲۲</b> شما ارسال شد.</p>
@@ -229,14 +232,12 @@ require __DIR__ . '/../app/views/public_header.php';
           </div>
         </div>
         <div class="dx-ui dx-ui-report">
-          <div class="dx-ui-report-head"><span>نمونه — ارسال امروز</span><b>۱۲٬۴۸۰</b></div>
-          <div class="dx-ui-bars"><i style="--h:45%"></i><i style="--h:70%"></i><i style="--h:52%"></i><i style="--h:88%"></i><i style="--h:64%"></i><i style="--h:96%"></i><i style="--h:78%"></i></div>
+          <div class="dx-ui-report-head"><span class="dx-demo-step">۳</span><strong>پیگیری وضعیت تحویل</strong><small>نمونه</small></div>
+          <div class="dx-ui-row dx-ui-row-label"><span>مخاطب</span><span>وضعیت</span></div>
           <div class="dx-ui-row"><span class="ltr">0912•••4471</span><em class="is-ok">تحویل شد</em></div>
           <div class="dx-ui-row"><span class="ltr">0935•••1187</span><em class="is-ok">تحویل شد</em></div>
           <div class="dx-ui-row"><span class="ltr">0919•••0032</span><em class="is-wait">در حال ارسال</em></div>
         </div>
-        <div class="dx-float dx-float-ok"><span><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><div><b>گزارش تحویل</b>هر پیام، همان لحظه</div></div>
-        <div class="dx-float dx-float-time"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><div><b>زمان‌بندی</b>با تقویم شمسی</div></div>
       </div>
     </div>
   </section>
@@ -272,10 +273,10 @@ require __DIR__ . '/../app/views/public_header.php';
       <div class="dx-show-copy lp-reveal">
         <p class="dx-kicker">هوش مصنوعی و اتوماسیون</p>
         <h2 id="product-ai-t">کارهای تکراری را <span class="dx-accent">به هوش مصنوعی</span> بسپارید</h2>
-        <p class="dx-lead">محتوای تبلیغاتی و پیام‌های کمپین را در چند ثانیه به فارسی روان بسازید و فرآیندهای کسب‌وکار — از ثبت سفارش تا پیگیری مشتری — را خودکار کنید. منشی هوشمند به پیامک‌هایی که به خط شما می‌رسد، از روی اطلاعات کسب‌وکار و جدول‌های خودتان، شبانه‌روزی جواب می‌دهد.</p>
+        <p class="dx-lead">محتوای تبلیغاتی و پیام‌های کمپین را به فارسی آماده کنید و فرآیندهای کسب‌وکار — از ثبت سفارش تا پیگیری مشتری — را خودکار کنید. منشی هوشمند به پیامک‌هایی که به خط شما می‌رسد، از روی اطلاعات کسب‌وکار و جدول‌های خودتان، شبانه‌روزی جواب می‌دهد.</p>
         <ul class="dx-feats is-grid">
           <li><span class="dx-ico"><?= $dxIcon('pen') ?></span><div><strong>تولید محتوا با هوش مصنوعی</strong><span>متن تبلیغاتی، پیامک کمپین، پست شبکه‌های اجتماعی و توضیح محصول، متناسب با لحن برند شما.</span></div></li>
-          <li><span class="dx-ico"><?= $dxIcon('flow') ?></span><div><strong>اتوماسیون فرآیندهای کسب‌وکار</strong><span>گردش‌کارهای خودکار بین فرم، فروشگاه، CRM و پیامک؛ بدون کار دستی و خطای انسانی.</span></div></li>
+          <li><span class="dx-ico"><?= $dxIcon('flow') ?></span><div><strong>اتوماسیون فرآیندهای کسب‌وکار</strong><span>گردش‌کارهای خودکار بین فرم، فروشگاه، CRM و پیامک؛ با کاهش کار دستی و خطای انسانی.</span></div></li>
           <li><span class="dx-ico"><?= $dxIcon('bot') ?></span><div><strong>دستیار و چت‌بات هوشمند</strong><span>پاسخ‌گویی شبانه‌روزی به مشتریان از روی اطلاعات و جدول‌های کسب‌وکار شما.</span></div></li>
           <li><span class="dx-ico"><?= $dxIcon('chart') ?></span><div><strong>گزارش و تحلیل خودکار</strong><span>خلاصه‌ی روزانه‌ی فروش، پیام‌ها و عملکرد، بدون ساختن دستی گزارش.</span></div></li>
         </ul>
@@ -284,17 +285,18 @@ require __DIR__ . '/../app/views/public_header.php';
           <a href="/contact.php" class="btn btn-ghost">درخواست مشاوره</a>
         </div>
       </div>
-      <div class="dx-show-visual lp-reveal" style="--i:1" data-dx-live aria-hidden="true">
+      <div class="dx-show-visual lp-reveal dx-ai-demo" style="--i:1" data-dx-live role="group" aria-label="نمونه نمایشی پاسخ منشی هوشمند">
+        <p class="dx-demo-note"><span>نمونهٔ گفت‌وگو با منشی هوشمند</span><small>محتوای گفتگو و قیمت‌ها صرفاً نمونه‌اند.</small></p>
         <div class="lp-banner-ai">
           <div class="lp-ai-chat">
             <div class="lp-ai-chat-head">
               <span class="lp-ai-orb"><i></i><i></i><svg viewBox="0 0 24 24"><path d="m12 3 1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.5L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg></span>
               <div><b>منشی هوشمند</b><span>پاسخ خودکار روی خط شما</span></div>
-              <em class="lp-ai-live">آنلاین</em>
+              <em class="lp-ai-live">نمونه</em>
             </div>
             <div class="lp-ai-chat-body">
               <p class="lp-ai-msg is-in lp-ai-pop" style="--t:.3s">سلام، کیف چرمی قهوه‌ای موجوده؟ قیمتش چنده؟<small>۲۳:۴۸</small></p>
-              <p class="lp-ai-typing" style="--t:1.1s"><i></i><i></i><i></i></p>
+
               <p class="lp-ai-msg is-out lp-ai-pop" style="--t:2.7s">سلام! بله موجود است. قیمت <b>۱٬۸۵۰٬۰۰۰ تومان</b>. برای سفارش، کد <b>۲۱۴</b> را بفرستید.<small>۲۳:۴۸ · منشی هوشمند</small></p>
             </div>
           </div>
@@ -310,7 +312,7 @@ require __DIR__ . '/../app/views/public_header.php';
     <article id="product-it" class="dx-panel dx-spot lp-reveal" aria-labelledby="product-it-t">
       <?php $renderProdCarousel('it', 'نمایش خدمات فناوری اطلاعات', ['پشتیبانی و پایش شبکه', 'سرور و مجازی‌سازی', 'امنیت و نگهداری']); ?>
       <p class="dx-kicker">خدمات فناوری اطلاعات</p>
-      <h2 id="product-it-t">یک تیم فنی کامل، بدون هزینه‌ی استخدام</h2>
+      <h2 id="product-it-t">یک تیم فنی برای شبکه و زیرساخت</h2>
       <p class="dx-lead">کارشناسان داتیس رایان شبکه، سرورها و نرم‌افزارهای سازمان شما را راه‌اندازی می‌کنند، سالم نگه می‌دارند و در برابر تهدیدها ایمن می‌کنند؛ تا شما فقط روی کسب‌وکارتان تمرکز کنید.</p>
       <ul class="dx-mini">
         <li><?= $dxIcon('net') ?><span><b>پشتیبانی شبکه</b>طراحی، راه‌اندازی و عیب‌یابی شبکه‌ی سیمی و بی‌سیم دفتر و شعب، حضوری و از راه دور.</span></li>
@@ -323,12 +325,12 @@ require __DIR__ . '/../app/views/public_header.php';
     <article id="product-voip" class="dx-panel dx-spot lp-reveal" style="--i:1" aria-labelledby="product-voip-t">
       <?php $renderProdCarousel('voip', 'نمایش خدمات تلفن سازمانی', ['سانترال تحت شبکه', 'منشی گویا و صف تماس', 'شعب، دورکاری و ضبط مکالمات']); ?>
       <p class="dx-kicker">تلفن و ارتباطات سازمانی</p>
-      <h2 id="product-voip-t">هیچ تماس مشتری بی‌پاسخ نماند</h2>
+      <h2 id="product-voip-t">تماس‌های مشتریان را بهتر مدیریت کنید</h2>
       <p class="dx-lead">سیستم تلفن سازمانی مبتنی بر VoIP؛ تماس‌های داخلی و شعب روی بستر اینترنت، منشی تلفنی گویا و صف تماس. داخلی‌ها روی گوشی رومیزی، موبایل یا کامپیوتر، هر جا که تیم شما باشد.</p>
       <ul class="dx-mini">
         <li><?= $dxIcon('phone') ?><span><b>سانترال تحت شبکه (VoIP)</b>راه‌اندازی مرکز تلفن IP، تعریف داخلی‌ها و اتصال به خطوط شهری و سیپ‌ترانک.</span></li>
         <li><?= $dxIcon('menu') ?><span><b>منشی تلفنی و صف تماس</b>پیام خوشامد، منوی گویا («برای فروش ۱ را بگیرید») و توزیع هوشمند تماس‌ها بین کارشناسان.</span></li>
-        <li><?= $dxIcon('branch') ?><span><b>اتصال شعب و دورکاری</b>تماس رایگان بین دفاتر و داخلی روی موبایل برای همکارانی که بیرون از دفترند.</span></li>
+        <li><?= $dxIcon('branch') ?><span><b>اتصال شعب و دورکاری</b>تماس داخلی بین دفاتر و داخلی روی موبایل برای همکارانی که بیرون از دفترند.</span></li>
         <li><?= $dxIcon('rec') ?><span><b>ضبط و گزارش مکالمات</b>ضبط تماس‌ها، گزارش تماس‌های ازدست‌رفته و عملکرد هر داخلی برای کنترل کیفیت.</span></li>
       </ul>
       <a href="/contact.php" class="btn btn-primary">درخواست مشاوره و قیمت</a>
@@ -339,6 +341,22 @@ require __DIR__ . '/../app/views/public_header.php';
 (function () {
   // Showcase visuals and product scenes animate only while on screen; with no IntersectionObserver
   // they simply run.
+  var hero = document.querySelector('.hx-hero');
+  var heroToggle = hero && hero.querySelector('[data-hx-toggle]');
+  if (heroToggle) {
+    var heroPaused = false;
+    var heroMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    function syncHeroMotion() {
+      var paused = heroPaused || heroMotion.matches;
+      hero.classList.toggle('is-user-paused', paused);
+      heroToggle.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      heroToggle.disabled = heroMotion.matches;
+      heroToggle.textContent = heroMotion.matches ? 'حرکت محدود است' : (paused ? 'ادامه حرکت نقشه' : 'توقف حرکت نقشه');
+    }
+    heroToggle.addEventListener('click', function () { heroPaused = !heroPaused; syncHeroMotion(); });
+    if (heroMotion.addEventListener) heroMotion.addEventListener('change', syncHeroMotion); else heroMotion.addListener(syncHeroMotion);
+    syncHeroMotion();
+  }
   var els = document.querySelectorAll('[data-lp-prod-scene], [data-dx-live]');
   if (!('IntersectionObserver' in window)) { els.forEach(function (s) { s.classList.add('is-live'); }); return; }
   var io = new IntersectionObserver(function (entries) {
@@ -354,16 +372,7 @@ require __DIR__ . '/../app/views/public_header.php';
     entries.forEach(function (en) { en.target.classList.toggle('is-paused', !en.isIntersecting); });
   });
   document.querySelectorAll('[data-hx-live]').forEach(function (s) { hx.observe(s); });
-  // Spotlight: cards marked .dx-spot light up under the pointer (--mx/--my, read by home.css).
-  if (window.matchMedia && matchMedia('(hover: hover)').matches) {
-    document.querySelectorAll('.dx-spot, .dx-feats li, .dx-ui, .dx-scene').forEach(function (el) {
-      el.addEventListener('pointermove', function (ev) {
-        var r = el.getBoundingClientRect();
-        el.style.setProperty('--mx', (ev.clientX - r.left).toFixed(0) + 'px');
-        el.style.setProperty('--my', (ev.clientY - r.top).toFixed(0) + 'px');
-      }, { passive: true });
-    });
-  }
+
 })();
 (function () {
   // Scene carousels (IT / telephony panels): the active dot's progress line runs 7 s (CSS) and its
@@ -435,14 +444,12 @@ require __DIR__ . '/../app/views/public_header.php';
       <h2 id="dxCustomersTitle">مشتریان و همکاران</h2>
     </div>
     <?php
-    // One rail of monochrome logos (coloured on hover/focus). It holds the list twice so translating
-    // it by -50% loops seamlessly; only the first copy is exposed to screen readers.
-    $customerRails = [$customers];
+    // A readable directory of the existing customers and partners; no repeated marquee entries.
     $renderCustomer = static function (array $c): void { ?>
           <li class="lp-bank">
             <span class="lp-bank-logo">
               <?php if ($c['logo'] !== null): ?>
-              <img src="<?= e($c['logo']) ?>" alt="لوگوی <?= e($c['name']) ?>" loading="lazy" decoding="async" width="120" height="120">
+              <img src="<?= e($c['logo']) ?>" alt="" loading="lazy" decoding="async" width="120" height="120">
               <?php else: ?>
               <span class="lp-bank-mono" style="--bank:<?= e($c['color']) ?>" aria-hidden="true"><?= e($c['mono']) ?></span>
               <?php endif; ?>
@@ -451,29 +458,10 @@ require __DIR__ . '/../app/views/public_header.php';
           </li>
     <?php };
     ?>
-    <!-- Monochrome logos: every pixel becomes charcoal (#25292d), its darkness becomes opacity (1.3 × (1 − luminance)),
-         so a logo's white square vanishes and the mark stays. Used by .lp-bank-logo img in style.css. -->
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-      <filter id="lp-logo-mono" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
-        <feColorMatrix type="matrix" values="0 0 0 0 .145  0 0 0 0 .161  0 0 0 0 .176  -0.2764 -0.9298 -0.0939 0 1.3"/>
-        <feComposite in2="SourceAlpha" operator="in"/>
-      </filter>
-    </svg>
-    <div class="lp-marquee" data-lp-marquee>
-      <?php foreach ($customerRails as $r => $rail): ?>
-      <div class="lp-marquee-row"<?= $r === 1 ? ' aria-hidden="true"' : '' ?>>
-        <div class="lp-marquee-track">
-          <?php foreach ([0, 1] as $copy): ?>
-          <ul class="lp-marquee-set"<?= $copy === 1 ? ' aria-hidden="true"' : '' ?>>
-            <?php foreach ($rail as $c) $renderCustomer($c); ?>
-          </ul>
-          <?php endforeach; ?>
-        </div>
-      </div>
-      <?php endforeach; ?>
-    </div>
+    <ul class="dx-customer-grid" aria-label="مشتریان و همکاران">
+      <?php foreach ($customers as $c) $renderCustomer($c); ?>
+    </ul>
   </section>
-  <script src="/assets/js/landing-customers.js" defer></script>
 
   <section id="faq" class="dx-section dx-faq" aria-labelledby="dxFaqTitle">
     <div class="dx-faq-head lp-reveal">
@@ -515,10 +503,6 @@ require __DIR__ . '/../app/views/public_header.php';
 
   <section class="dx-section dx-cta-wrap">
     <div class="lp-cta dx-cta lp-reveal">
-      <span class="dx-cta-aura" aria-hidden="true"></span>
-      <span class="dx-cta-grid" aria-hidden="true"></span>
-      <span class="dx-cta-ring" aria-hidden="true"></span>
-      <span class="dx-cta-ring is-2" aria-hidden="true"></span>
       <p class="dx-kicker">گام بعدی</p>
       <h2>برای کسب‌وکار خود، فناوری مناسبش را انتخاب کنید</h2>
       <p>با کارشناسان داتیس گفت‌وگو کنید تا سرویس مناسب شما را پیشنهاد دهند، یا مستقیم وارد پنل پیامک شوید و اولین ارسال خود را انجام دهید.</p>

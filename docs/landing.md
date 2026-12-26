@@ -1,5 +1,20 @@
 # Public home page (`/landing.php`)
 
+> **Current landing refinement:** `landing-anti-slop.css` is the final landing-only layer; the
+> earlier technical descriptions below document the original implementation and source assets.
+> In the current page, the original hero image and the five services, CTAs, FAQ and official
+> contact/legal settings are retained. The hero image is explicitly conceptual and signal animation
+> has a manual pause/resume control with reduced-motion and offscreen handling. The central logo is
+> steady. SMS and AI mock-ups are marked synthetic and are readable without JavaScript; the volume
+> counter, floating chips, pointer spotlight, background waves and CTA aura/rings are removed.
+> The customer directory lists the existing fourteen entries once, in natural colours, without
+> a scrolling rail; customer affiliations were not independently revalidated in this design pass.
+> The established Estedad/Vazirmatn fonts and navy/teal colours remain. Real cloud and IT/VoIP images
+> are the same illustrative photographs; the existing attribution and licence documentation below
+> is retained (photos are not represented as the company's premises). Browser regression:
+> `tests/browser/landing-anti-slop.py` against a test instance via `LANDING_TEST_URL`.
+
+
 The marketing home page that visitors who are not logged in see at the site root. A reseller's own
 host has no landing page: it opens on the login (`reseller_brand_for_host()`).
 
@@ -75,7 +90,7 @@ logged-in panel keeps its own teal glass theme ([panel-ui-review.md](panel-ui-re
 | `#product-cloud` | Showcase: cloud and infrastructure, with the animated rack scene |
 | `#product-ai` | Showcase on a light full-width band (page background with a faint turquoise tint, hairline borders): AI and automation, with the «منشی هوشمند» chat as a light chat window (white card, grey customer bubble, pale-turquoise reply bubble, white chips; colours from the `.lp-body` tokens in `landing-ai.css`) (its button opens `/guide.php#guide-ai-secretary`) |
 | `#product-it`, `#product-voip` | Two companion panels: IT services and enterprise telephony, each with a three-slide animated carousel (below) and four sub-services |
-| `#customers` | «مشتریان و همکاران»: one scrolling rail of monochrome customer logos (see below) |
+| `#customers` | «مشتریان و همکاران»: one static grid of the existing customer logos (see below) |
 | `#faq` | Questions (includes «منشی هوشمند چیست و چه هزینه‌ای دارد؟») |
 | — | Call to action: «مشاوره با کارشناسان» and the panel login |
 
