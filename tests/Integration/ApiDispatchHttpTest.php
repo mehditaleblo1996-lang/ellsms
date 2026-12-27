@@ -134,10 +134,12 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame(1,(int)db()->query('SELECT COUNT(*) FROM ellsms_api_dispatch')->fetchColumn());
         $path='/'.$data['id'].'/state';
         $one='/'.$data['recipients'][99]['id'].'/state';
+        $writeOnly=api_key_create($org,$uid,'send only',[\ApiScopes::MESSAGES_SEND])['raw_key'];
         foreach ([$path,$one] as $p) {
+            self::assertSame(403,$this->request($p,null,$writeOnly)[0]);
             self::assertSame(404,$this->request($p,null,$other)[0]);
             $initial=$this->request($p)[1]['data'];
-            self::assertSame('queued',$initial['state']);
+            self::assertSame('sending',$initial['state']);
             self::assertFalse($initial['final']);
         }
         // Only preallocated ID rows exist. No provider result or delivery status exists yet.
@@ -205,8 +207,8 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame("100\n",file_get_contents($record));
         $state=$this->request($path,[])[1]['data'];
         self::assertSame(98,$state['summary']['sent'],json_encode($state['summary']));
-        self::assertSame(2,$state['summary']['rejected']);
-        self::assertSame('rejected',$this->request($one)[1]['data']['state']);
+        self::assertSame(2,$state['summary']['failed']);
+        self::assertSame('undelivered',$this->request($one)[1]['data']['state']);
         self::assertSame(array_column($data['recipients'],'id'),array_column($state['recipients'],'id'));
         self::assertStringNotContainsString('-20',json_encode($state));
         fwrite(STDOUT,"admission_s=$elapsed\n");
@@ -214,7 +216,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $db=db();
         self::assertSame(2,(int)$db->query("SELECT COUNT(*) FROM ellsms_message_attempts WHERE error_code='-20'")->fetchColumn());
         self::assertSame(1,(int)$db->query("SELECT COUNT(*) FROM ellsms_webhook_events WHERE event_type='message.sent'")->fetchColumn());
-        $expected=array_merge(array_fill(0,98,'sent'),['rejected','rejected']);
+        $expected=array_merge(array_fill(0,98,'sent'),['failed','failed']);
         $this->assertRecipientStates($data,$expected);
         $attempts=$db->query("SELECT id FROM ellsms_message_attempts WHERE status='accepted' ORDER BY id LIMIT 2")->fetchAll(\PDO::FETCH_COLUMN);
         self::assertTrue(gateway_status_record('attempt',(int)$attempts[0],'sent','delivered',null,'DELIVRD'));
@@ -237,10 +239,11 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame(1,$reject['sent_count']);
         self::assertSame(2,$reject['total_count']);
         $optout=$this->request('/'.$reject['recipients'][1]['id'].'/state')[1]['data'];
-        self::assertSame('rejected',$optout['state']);
-        self::assertSame('optout',$optout['recipients'][0]['reason']);
+        self::assertSame('undelivered',$optout['state']);
+        self::assertSame('failed',$optout['recipients'][0]['state']);
+        $this->assertLegacyState($optout);
         $this->worker();
-        self::assertSame('rejected',$this->request('/'.$reject['id'].'/state')[1]['data']['state']);
+        self::assertSame('undelivered',$this->request('/'.$reject['id'].'/state')[1]['data']['state']);
         self::assertSame(9882400,wallet_balance($uid)['available']);
         self::assertSame("100\n1\n",file_get_contents($record));
         $db->exec("CREATE TRIGGER admission_error BEFORE INSERT ON ellsms_api_dispatch FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture'");
@@ -307,7 +310,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         putenv('API_ASYNC_SMS=0');
         $this->api=$this->serve(['-t',__DIR__.'/../../public']);
         self::assertSame([$code,$raw],$this->request('',$body));
-        self::assertSame('rejected',$this->request($one)[1]['data']['state']);
+        self::assertSame('undelivered',$this->request($one)[1]['data']['state']);
         self::assertSame(402,$this->request('',$single)[0]);
         self::assertSame(26,count(file($record)));
         foreach ([$crash,$unknown] as $i=>$message) {
@@ -374,7 +377,8 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $this->worker();
         foreach ([$failed['id'],$failed['recipients'][0]['id']] as $ref) {
             $state=$this->request('/'.$ref.'/state')[1]['data'];
-            self::assertSame('failed',$state['state']);
+            self::assertSame('undelivered',$state['state']);
+            $this->assertLegacyState($state);
             self::assertTrue($state['final']);
             self::assertSame('failed',$state['recipients'][0]['state']);
             self::assertSame(0,$state['summary']['undelivered']);
@@ -390,15 +394,30 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $this->worker();
         $summary=$this->request('/'.$bridge['id'].'/state')[1]['data']['summary'];
         self::assertSame(1,$summary['sent']);
-        self::assertSame(1,$summary['rejected']);
+        self::assertSame(1,$summary['failed']);
         self::assertSame(34,count(file($record)));
         unlink($record);
+    }
+
+    private function assertLegacyState(array $data): void {
+        self::assertSame(['id','send_status','state','final','summary','recipients','created_at'],array_keys($data));
+        self::assertContains($data['send_status'],['sent','partially_sent','failed']);
+        self::assertContains($data['state'],['delivered','partially_delivered','sent','undelivered','sending','cancelled','unknown','not_available']);
+        $summary=array_fill_keys(['delivered','undelivered','sent','failed','unknown','not_available','queued','cancelled'],0);
+        foreach ($data['recipients'] as $recipient) {
+            self::assertSame(['id','destination','state','delivered_at','checked_at'],array_keys($recipient));
+            self::assertArrayHasKey($recipient['state'],$summary);
+            ++$summary[$recipient['state']];
+        }
+        self::assertSame($summary,$data['summary']);
     }
 
     private function assertRecipientStates(array $data,array $states): void {
         [$code,$response]=$this->request('/'.$data['id'].'/state');
         self::assertSame(200,$code);
         $batch=$response['data'];
+        $this->assertLegacyState($batch);
+        self::assertSame($states[0]==='queued'?'sent':'partially_sent',$batch['send_status']);
         self::assertSame($data['id'],$batch['id']);
         self::assertFalse($batch['final']);
         self::assertSame($states,array_column($batch['recipients'],'state'));
@@ -411,7 +430,9 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             self::assertSame(200,$code);
             $single=$response['data'];
             self::assertSame($id,$single['id']);
-            self::assertSame($states[$index],$single['state']);
+            $this->assertLegacyState($single);
+            self::assertSame($states[$index]==='failed'?'failed':'sent',$single['send_status']);
+            self::assertSame(['queued'=>'sending','failed'=>'undelivered'][$states[$index]] ?? $states[$index],$single['state']);
             self::assertSame(!in_array($states[$index],['queued','sent'],true),$single['final']);
             self::assertSame([$batch['recipients'][$index]],$single['recipients']);
         }
@@ -447,6 +468,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         foreach ([$id,$response['data']['recipients'][0]['id']] as $ref) {
             $state=$this->request('/'.$ref.'/state')[1]['data'];
             self::assertSame('unknown',$state['state']);
+            $this->assertLegacyState($state);
             self::assertFalse($state['final']);
             self::assertSame($ref,$state['id']);
         }

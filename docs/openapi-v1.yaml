@@ -257,18 +257,17 @@ components:
 
     RecipientState:
       type: string
-      enum: [delivered, undelivered, sent, failed, rejected, queued, cancelled, unknown, not_available]
+      enum: [delivered, undelivered, sent, failed, queued, cancelled, unknown, not_available]
     OverallState:
       type: string
-      enum: [delivered, partially_delivered, sent, undelivered, rejected, failed, queued, sending, cancelled, unknown, not_available]
+      enum: [delivered, partially_delivered, sent, undelivered, sending, cancelled, unknown, not_available]
     StateSummary:
       type: object
-      description: Counts by state. The rejected count is present only for direct sends with rejections.
+      description: Count of recipients per RecipientState (every key always present)
       properties:
         delivered: { type: integer }
         undelivered: { type: integer }
         sent: { type: integer }
-        rejected: { type: integer }
         failed: { type: integer }
         unknown: { type: integer }
         not_available: { type: integer }
@@ -280,7 +279,6 @@ components:
         id: { type: string, nullable: true, description: "The message's own random 15-digit id — the number the panel's send report shows for its row; accepted as {id} by /messages/{id}/state. Null for a recipient without a transport row." }
         destination: { type: string }
         state: { $ref: '#/components/schemas/RecipientState' }
-        reason: { type: string, description: Normalized rejection reason }
         delivered_at: { type: string, nullable: true, description: UTC }
         checked_at: { type: string, nullable: true, description: UTC — the delivery poller's last check }
 
@@ -291,9 +289,9 @@ components:
           type: object
           properties:
             id: { type: string }
-            send_status: { type: string, enum: [sent, partially_sent, failed, queued, unknown, rejected] }
+            send_status: { type: string, enum: [sent, partially_sent, failed] }
             state: { $ref: '#/components/schemas/OverallState' }
-            final: { type: boolean, description: true once nothing is queued or sent-awaiting-report — stop polling }
+            final: { type: boolean, description: "false while queued, awaiting delivery or pending dispatch reconciliation" }
             summary: { $ref: '#/components/schemas/StateSummary' }
             recipients: { type: array, items: { $ref: '#/components/schemas/Recipient' } }
             created_at: { type: string, format: date-time }

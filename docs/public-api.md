@@ -270,9 +270,9 @@ With API_ASYNC_SMS=1, direct sends via HTTP, SMPP and Bale return 201 after dura
 In this mode, `status: "sent"` and `message: "ارسال شد"` acknowledge queue admission only. Gateway acceptance and delivery require a separate status check.
 `sent_count` counts admissions. Both `sent_by_channel` values remain zero on the initial receipt because no gateway has confirmed acceptance yet. Each recipient has only `destination` and `id`. A retry with the same body and an unexpired key returns the exact original JSON, including the previous format for older receipts.
 GET or POST /messages/{id}/state
-returns queued with final=false until dispatch. A 100-recipient job with two provider rejections
-then reports 98 sent and 2 rejected. Use the unchanged request or recipient IDs. Malformed numbers are
-omitted. Repeated normalized numbers return 422. The state endpoint reports opt-outs as rejected with reason optout. Full business refusal at admission returns 402 invalid_request with error.resource_id,
+returns overall `sending`, recipient `queued` and `final=false` until dispatch. While dispatch is pending or ambiguous, `send_status: sent` retains the queue receipt meaning. Check `state` and `final` for the outcome. A 100-recipient job with two provider rejections
+then reports 98 sent and 2 failed. Use the unchanged request or recipient IDs. Malformed numbers are
+omitted. Repeated normalized numbers return 422. The state endpoint counts opt-outs as failed. Full business refusal at admission returns 402 invalid_request with error.resource_id,
 validation errors 422 and quota limits 429. Ambiguous sends require reconciliation and must not be resent.
 Bale fallback requires a definitive rejection. Without this flag, the existing synchronous response applies.
 `originator` may be omitted to use the organization's configured
@@ -407,16 +407,15 @@ Recipient `state`:
 | `delivered` | the operator reported it delivered |
 | `undelivered` | the operator reported failed / rejected / expired / undelivered (`docs/delivery-states.md`) |
 | `sent` | handed to the operator, final report not in yet |
-| `failed` | never handed to the operator |
-| `rejected` | denied before dispatch or declined by the provider |
+| `failed` | not accepted, including opt-outs and gateway refusals. A single failed attempt rolls up to undelivered |
 | `queued` | not sent yet (a queued SMS, a bulk item still in the queue, an OTP still sending) |
 | `cancelled` | a bulk item cancelled before sending |
 | `unknown` | the provider's own «unknown» or a dispatch awaiting manual review (final=false) |
 | `not_available` | no delivery report exists — sent over Bale, through a gateway without delivery reports, or no transport record found |
 
 The overall `state` rolls these up: `delivered`, `partially_delivered`, `sent`, `undelivered`,
-`unknown`, `not_available`, plus `sending` for a bulk job still being sent (and `cancelled` for one
-whose items were all cancelled). `final` is `true` once nothing is `queued` or `sent` (for a bulk
+`unknown`, `not_available`, plus `sending` for pending direct or bulk sends (and `cancelled` for one
+whose items were all cancelled). `final` is `true` once no dispatch requires reconciliation and nothing is `queued` or `sent` (for a bulk
 job: also the job is no longer `pending`/`processing`). `delivered_at` and `checked_at` (the poller's
 last check) are UTC.
 
