@@ -249,6 +249,8 @@ services:
       - ./:/var/www/html
     networks:
       - backend_net
+    # Override the Apache image's SIGWINCH for the PHP CLI supervisor.
+    stop_signal: SIGTERM
     stop_grace_period: 65m
     healthcheck:
       test: ["CMD", "php", "/var/www/html/cron/api-dispatch.php", "--health"]

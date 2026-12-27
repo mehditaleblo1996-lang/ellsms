@@ -171,7 +171,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             self::assertSame(1,$this->health(1)['sending_jobs']);
             $this->worker(2);
         } finally {
-            proc_terminate($supervisor);
+            proc_terminate($supervisor,SIGTERM);
             self::assertSame(0,proc_close($supervisor));
             putenv('API_ASYNC_SMS=1');
         }
@@ -180,9 +180,22 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         try {
             for ($i=0;$i<100 && !is_file(sys_get_temp_dir().'/ellsms-api-dispatch.ready');++$i) usleep(30000);
             self::assertTrue($this->health(0)['healthy']);
+            // The Apache image's default stop signal leaves this CLI supervisor polling.
+            $heartbeat=sys_get_temp_dir().'/ellsms-api-dispatch.ready';
+            $before=filemtime($heartbeat);
+            self::assertTrue(proc_terminate($supervisor,SIGWINCH));
+            for ($i=0;$i<100;++$i) {
+                usleep(30000);
+                clearstatcache(true,$heartbeat);
+                if (is_file($heartbeat) && filemtime($heartbeat)>$before) break;
+            }
+            self::assertLessThan(100,$i,'Expected another completed poll after WINCH');
+            self::assertTrue($this->health(0)['healthy']);
         } finally {
-            proc_terminate($supervisor);
+            $stop=microtime(true);
+            proc_terminate($supervisor,SIGTERM);
             self::assertSame(0,proc_close($supervisor));
+            fwrite(STDOUT,"idle_term_ms=".round(1000*(microtime(true)-$stop))."\n");
         }
         self::assertFalse($this->health(1)['healthy']);
         putenv('API_DISPATCH_MAX_INFLIGHT=3');
