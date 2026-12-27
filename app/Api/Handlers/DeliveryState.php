@@ -110,6 +110,15 @@ function api_state_parse_panel_ref(string $id): ?array {
     return [strtoupper($m[1]) === 'D' ? 'attempt' : 'bulk', (int)$m[2]];
 }
 
+// Queue admission uses the 16-digit batch id as the attempt reference.
+// Keep historical panel, sync and bulk aggregate semantics unchanged.
+function api_state_dispatch_failure(array $row): bool {
+    return ($row['status'] ?? '') === 'failed'
+        && ($row['reference_type'] ?? '') === 'direct_send'
+        && ($row['send_channel'] ?? '') === 'api'
+        && api_message_is_public_id((string)($row['reference_id'] ?? ''));
+}
+
 /**
  * Pure: the /messages/{id}/state body of ONE panel-referenced recipient — the same shape as an API
  * message's, with a single recipient.
@@ -120,7 +129,8 @@ function api_panel_ref_state_body(string $ref, string $sendStatus, string $desti
     return [
         'id'          => $ref,
         'send_status' => $sendStatus,
-        'state'       => in_array($state, ['queued','rejected','unknown'], true) && $sendStatus === $state ? $state : api_overall_state_from_counts($summary),
+        'state'       => (api_state_dispatch_failure($row) || (in_array($state, ['queued','rejected','unknown'], true) && $sendStatus === $state))
+            ? $state : api_overall_state_from_counts($summary),
         'final'       => $sendStatus !== 'unknown' && api_state_is_final_counts($summary),
         'summary'     => $summary,
         'recipients'  => [api_recipient_body($destination, $state, $row)],
@@ -278,7 +288,9 @@ function api_recipient_body(string $destination, string $state, ?array $row): ar
 function api_message_state_body(array $message, array $matched): array {
     $recipients = [];
     $summary = api_state_summary_empty();
+    $dispatchFailed = false;
     foreach ($matched as $destination => $row) {
+        $dispatchFailed = $dispatchFailed || api_state_dispatch_failure($row ?? []);
         // No transport row: sent over Bale, through the legacy backend, or before reports were kept.
         $state = $row === null ? 'not_available' : api_message_recipient_state($row['status'] ?? null, $row['delivery_status'] ?? null);
         $summary[$state] = ($summary[$state] ?? 0) + 1;
@@ -288,7 +300,9 @@ function api_message_state_body(array $message, array $matched): array {
         'id'          => api_message_public_id_of($message),
         'send_status' => (string)$message['status'],
         'state'       => in_array($message['status'], ['queued','unknown'], true)
-            ? $message['status'] : api_overall_state_from_counts($summary),
+            ? $message['status']
+            : ($dispatchFailed && $summary['failed'] + ($summary['rejected'] ?? 0) === count($matched)
+                ? 'failed' : api_overall_state_from_counts($summary)),
         'final'       => $message['status'] !== 'unknown' && api_state_is_final_counts($summary),
         'summary'     => $summary,
         'recipients'  => $recipients,
@@ -404,7 +418,7 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
     if ($source !== 'attempt' && $source !== 'bulk') return null;
     if ($source === 'attempt') {
         // The rows the panel's report lists (sent_report_find()): accepted or refused, with a recipient.
-        $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, error_code, delivery_status, delivered_at, delivery_checked_at, attempted_at
+        $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, error_code, reference_type, reference_id, send_channel, delivery_status, delivered_at, delivery_checked_at, attempted_at
                               FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed','rejected','unknown','queued')" . customer_visible_attempt_sql(''));
         $st->execute([$rowId]);
         $row = $st->fetch();
@@ -440,7 +454,7 @@ function api_message_state_linked_rows(int $apiMessageId): array {
     $ids = api_message_attempt_ids($apiMessageId);
     if ($ids === []) return [];
     $in = implode(',', array_fill(0, count($ids), '?'));
-    $st = db()->prepare("SELECT id, destination, status, error_code, delivery_status, delivered_at, delivery_checked_at, attempted_at
+    $st = db()->prepare("SELECT id, destination, status, error_code, reference_type, reference_id, send_channel, delivery_status, delivered_at, delivery_checked_at, attempted_at
                            FROM ellsms_message_attempts WHERE id IN ({$in})");
     $st->execute($ids);
     return $st->fetchAll();

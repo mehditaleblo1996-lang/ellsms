@@ -7,6 +7,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
     private static string $baseUrl;
     private string $api;
     private string $key;
+    private string $responseBytes;
     private array $procs = [];
 
     private function makeLine(string $line, string $path): void
@@ -60,6 +61,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer '.($key ?? $this->key)]]);
         if ($body !== null) curl_setopt($ch,CURLOPT_POSTFIELDS,json_encode($body));
         $raw=curl_exec($ch);
+        $this->responseBytes=$raw;
         return [curl_getinfo($ch,CURLINFO_HTTP_CODE),json_decode($raw,true,flags:JSON_THROW_ON_ERROR)];
     }
 
@@ -96,12 +98,17 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $elapsed=microtime(true)-$t;
         self::assertSame(201,$code,json_encode($raw,JSON_UNESCAPED_UNICODE));
         self::assertLessThan(2,$elapsed);
+        $receiptBytes=$this->responseBytes;
         $data=$raw['data'];
+        self::assertSame('queued',$data['dispatch_status']);
+        self::assertSame(100,$data['sent_count']);
+        self::assertMatchesRegularExpression('/^[0-9]{16}$/D',$data['id']);
         self::assertSame('sent',$data['status']);
         self::assertSame(100,$data['accepted_count']);
         self::assertSame(0,$data['gateway_accepted_count']);
         self::assertCount(100,array_unique(array_column($data['recipients'],'id')));
         self::assertSame([$code,$raw],$this->request('',$body));
+        self::assertSame($receiptBytes,$this->responseBytes);
         self::assertSame(409,$this->request('',array_replace($body,['content'=>'other']))[0]);
         $path='/'.$data['id'].'/state';
         $one='/'.$data['recipients'][99]['id'].'/state';
@@ -111,10 +118,19 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             self::assertSame('queued',$initial['state']);
             self::assertFalse($initial['final']);
         }
+        // Only preallocated ID rows exist. No provider result or delivery status exists yet.
+        self::assertSame(100,(int)db()->query("SELECT COUNT(*) FROM ellsms_message_attempts
+            WHERE status='queued' AND provider_message_id IS NULL AND gateway_id IS NULL
+            AND delivery_status IS NULL AND completed_at IS NULL")->fetchColumn());
+        $this->assertRecipientStates($data,array_fill(0,100,'queued'));
         self::assertSame('',file_get_contents($record));
         self::assertSame(2,(int)db()->query("SELECT COUNT(*) FROM ellsms_usage_reservations
             WHERE reference_type='api_dispatch' AND status='active' AND expires_at IS NULL")->fetchColumn());
+        $dispatchStart=microtime(true);
         $this->worker();
+        $dispatchSeconds=microtime(true)-$dispatchStart;
+        self::assertGreaterThanOrEqual(2,$dispatchSeconds);
+        fwrite(STDOUT,"worker_s=$dispatchSeconds\n");
         self::assertSame("100\n",file_get_contents($record));
         $state=$this->request($path,[])[1]['data'];
         self::assertSame(98,$state['summary']['sent'],json_encode($state['summary']));
@@ -127,8 +143,17 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $db=db();
         self::assertSame(2,(int)$db->query("SELECT COUNT(*) FROM ellsms_message_attempts WHERE error_code='-20'")->fetchColumn());
         self::assertSame(1,(int)$db->query("SELECT COUNT(*) FROM ellsms_webhook_events WHERE event_type='message.sent'")->fetchColumn());
-        $db->exec("UPDATE ellsms_message_attempts SET delivery_status='delivered' WHERE status='accepted' ORDER BY id LIMIT 1");
-        $db->exec("UPDATE ellsms_message_attempts SET delivery_status='failed' WHERE status='accepted' AND delivery_status='sent' ORDER BY id LIMIT 1");
+        $expected=array_merge(array_fill(0,98,'sent'),['rejected','rejected']);
+        $this->assertRecipientStates($data,$expected);
+        $attempts=$db->query("SELECT id FROM ellsms_message_attempts WHERE status='accepted' ORDER BY id LIMIT 2")->fetchAll(\PDO::FETCH_COLUMN);
+        self::assertTrue(gateway_status_record('attempt',(int)$attempts[0],'sent','delivered',null,'DELIVRD'));
+        self::assertTrue(gateway_status_record('attempt',(int)$attempts[1],'sent','undelivered',null,'UNDELIV'));
+        $expected[0]='delivered';
+        $expected[1]='undelivered';
+        $this->assertRecipientStates($data,$expected);
+        self::assertSame([$code,$raw],$this->request('',$body));
+        self::assertSame($receiptBytes,$this->responseBytes);
+        self::assertSame("100\n",file_get_contents($record));
         $summary=$this->request($path)[1]['data']['summary'];
         self::assertSame(1,$summary['delivered']);
         self::assertSame(1,$summary['undelivered']);
@@ -266,7 +291,22 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $this->worker();
         self::assertSame('unknown',$this->request('/'.$ambiguous['id'].'/state')[1]['data']['state']);
         self::assertSame(32,count(file($record)));
+        $this->assertLostReceipt($record,$uid);
         $gateway=(int)$db->query("SELECT gateway_id FROM ellsms_sms_gateway_send_connectors WHERE endpoint_url LIKE 'http://127.0.0.1:%/sms'")->fetchColumn();
+        // A changed route prevents dispatch. There can be no negative delivery report.
+        $balance=wallet_balance($uid);
+        $failed=$this->request('',['destinations'=>['09121110008'],'content'=>'route-change'])[1]['data'];
+        $db->prepare("UPDATE ellsms_sms_gateways SET config_version=config_version+1 WHERE id=?")->execute([$gateway]);
+        $this->worker();
+        foreach ([$failed['id'],$failed['recipients'][0]['id']] as $ref) {
+            $state=$this->request('/'.$ref.'/state')[1]['data'];
+            self::assertSame('failed',$state['state']);
+            self::assertTrue($state['final']);
+            self::assertSame('failed',$state['recipients'][0]['state']);
+            self::assertSame(0,$state['summary']['undelivered']);
+        }
+        self::assertSame($balance,wallet_balance($uid));
+        self::assertCount(33,file($record));
         $db->prepare("INSERT INTO ellsms_sms_gateway_smpp_connectors (gateway_id,host) VALUES (?,'127.0.0.1')")->execute([$gateway]);
         $db->prepare("UPDATE ellsms_sms_gateways SET protocol='smpp',config_version=config_version+1 WHERE id=?")->execute([$gateway]);
         putenv('SMPP_BRIDGE_URL='.self::$baseUrl);
@@ -277,8 +317,72 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $summary=$this->request('/'.$bridge['id'].'/state')[1]['data']['summary'];
         self::assertSame(1,$summary['sent']);
         self::assertSame(1,$summary['rejected']);
-        self::assertSame(33,count(file($record)));
+        self::assertSame(34,count(file($record)));
         unlink($record);
+    }
+
+    private function assertRecipientStates(array $data,array $states): void {
+        [$code,$response]=$this->request('/'.$data['id'].'/state');
+        self::assertSame(200,$code);
+        $batch=$response['data'];
+        self::assertSame($data['id'],$batch['id']);
+        self::assertFalse($batch['final']);
+        self::assertSame($states,array_column($batch['recipients'],'state'));
+        foreach ($data['recipients'] as $index=>$recipient) {
+            $id=$recipient['id'];
+            self::assertMatchesRegularExpression('/^[0-9]{15}$/D',$id);
+            self::assertSame($id,$batch['recipients'][$index]['id']);
+            self::assertSame($recipient['destination'],$batch['recipients'][$index]['destination']);
+            [$code,$response]=$this->request('/'.$id.'/state');
+            self::assertSame(200,$code);
+            $single=$response['data'];
+            self::assertSame($id,$single['id']);
+            self::assertSame($states[$index],$single['state']);
+            self::assertSame(!in_array($states[$index],['queued','sent'],true),$single['final']);
+            self::assertSame([$batch['recipients'][$index]],$single['recipients']);
+        }
+    }
+
+    private function assertLostReceipt(string $record,int $uid): void {
+        $db=db();
+        $before=wallet_balance($uid);
+        $body=['destinations'=>['09121110007'],'content'=>'accept-before-loss','client_message_id'=>'lost-receipt'];
+        [$status,$response]=$this->request('',$body);
+        $bytes=$this->responseBytes;
+        self::assertSame(201,$status);
+        $id=$response['data']['id'];
+        $held=wallet_balance($uid);
+        self::assertSame($before['reserved']+1200,$held['reserved']);
+        self::assertSame($before['total'],$held['total']);
+        // Reject just the first durable write after a positive provider response.
+        $db->exec("CREATE TRIGGER lose_receipt BEFORE UPDATE ON ellsms_api_dispatch FOR EACH ROW
+            BEGIN IF NEW.phase='received' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='lost receipt'; END IF; END");
+        try {
+            $this->worker(1);
+        } finally {
+            $db->exec('DROP TRIGGER lose_receipt');
+        }
+        self::assertSame("accepted:8181818181\n",file($record)[32]);
+        $expire=$db->prepare("UPDATE ellsms_api_dispatch d JOIN ellsms_api_messages m ON d.message_id=m.id
+            SET d.available_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND
+            WHERE m.public_id=? AND d.phase='sending' AND d.result_json IS NULL");
+        $expire->execute([$id]);
+        self::assertSame(1,$expire->rowCount());
+        $this->worker();
+        $this->worker(2);
+        foreach ([$id,$response['data']['recipients'][0]['id']] as $ref) {
+            $state=$this->request('/'.$ref.'/state')[1]['data'];
+            self::assertSame('unknown',$state['state']);
+            self::assertFalse($state['final']);
+            self::assertSame($ref,$state['id']);
+        }
+        self::assertSame([$status,$response],$this->request('',$body));
+        self::assertSame($bytes,$this->responseBytes);
+        self::assertSame(33,count(file($record)));
+        self::assertSame($held,wallet_balance($uid));
+        $ledger=$db->prepare("SELECT COUNT(*) FROM ellsms_wallet_transactions WHERE reference_type='api_dispatch' AND reference_id=?");
+        $ledger->execute([$id]);
+        self::assertSame(0,(int)$ledger->fetchColumn());
     }
 
     private function serveAsync(): string {

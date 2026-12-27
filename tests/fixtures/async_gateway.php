@@ -20,6 +20,12 @@ if (isset($body['phone_number'])) {
     }
     exit;
 }
+if (($body['contents'][0] ?? '') === 'accept-before-loss') {
+    file_put_contents(getenv('ASYNC_RECORD'), "accepted:8181818181\n", FILE_APPEND | LOCK_EX);
+    header('Content-Type: application/json');
+    echo json_encode(['references'=>[8181818181]]);
+    exit;
+}
 file_put_contents(getenv('ASYNC_RECORD'), count($body['destinations'])."\n", FILE_APPEND | LOCK_EX);
 $mode = $body['contents'][0];
 if ($mode === 'slow') sleep(2);

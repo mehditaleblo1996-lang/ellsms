@@ -243,7 +243,7 @@ components:
       enum: [delivered, undelivered, sent, failed, rejected, queued, cancelled, unknown, not_available]
     OverallState:
       type: string
-      enum: [delivered, partially_delivered, sent, undelivered, rejected, queued, sending, cancelled, unknown, not_available]
+      enum: [delivered, partially_delivered, sent, undelivered, rejected, failed, queued, sending, cancelled, unknown, not_available]
     StateSummary:
       type: object
       description: Counts by state. The rejected count is present only for direct sends with rejections.
