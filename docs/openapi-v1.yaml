@@ -240,13 +240,15 @@ components:
                 properties:
                   destination: { type: string }
                   id: { type: string }
-                  state: { type: string, enum: [queued, rejected] }
             status: { type: string, enum: [sent, partially_sent, failed, queued, unknown] }
             message: { type: string, description: "For asynchronous admission, ارسال شد and status sent acknowledge queue admission only. Gateway acceptance and delivery are separate." }
-            accepted_count: { type: integer }
-            gateway_accepted_count: { type: integer }
-            invalid_count: { type: integer }
-            sent_by_channel: { type: object, additionalProperties: { type: integer } }
+            channel: { type: string, enum: [sms, bale, bale_sms] }
+            sent_by_channel:
+              type: object
+              description: "Both counts are zero on asynchronous receipts pending gateway confirmation."
+              properties:
+                bale: { type: integer }
+                sms: { type: integer }
             sent_count: { type: integer, description: "Queue admissions for asynchronous requests" }
             total_count: { type: integer }
             originator: { type: string }

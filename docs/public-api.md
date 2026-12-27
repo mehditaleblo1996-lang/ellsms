@@ -268,26 +268,25 @@ Returns the caller's own organization (id, name, slug, status). Never any other 
 ```
 With API_ASYNC_SMS=1, direct sends via HTTP, SMPP and Bale return 201 after durable admission.
 In this mode, `status: "sent"` and `message: "ارسال شد"` acknowledge queue admission only. Gateway acceptance and delivery require a separate status check.
-`sent_count` equals `accepted_count`. Admitted recipients have `state: "queued"`. A retry with the same body and an unexpired key returns the exact original JSON, including the previous format for older receipts.
-gateway_accepted_count and both sent_by_channel counts are initially zero. GET or POST /messages/{id}/state
+`sent_count` counts admissions. Both `sent_by_channel` values remain zero on the initial receipt because no gateway has confirmed acceptance yet. Each recipient has only `destination` and `id`. A retry with the same body and an unexpired key returns the exact original JSON, including the previous format for older receipts.
+GET or POST /messages/{id}/state
 returns queued with final=false until dispatch. A 100-recipient job with two provider rejections
 then reports 98 sent and 2 rejected. Use the unchanged request or recipient IDs. Malformed numbers are
-omitted and counted in invalid_count, repeated normalized numbers return 422. Opt-outs are rejected
-with reason optout. Full business refusal at admission returns 402 invalid_request with error.resource_id,
+omitted. Repeated normalized numbers return 422. The state endpoint reports opt-outs as rejected with reason optout. Full business refusal at admission returns 402 invalid_request with error.resource_id,
 validation errors 422 and quota limits 429. Ambiguous sends require reconciliation and must not be resent.
 Bale fallback requires a definitive rejection. Without this flag, the existing synchronous response applies.
 `originator` may be omitted to use the organization's configured
 default. Response:
 ```json
-{ "data": { "id": "4821730095512264", "status": "sent", "sent_count": 1, "total_count": 1, "message": "...",
+{ "data": { "id": "4821730095512264", "status": "sent", "sent_count": 1, "total_count": 1,
+  "channel": "sms", "sent_by_channel": {"bale": 0, "sms": 0}, "message": "ارسال شد",
   "recipients": [ { "destination": "989121234567", "id": "222092113875936" } ] } }
 ```
 `status` is one of `sent`, `partially_sent`, `failed`. This id is the API's OWN resource id
 (`ellsms_api_messages`), independent of the backend platform's own message records.
 
 Optional `"channel"`: `"sms"` (default), `"bale"` or `"bale_sms"` (Bale first, SMS for whoever Bale
-did not accept) — only while the Bale channel is configured (#42, `docs/bale-channel.md`); the response
-then also carries `channel` and `sent_by_channel: {"bale": n, "sms": n}`. Text containing a prohibited
+did not accept; see `docs/bale-channel.md`). The response carries `channel` and `sent_by_channel: {"bale": n, "sms": n}`. Text containing a prohibited
 word (#40) is refused with `422` and `content: ["prohibited_content"]`.
 
 ### `GET /messages/{id}` — scope `messages:read`

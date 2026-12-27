@@ -108,8 +108,7 @@ function api_dispatch_admit(array $principal, array $user, string $line, array $
         if ($status === 'queued') $keys[$number] = 'api_dispatch:' . $attempt;
         $recipientId = message_public_id('attempt', $attempt);
         if (!$recipientId) throw new RuntimeException('Missing recipient ID');
-        $recipients[] = ['destination' => $number, 'id' => $recipientId, 'state' => $status]
-            + ($reason ? ['reason' => $reason] : []);
+        $recipients[] = ['destination' => $number, 'id' => $recipientId];
     }
     if ($error !== null) {
         $db->prepare("UPDATE ellsms_api_messages SET status='failed',error_code='send_failed' WHERE id=?")->execute([$id]);
@@ -125,8 +124,8 @@ function api_dispatch_admit(array $principal, array $user, string $line, array $
                   VALUES (?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP(),?)')->execute([$id,$org,json_encode($plan, JSON_THROW_ON_ERROR)]);
     api_messages_finish($lock, 201, ['data' => [
         'id' => $public, 'status' => 'sent', 'sent_count' => $count,
-        'accepted_count' => $count, 'gateway_accepted_count' => 0, 'total_count' => count($numbers),
-        'invalid_count' => $invalid, 'channel' => $channel, 'sent_by_channel' => ['bale' => 0, 'sms' => 0],
+        'total_count' => count($numbers),
+        'channel' => $channel, 'sent_by_channel' => ['bale' => 0, 'sms' => 0],
         'message' => 'ارسال شد', 'recipients' => $recipients,
     ]], $public);
     Metrics::increment('api.dispatch.admitted', 1);
