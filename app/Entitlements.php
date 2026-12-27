@@ -382,6 +382,13 @@ function usage_release(string $referenceType, string $referenceId, string $limit
  * caller never ends up half-reserved. Returns the same shape as usage_reserve().
  */
 function usage_reserve_messages(int $organizationId, int $count, string $referenceType, string $referenceId): array {
+    // MariaDB snapshot isolation can raise ER_CHECKREAD on a contended counter upsert.
+    // Retry only standalone reservation work, never the caller's larger transaction or transport.
+    if (billing_enabled() && !db()->inTransaction()) {
+        return usage_retry_snapshot_conflict(static fn() => db_transaction(
+            static fn() => usage_reserve_messages($organizationId, $count, $referenceType, $referenceId)
+        ));
+    }
     $monthly = usage_reserve($organizationId, Limits::MONTHLY_MESSAGES, $count, $referenceType, $referenceId);
     if (!$monthly['ok']) {
         return $monthly + ['metric' => Limits::MONTHLY_MESSAGES];
@@ -392,6 +399,18 @@ function usage_reserve_messages(int $organizationId, int $count, string $referen
         return $daily + ['metric' => Limits::DAILY_MESSAGES];
     }
     return ['ok' => true, 'reason' => $monthly['replayed'] ? 'replayed' : 'reserved', 'replayed' => $monthly['replayed']];
+}
+
+/** Only for transaction owners before any external side effect. */
+function usage_retry_snapshot_conflict(callable $work): mixed {
+    for ($retry = 0; ; ++$retry) {
+        try {
+            return $work();
+        } catch (PDOException $e) {
+            if (!in_array((int)($e->errorInfo[1] ?? 0), [1020,1213], true) || db()->inTransaction() || $retry >= 5) throw $e;
+            usleep(random_int(2000, 5000) * (1 << $retry));
+        }
+    }
 }
 
 function usage_commit_messages(string $referenceType, string $referenceId, ?int $actualCount = null): void {

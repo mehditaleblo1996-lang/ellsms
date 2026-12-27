@@ -159,14 +159,15 @@ function api_handle_messages_send(array $ctx): void {
         return;
     }
     // Response helpers echo immediately. Never expose a receipt before COMMIT succeeds.
-    ob_start();
-    try {
-        db_transaction(static fn() => api_messages_dispatch($ctx, true));
-        $receipt = ob_get_contents();
-    } finally {
-        ob_end_clean();
-    }
-    echo $receipt;
+    echo usage_retry_snapshot_conflict(static function () use ($ctx): string {
+        ob_start();
+        try {
+            db_transaction(static fn() => api_messages_dispatch($ctx, true));
+            return (string)ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+    });
 }
 
 function api_messages_dispatch(array $ctx, bool $async): void {

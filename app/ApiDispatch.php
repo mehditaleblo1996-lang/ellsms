@@ -85,6 +85,11 @@ function api_dispatch_admit(array $principal, array $user, string $line, array $
             usage_release_messages(API_DISPATCH_REF, $public);
             $error = 'اعتبار کافی نیست.';
         } else {
+            // The generic lifecycle sweep must never release a live queue or review hold.
+            if (billing_enabled()) {
+                $db->prepare("UPDATE ellsms_usage_reservations SET expires_at=NULL
+                    WHERE reference_type=? AND reference_id=? AND status='active'")->execute([API_DISPATCH_REF,$public]);
+            }
             sms_price_snapshot_record($priced, $org, $uid, API_DISPATCH_REF, $public);
             $error = null;
         }

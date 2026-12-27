@@ -112,6 +112,8 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             self::assertFalse($initial['final']);
         }
         self::assertSame('',file_get_contents($record));
+        self::assertSame(2,(int)db()->query("SELECT COUNT(*) FROM ellsms_usage_reservations
+            WHERE reference_type='api_dispatch' AND status='active' AND expires_at IS NULL")->fetchColumn());
         $this->worker();
         self::assertSame("100\n",file_get_contents($record));
         $state=$this->request($path,[])[1]['data'];
