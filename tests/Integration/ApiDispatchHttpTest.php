@@ -71,7 +71,18 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $uid=(int)$db->lastInsertId();
         $db->prepare('INSERT INTO ellsms_meta(user_id,panel_access,is_admin,originator) VALUES (?,1,0,?)')->execute([$uid,'5000700303']);
         $org=(int)create_organization($uid,'API queue fixture')['organization_id'];
-        return [$uid,api_key_create($org,$uid,'test',[\ApiScopes::MESSAGES_SEND,\ApiScopes::MESSAGES_READ])['raw_key']];
+        $key=api_key_create($org,$uid,'test',[\ApiScopes::MESSAGES_SEND,\ApiScopes::MESSAGES_READ]);
+        return [$uid,$key['raw_key'],$org,$key['id']];
+    }
+
+    private function assertReceipt(array $data): void {
+        self::assertArrayNotHasKey('dispatch_status',$data);
+        self::assertSame('ارسال شد',$data['message']);
+        self::assertSame('sent',$data['status']);
+        self::assertSame($data['sent_count'],$data['accepted_count']);
+        self::assertSame(0,$data['gateway_accepted_count']);
+        self::assertSame(['bale'=>0,'sms'=>0],$data['sent_by_channel']);
+        foreach ($data['recipients'] as $recipient) self::assertSame('queued',$recipient['state']);
     }
 
     public function testAsyncHttp(): void {
@@ -87,7 +98,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
                   'SMS_GATEWAY_MASTER_KEY'=>bin2hex(random_bytes(32)), 'API_RATE_LIMIT_BURST'=>'1000','API_RATE_LIMIT_PER_MINUTE'=>'1000','WEBHOOK_MASTER_KEY'=>base64_encode(random_bytes(32))] as $k=>$v) putenv("$k=$v");
         self::$baseUrl=$this->serve([__DIR__.'/../fixtures/async_gateway.php']);
         $this->api=$this->serve(['-t',__DIR__.'/../../public']);
-        [$uid,$this->key]=$this->tenant();
+        [$uid,$this->key,$org,$keyId]=$this->tenant();
         [, $other]=$this->tenant();
         wallet_credit($uid,10000000,'purchase','test','seed:'.$uid,'seed:'.$uid);
         $this->makeLine('5000700303','/sms');
@@ -100,7 +111,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertLessThan(2,$elapsed);
         $receiptBytes=$this->responseBytes;
         $data=$raw['data'];
-        self::assertSame('queued',$data['dispatch_status']);
+        $this->assertReceipt($data);
         self::assertSame(100,$data['sent_count']);
         self::assertMatchesRegularExpression('/^[0-9]{16}$/D',$data['id']);
         self::assertSame('sent',$data['status']);
@@ -110,6 +121,18 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame([$code,$raw],$this->request('',$body));
         self::assertSame($receiptBytes,$this->responseBytes);
         self::assertSame(409,$this->request('',array_replace($body,['content'=>'other']))[0]);
+        // Fresh fixture only. Model an unexpired receipt issued before the contract change.
+        $oldBody=array_replace($body,['client_message_id'=>'legacy-receipt']);
+        $legacy=$raw;
+        $legacy['data']['dispatch_status']='queued';
+        $legacy['data']['message']='در صف ثبت شد';
+        $oldBytes=json_encode($legacy,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        $lock=idempotency_begin($org,$keyId,'POST /api/v1/messages','legacy-receipt',
+            idempotency_request_hash(json_encode($oldBody)),IDEMPOTENCY_CLIENT_MESSAGE_ID_WINDOW_HOURS);
+        idempotency_complete($lock['id'],201,$oldBytes,'api_message',$data['id']);
+        self::assertSame([201,$legacy],$this->request('',$oldBody));
+        self::assertSame($oldBytes,$this->responseBytes);
+        self::assertSame(1,(int)db()->query('SELECT COUNT(*) FROM ellsms_api_dispatch')->fetchColumn());
         $path='/'.$data['id'].'/state';
         $one='/'.$data['recipients'][99]['id'].'/state';
         foreach ([$path,$one] as $p) {
@@ -315,7 +338,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             $request=['channel'=>$channel,'content'=>$text]+$single;
             [$status,$response]=$this->request('',$request);
             self::assertSame(201,$status);
-            self::assertSame('queued',$response['data']['dispatch_status']);
+            $this->assertReceipt($response['data']);
             self::assertSame($before['reserved']+1800,wallet_balance($uid)['reserved']);
             $this->worker();
             self::assertSame($before['reserved'],wallet_balance($uid)['reserved']);
@@ -348,7 +371,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         putenv('SMPP_BRIDGE_URL='.self::$baseUrl);
         putenv('SMPP_BRIDGE_TOKEN=test-only');
         $bridge=$this->request('',['destinations'=>['09121110003','09121110004'],'content'=>'bridge'])[1]['data'];
-        self::assertSame('queued',$bridge['dispatch_status']);
+        $this->assertReceipt($bridge);
         $this->worker();
         $summary=$this->request('/'.$bridge['id'].'/state')[1]['data']['summary'];
         self::assertSame(1,$summary['sent']);

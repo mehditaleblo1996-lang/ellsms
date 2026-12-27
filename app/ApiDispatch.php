@@ -124,10 +124,10 @@ function api_dispatch_admit(array $principal, array $user, string $line, array $
     $db->prepare('INSERT INTO ellsms_api_dispatch(message_id,organization_id,available_at,created_at,plan_json)
                   VALUES (?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP(),?)')->execute([$id,$org,json_encode($plan, JSON_THROW_ON_ERROR)]);
     api_messages_finish($lock, 201, ['data' => [
-        'id' => $public, 'status' => 'sent', 'dispatch_status' => 'queued', 'sent_count' => $count,
+        'id' => $public, 'status' => 'sent', 'sent_count' => $count,
         'accepted_count' => $count, 'gateway_accepted_count' => 0, 'total_count' => count($numbers),
         'invalid_count' => $invalid, 'channel' => $channel, 'sent_by_channel' => ['bale' => 0, 'sms' => 0],
-        'message' => 'در صف ثبت شد', 'recipients' => $recipients,
+        'message' => 'ارسال شد', 'recipients' => $recipients,
     ]], $public);
     Metrics::increment('api.dispatch.admitted', 1);
 }

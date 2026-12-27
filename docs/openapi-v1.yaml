@@ -16,6 +16,20 @@ security:
   - bearerAuth: []
 
 components:
+  responses:
+    Unauthenticated:
+      description: Missing or invalid credentials
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Not found (including a cross-tenant id)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationFailed:
+      description: Validation failed
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    IdempotencyConflict:
+      description: Idempotency-Key reused with a different request body, or still processing
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
   securitySchemes:
     bearerAuth:
       type: http
@@ -226,13 +240,14 @@ components:
                 properties:
                   destination: { type: string }
                   id: { type: string }
+                  state: { type: string, enum: [queued, rejected] }
             status: { type: string, enum: [sent, partially_sent, failed, queued, unknown] }
-            dispatch_status: { type: string, enum: [queued] }
+            message: { type: string, description: "For asynchronous admission, ارسال شد and status sent acknowledge queue admission only. Gateway acceptance and delivery are separate." }
             accepted_count: { type: integer }
             gateway_accepted_count: { type: integer }
             invalid_count: { type: integer }
             sent_by_channel: { type: object, additionalProperties: { type: integer } }
-            sent_count: { type: integer, description: "Queue admissions when dispatch_status is queued" }
+            sent_count: { type: integer, description: "Queue admissions for asynchronous requests" }
             total_count: { type: integer }
             originator: { type: string }
             destinations: { type: array, items: { type: string } }
@@ -461,7 +476,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/MessageCreateRequest' } }
       responses:
-        "201": { description: Admitted when dispatch_status is queued or sent synchronously, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+        "201": { description: "Queued asynchronously or sent synchronously. An identical retry with a valid existing key replays the original JSON including older response formats.", content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
         "402": { description: Business rejection (e.g. insufficient credit), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         "409": { $ref: '#/components/responses/IdempotencyConflict' }
         "422": { $ref: '#/components/responses/ValidationFailed' }
@@ -1064,18 +1079,3 @@ paths:
         "403": { description: "Rejected — 2005 or 3000", content: { application/json: { schema: { $ref: '#/components/schemas/WebEngageResult' } } } }
         "413": { description: "Rejected — 2007", content: { application/json: { schema: { $ref: '#/components/schemas/WebEngageResult' } } } }
         "429": { description: "Rejected — 2015, retry", content: { application/json: { schema: { $ref: '#/components/schemas/WebEngageResult' } } } }
-
-components:
-  responses:
-    Unauthenticated:
-      description: Missing or invalid credentials
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-    NotFound:
-      description: Not found (including a cross-tenant id)
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-    ValidationFailed:
-      description: Validation failed
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-    IdempotencyConflict:
-      description: Idempotency-Key reused with a different request body, or still processing
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
