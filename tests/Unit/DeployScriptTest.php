@@ -40,7 +40,7 @@ final class DeployScriptTest extends TestCase
             . "cat >/dev/null 2>&1 < /dev/stdin || true\n"
             . "[ -f '{$this->dir}/fail' ] && [ \"\$*\" = \"\$(cat '{$this->dir}/fail')\" ] && exit 17\nexit 0\n");
         chmod($this->dir . '/bin/docker', 0755);
-        $this->running(['app', 'worker', 'status-worker', 'scheduler', 'mysql', 'mongo', 'smpp-bridge', 'tg-worker', 'mock-sms-gateway']);
+        $this->running(['app', 'worker', 'api-dispatch-worker', 'status-worker', 'scheduler', 'mysql', 'mongo', 'smpp-bridge', 'tg-worker', 'mock-sms-gateway']);
 
         $this->sh("git init -q --bare '{$this->dir}/origin.git'");
         $this->sh("git clone -q '{$this->dir}/origin.git' '{$this->work}' 2>/dev/null");
@@ -156,6 +156,36 @@ final class DeployScriptTest extends TestCase
         [, $calls] = $this->deploy();
         $this->assertContains('compose restart worker status-worker scheduler', $calls);
         $this->assertSame([], preg_grep('/build|db-migrate|ellsms_extra|compose run/', $calls), implode("\n", $calls));
+    }
+
+    public function testDispatchChildLoadsNewCodeWithoutRestartingItsSupervisor(): void
+    {
+        $this->firstDeploy();
+        $this->push(['cron/api-dispatch.php', 'app/ApiDispatch.php']);
+        [, $calls] = $this->deploy();
+        $this->assertSame(['compose restart worker status-worker scheduler'], array_values(preg_grep('/^compose restart /', $calls)));
+    }
+
+    public function testDispatchSupervisorChangeRestartsItAfterMigrations(): void
+    {
+        $this->firstDeploy();
+        $this->push(['cron/api-dispatch-supervisor.php', 'db/migrations/2027_01_05_x.sql']);
+        [$out, $calls] = $this->deploy();
+        $this->assertStringContainsString('Needed: migrations workers dispatch_supervisor', $out);
+        $migrate = array_search('compose exec -T app php cron/db-migrate.php --apply', $calls, true);
+        $restart = array_search('compose restart worker api-dispatch-worker status-worker scheduler', $calls, true);
+        $this->assertNotFalse($migrate);
+        $this->assertNotFalse($restart);
+        $this->assertLessThan($restart, $migrate);
+    }
+
+    public function testComposeChangesUseUpWithoutAnExplicitDispatchRestart(): void
+    {
+        $this->firstDeploy();
+        $this->push(['docker-compose.yml']);
+        [, $calls] = $this->deploy();
+        $this->assertContains('compose up -d', $calls);
+        $this->assertSame([], preg_grep('/^compose restart /', $calls));
     }
 
     public function testAMigrationIsAppliedInTheRunningAppContainerBeforeTheWorkersRestart(): void

@@ -11,7 +11,8 @@
 #   - The web container (app) serves the new files as soon as `git pull` has written them (PHP
 #     re-checks a file's timestamp every couple of seconds). It is never restarted for a code change.
 #   - The workers are long-running PHP processes that loaded the old code into memory: they are
-#     restarted (not rebuilt, not recreated) when app/ or cron/ changed.
+#     restarted when app/ or cron/ changed. The API dispatcher runs a fresh child for each
+#     job, so its supervisor only needs a code restart when its own file changed.
 #   - An image is rebuilt only when what is baked into it changed: docker/ (Dockerfile, entrypoint,
 #     Apache config) for the PHP image, smpp-bridge/, tg-worker/ or mock/ for theirs.
 #   - The schema is applied only when db/ changed.
@@ -150,7 +151,7 @@ fi
 # ---------- what does this deploy need? ----------
 
 # Prints the plan for the files listed on stdin, one per line: the words build_app build_smpp
-# build_tg build_mock schema migrations workers, each only when needed.
+# build_tg build_mock schema migrations workers dispatch_supervisor, each only when needed.
 deploy_plan_for_files() {
   local plan="" f
   while IFS= read -r f; do
@@ -163,10 +164,11 @@ deploy_plan_for_files() {
       mock/*)                        plan="$plan build_mock" ;;
       db/ellsms_extra.sql)           plan="$plan schema" ;;
       db/migrations/*)               plan="$plan migrations" ;;
+      cron/api-dispatch-supervisor.php) plan="$plan workers dispatch_supervisor" ;;
       app/*|cron/*|composer.json)    plan="$plan workers" ;;
     esac
   done
-  for word in build_app build_smpp build_tg build_mock schema migrations workers; do
+  for word in build_app build_smpp build_tg build_mock schema migrations workers dispatch_supervisor; do
     case " $plan " in *" $word "*) printf '%s ' "$word" ;; esac
   done
 }
@@ -305,6 +307,9 @@ else
     # (SIGTERM, so a worker finishes the item it is on) and starts the same container again.
     WORKERS=""
     for service in $(docker compose ps --status running --services); do
+      if [ "$service" = api-dispatch-worker ] && ! needs dispatch_supervisor; then
+        continue
+      fi
       case "$NON_PHP_SERVICES" in *" $service "*) ;; *) WORKERS="$WORKERS $service" ;; esac
     done
     if [ -n "$WORKERS" ]; then
