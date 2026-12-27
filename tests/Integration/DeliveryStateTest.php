@@ -267,6 +267,24 @@ final class DeliveryStateTest extends IntegrationTestCase
         $this->assertSame(200, $status);
         $this->assertSame((string)$rowId, $state['data']['id']);
         $this->assertSame('delivered', $state['data']['state']);
+
+        // The unlinked sync lookup must use database times before converting the output.
+        $epoch = strtotime('2026-12-27 17:45:37 UTC');
+        db()->prepare('UPDATE ellsms_api_messages SET created_at=FROM_UNIXTIME(?) WHERE id=?')->execute([$epoch,$rowId]);
+        db()->prepare('UPDATE ellsms_message_attempts SET attempted_at=FROM_UNIXTIME(?), delivered_at=FROM_UNIXTIME(?), delivery_checked_at=FROM_UNIXTIME(?) WHERE id=?')
+            ->execute([$epoch-1,$epoch+3,$epoch+4,$attempt['id']]);
+        $previous = $_SERVER['REQUEST_METHOD'] ?? null;
+        try {
+            $_SERVER['REQUEST_METHOD'] = 'GET';
+            [$code,$get] = $this->call('api_handle_messages_state', ['id'=>(string)$rowId]);
+            self::assertSame(200,$code);
+            self::assertSame('2026-12-27 21:15:37',$get['data']['created_at']);
+            self::assertSame('2026-12-27 21:15:40',$get['data']['recipients'][0]['delivered_at']);
+            self::assertSame('2026-12-27 21:15:41',$get['data']['recipients'][0]['checked_at']);
+        } finally {
+            if ($previous === null) unset($_SERVER['REQUEST_METHOD']);
+            else $_SERVER['REQUEST_METHOD'] = $previous;
+        }
     }
 
     public function testTheStateOfALinkedSendIsReadFromItsOwnRows(): void

@@ -371,8 +371,7 @@ reads, never a scan. An
 aimed-bulk job's numbers are returned masked (`0912***4567`), here and in `GET /bulk-jobs/{id}/state`,
 as in the panel and the webhooks.
 
-**GET or POST.** Each of the three routes answers `POST` exactly as it answers `GET` (same scope,
-same body), for clients that can only POST. A POST needs no body and no `Content-Type`; the bulk
+**GET or POST.** Each route accepts POST with the same scope and fields. Only GET on `/messages/{id}/state` converts timestamps to Tehran time. A POST needs no body and no `Content-Type`; the bulk
 route's `limit` / `after` / `state` may then be sent in a JSON body instead of the query string (the
 query string wins when both are present). It is still a read: nothing is created and no
 `Idempotency-Key` is involved.
@@ -416,8 +415,7 @@ Recipient `state`:
 The overall `state` rolls these up: `delivered`, `partially_delivered`, `sent`, `undelivered`,
 `unknown`, `not_available`, plus `sending` for pending direct or bulk sends (and `cancelled` for one
 whose items were all cancelled). `final` is `true` once no dispatch requires reconciliation and nothing is `queued` or `sent` (for a bulk
-job: also the job is no longer `pending`/`processing`). `delivered_at` and `checked_at` (the poller's
-last check) are UTC.
+job: also the job is no longer `pending`/`processing`). For `GET /messages/{id}/state` only, `created_at`, `delivered_at` and `checked_at` use `Asia/Tehran` in `Y-m-d H:i:s` format for batch IDs, individual IDs and D/B references. Missing timestamps stay null. For example, 2026-12-27 17:45:37 UTC appears as 2026-12-27 21:15:37. The POST variant keeps the database session time (normally UTC). OTP and bulk-job routes retain their previous behavior.
 
 `GET /messages/{id}/state`:
 ```json

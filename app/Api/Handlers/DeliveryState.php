@@ -18,7 +18,7 @@
  * rows share (user, recipient, sender line, text, time); see api_message_state_candidates() and
  * api_otp_state_candidates().
  *
- * Timestamps in the responses (delivered_at, checked_at) are the database's UTC.
+ * GET /messages/{id}/state formats stored TIMESTAMP instants in Asia/Tehran.
  */
 
 declare(strict_types=1);
@@ -364,16 +364,49 @@ function api_state_with_message_ids(array $rows, string $source): array {
     return $rows;
 }
 
+// MySQL renders TIMESTAMP in the session zone. Read the instant directly
+// so even an already-local session needs no offset guess or timezone tables.
+function api_message_state_is_get(): bool {
+    return ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET';
+}
+
+function api_message_state_time_columns(bool $bulk = false): string {
+    if (!api_message_state_is_get()) return '';
+    $prefix = $bulk ? 'bi.' : '';
+    $created = $bulk ? 'bi.created_at' : 'attempted_at';
+    return ", UNIX_TIMESTAMP({$created}) AS created_epoch,
+              UNIX_TIMESTAMP({$prefix}delivered_at) AS delivered_epoch,
+              UNIX_TIMESTAMP({$prefix}delivery_checked_at) AS checked_epoch";
+}
+
+function api_message_state_tehran_time(int|string|null $epoch): ?string {
+    // Legacy zero TIMESTAMP values do not represent a delivery in 1970.
+    if ($epoch === null || !ctype_digit((string)$epoch) || (int)$epoch === 0) return null;
+    static $zone;
+    $zone ??= new DateTimeZone('Asia/Tehran');
+    return (new DateTimeImmutable('@' . $epoch))->setTimezone($zone)->format('Y-m-d H:i:s');
+}
+
+function api_message_state_display_row(array $row): array {
+    if (array_key_exists('delivered_epoch', $row)) {
+        $row['delivered_at'] = api_message_state_tehran_time($row['delivered_epoch']);
+        $row['delivery_checked_at'] = api_message_state_tehran_time($row['checked_epoch']);
+        $row[isset($row['attempted_at']) ? 'attempted_at' : 'created_at'] = api_message_state_tehran_time($row['created_epoch']);
+    }
+    return $row;
+}
+
 /** Candidate transport rows for one API message row (bounded by user, time and recipient). */
 function api_message_state_candidates(array $message, array $destinations): array {
     if ($destinations === []) return [];
     $withReport  = backend_message_attempts_have_report_columns();
     $withChannel = send_channel_column_available('ellsms_message_attempts');
     $cols = 'id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at'
+        . api_message_state_time_columns()
         . ($withReport ? ', originator, content' : '');
     $spellings = api_destination_spellings($destinations);
     $in = implode(',', array_fill(0, count($spellings), '?'));
-    // ellsms_api_messages.created_at is CURRENT_TIMESTAMP of the same UTC session as attempted_at.
+    // ellsms_api_messages.created_at is CURRENT_TIMESTAMP of the same database session as attempted_at.
     $sql = "SELECT {$cols} FROM ellsms_message_attempts
              WHERE user_id = ? AND reference_type = 'direct_send'
                AND attempted_at BETWEEN (? - INTERVAL " . API_MESSAGE_STATE_WINDOW_SECONDS . " SECOND) AND ?
@@ -406,7 +439,7 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
     if ($source !== 'attempt' && $source !== 'bulk') return null;
     if ($source === 'attempt') {
         // The rows the panel's report lists (sent_report_find()): accepted or refused, with a recipient.
-        $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at
+        $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at" . api_message_state_time_columns() . "
                               FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed','queued','unknown','rejected')" . customer_visible_attempt_sql(''));
         $st->execute([$rowId]);
         $row = $st->fetch();
@@ -417,11 +450,11 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
         }
         $destination = normalize_msisdn((string)$row['destination']) ?? (string)$row['destination'];
         $state = api_message_recipient_state($row['status'], $row['delivery_status'] ?? null);
-        $row = api_state_with_message_ids([$row], 'attempt')[0];
+        $row = api_state_with_message_ids([api_message_state_display_row($row)], 'attempt')[0];
         return api_panel_ref_state_body($shownId ?? 'D' . $rowId, $state === 'failed' ? 'failed' : 'sent', $destination, $state, $row, $row['attempted_at']);
     }
 
-    $st = $db->prepare('SELECT bi.id, bi.job_id, bi.mobile, bi.status, bi.delivery_status, bi.delivered_at, bi.delivery_checked_at, bi.created_at,
+    $st = $db->prepare('SELECT bi.id, bi.job_id, bi.mobile, bi.status, bi.delivery_status, bi.delivered_at, bi.delivery_checked_at, bi.created_at' . api_message_state_time_columns(true) . ',
                                j.organization_id, j.user_id, ' . bulk_job_masked_sql('j') . ' AS recipients_masked
                           FROM ellsms_bulk_items bi JOIN ellsms_bulk_jobs j ON j.id = bi.job_id WHERE bi.id = ?');
     $st->execute([$rowId]);
@@ -433,7 +466,7 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
     // An aimed-bulk number belongs to the platform's bank: the customer gets the mask, as in the panel.
     $destination = bulk_recipient_display((string)$row['mobile'], !empty($row['recipients_masked']), false);
     $state = api_bulk_item_state((string)$row['status'], $row['delivery_status'] ?? null);
-    $row = api_state_with_message_ids([$row], 'bulk')[0];
+    $row = api_state_with_message_ids([api_message_state_display_row($row)], 'bulk')[0];
     return api_panel_ref_state_body($shownId ?? 'B' . $rowId, (string)$row['status'], $destination, $state, $row, $row['created_at']);
 }
 
@@ -442,7 +475,7 @@ function api_message_state_linked_rows(int $apiMessageId): array {
     $ids = api_message_attempt_ids($apiMessageId);
     if ($ids === []) return [];
     $in = implode(',', array_fill(0, count($ids), '?'));
-    $st = db()->prepare("SELECT id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at
+    $st = db()->prepare("SELECT id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at" . api_message_state_time_columns() . "
                            FROM ellsms_message_attempts WHERE id IN ({$in})");
     $st->execute($ids);
     return $st->fetchAll();
@@ -508,7 +541,7 @@ function api_handle_messages_state(array $ctx): void {
         return;
     }
     // By the random public id, or — for a send from before public ids — by its row id (app/ApiMessageIds.php).
-    $message = api_message_find((string)$id, (int)$principal['organization_id']);
+    $message = api_message_find((string)$id, (int)$principal['organization_id'], api_message_state_is_get());
     if (!$message) {
         // Identical to "doesn't exist" for another organization's id, as GET /messages/{id}.
         ApiResponse::error(404, ApiResponse::CODE_NOT_FOUND, 'Message not found.');
@@ -529,6 +562,13 @@ function api_handle_messages_state(array $ctx): void {
             trim((string)$message['content']),
             api_message_state_candidates($message, $destinations)
         );
+    // Preserve the original SQL wall times until legacy matching has finished.
+    if (api_message_state_is_get()) {
+        $message['created_at'] = api_message_state_tehran_time($message['created_epoch']);
+        foreach ($matched as $number => $row) {
+            if ($row !== null) $matched[$number] = api_message_state_display_row($row);
+        }
+    }
     ApiResponse::success(200, api_message_state_body($message, api_state_with_message_ids($matched, 'attempt')));
 }
 
