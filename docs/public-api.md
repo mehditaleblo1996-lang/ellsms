@@ -267,7 +267,8 @@ Returns the caller's own organization (id, name, slug, status). Never any other 
 { "originator": "5000", "destinations": ["989121234567"], "content": "Hello" }
 ```
 With API_ASYNC_SMS=1, direct sends via HTTP, SMPP and Bale return 201 after durable admission.
-The compatibility status sent and sent_count mean accepted_count in the queue when dispatch_status=queued.
+In this mode, `status: "sent"` and `message: "ارسال شد"` acknowledge queue admission only. Gateway acceptance and delivery require a separate status check.
+`sent_count` equals `accepted_count`. Admitted recipients have `state: "queued"`. A retry with the same body and an unexpired key returns the exact original JSON, including the previous format for older receipts.
 gateway_accepted_count and both sent_by_channel counts are initially zero. GET or POST /messages/{id}/state
 returns queued with final=false until dispatch. A 100-recipient job with two provider rejections
 then reports 98 sent and 2 rejected. Use the unchanged request or recipient IDs. Malformed numbers are
