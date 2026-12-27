@@ -99,6 +99,7 @@ services:
       ALERT_EMAIL_RECIPIENT: ${ALERT_EMAIL_RECIPIENT:-}
       # Public API / webhooks (Phase 12) — OFF by default, see .env.example.
       API_ENABLED: ${API_ENABLED:-0}
+      API_ASYNC_SMS: ${API_ASYNC_SMS:-0}
       # alert = never refuse a valid key for its request rate (the health-watchdog reports pressure on the
       # servers instead); enforce = the two limits below. docs/api-traffic-and-pressure.md
       API_RATE_LIMIT_MODE: ${API_RATE_LIMIT_MODE:-alert}
@@ -227,6 +228,34 @@ services:
     # Give the worker time to finish its current pass and exit cleanly
     # (see cron/worker.php's SIGTERM handling) before Docker sends SIGKILL.
     stop_grace_period: 30s
+
+  # Independent of the web admission switch so rollback still drains committed jobs.
+  api-dispatch-worker:
+    logging: *default-logging
+    image: ${ELLSMS_APP_IMAGE:-ellsms-app:latest}
+    pull_policy: never
+    restart: unless-stopped
+    command: ["php", "/var/www/html/cron/api-dispatch-supervisor.php"]
+    environment:
+      <<: *worker_environment
+      BALE_API_ACCESS_KEY: ${BALE_API_ACCESS_KEY:-}
+      API_DISPATCH_JOBS_PER_SECOND: ${API_DISPATCH_JOBS_PER_SECOND:-10}
+      API_DISPATCH_MAX_INFLIGHT: ${API_DISPATCH_MAX_INFLIGHT:-1}
+      API_DISPATCH_IDLE_MS: ${API_DISPATCH_IDLE_MS:-500}
+      API_DISPATCH_LAG_SECONDS: ${API_DISPATCH_LAG_SECONDS:-300}
+    deploy:
+      replicas: ${API_DISPATCH_REPLICAS:-0}
+    volumes:
+      - ./:/var/www/html
+    networks:
+      - backend_net
+    stop_grace_period: 65m
+    healthcheck:
+      test: ["CMD", "php", "/var/www/html/cron/api-dispatch.php", "--health"]
+      interval: 20s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
 
   # Extra bulk-send capacity. Runs ONLY the bulk pass (cron/worker.php --bulk-only); schedules, the
   # direct-send queue and the auto-responder stay on `worker` above. Bulk items are claimed atomically

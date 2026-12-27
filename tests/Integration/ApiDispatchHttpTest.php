@@ -84,7 +84,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame(0,(int)db()->query('SELECT COUNT(*) FROM user_')->fetchColumn());
         $record=tempnam(sys_get_temp_dir(),'dispatch');
         foreach (['BILLING_ENABLED'=>'1','API_ENABLED'=>'1','API_ASYNC_SMS'=>'1','SMS_GATEWAY_TRANSPORT'=>'1','ASYNC_RECORD'=>$record,
-                  'API_RATE_LIMIT_BURST'=>'1000','API_RATE_LIMIT_PER_MINUTE'=>'1000','WEBHOOK_MASTER_KEY'=>base64_encode(random_bytes(32))] as $k=>$v) putenv("$k=$v");
+                  'SMS_GATEWAY_MASTER_KEY'=>bin2hex(random_bytes(32)), 'API_RATE_LIMIT_BURST'=>'1000','API_RATE_LIMIT_PER_MINUTE'=>'1000','WEBHOOK_MASTER_KEY'=>base64_encode(random_bytes(32))] as $k=>$v) putenv("$k=$v");
         self::$baseUrl=$this->serve([__DIR__.'/../fixtures/async_gateway.php']);
         $this->api=$this->serve(['-t',__DIR__.'/../../public']);
         [$uid,$this->key]=$this->tenant();
@@ -126,8 +126,44 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame('',file_get_contents($record));
         self::assertSame(2,(int)db()->query("SELECT COUNT(*) FROM ellsms_usage_reservations
             WHERE reference_type='api_dispatch' AND status='active' AND expires_at IS NULL")->fetchColumn());
+        putenv('SMS_GATEWAY_TRANSPORT=0');
+        $this->worker(1);
+        putenv('SMS_GATEWAY_TRANSPORT=1');
+        putenv('API_DISPATCH_MAX_INFLIGHT=1');
+        $slot="CONCAT('api:',LEFT(SHA2(DATABASE(),256),32),':0')";
+        self::assertSame(1,(int)db()->query("SELECT GET_LOCK($slot,0)")->fetchColumn());
+        try {
+            $this->worker(2);
+            self::assertSame('ready',db()->query('SELECT phase FROM ellsms_api_dispatch')->fetchColumn());
+            self::assertSame('',file_get_contents($record));
+        } finally {
+            db()->query("SELECT RELEASE_LOCK($slot)")->fetchColumn();
+        }
         $dispatchStart=microtime(true);
-        $this->worker();
+        // Admission has stopped. The supervisor must finish this in-flight call on TERM.
+        putenv('API_ASYNC_SMS=0');
+        $supervisor=$this->supervisor();
+        try {
+            for ($i=0;$i<100 && file_get_contents($record)==='';++$i) usleep(30000);
+            self::assertSame("100\n",file_get_contents($record));
+            self::assertSame(1,$this->health(1)['sending_jobs']);
+            $this->worker(2);
+        } finally {
+            proc_terminate($supervisor);
+            self::assertSame(0,proc_close($supervisor));
+            putenv('API_ASYNC_SMS=1');
+        }
+        self::assertSame(0,$this->health(1)['open_jobs']);
+        $supervisor=$this->supervisor();
+        try {
+            for ($i=0;$i<100 && !is_file(sys_get_temp_dir().'/ellsms-api-dispatch.ready');++$i) usleep(30000);
+            self::assertTrue($this->health(0)['healthy']);
+        } finally {
+            proc_terminate($supervisor);
+            self::assertSame(0,proc_close($supervisor));
+        }
+        self::assertFalse($this->health(1)['healthy']);
+        putenv('API_DISPATCH_MAX_INFLIGHT=3');
         $dispatchSeconds=microtime(true)-$dispatchStart;
         self::assertGreaterThanOrEqual(2,$dispatchSeconds);
         fwrite(STDOUT,"worker_s=$dispatchSeconds\n");
@@ -388,6 +424,20 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
     private function serveAsync(): string {
         putenv('API_ASYNC_SMS=1');
         return $this->serve(['-t',__DIR__.'/../../public']);
+    }
+
+    private function supervisor() {
+        return proc_open([PHP_BINARY,__DIR__.'/../../cron/api-dispatch-supervisor.php'],
+            [1=>STDERR,2=>STDERR],$pipes);
+    }
+
+    private function health(int $exit): array {
+        $p=proc_open([PHP_BINARY,__DIR__.'/../../cron/api-dispatch.php','--health'],
+            [1=>['pipe','w'],2=>STDERR],$pipes);
+        $raw=stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        self::assertSame($exit,proc_close($p));
+        return json_decode($raw,true,flags:JSON_THROW_ON_ERROR);
     }
 
     private function worker(int $exit=0): void {

@@ -12,6 +12,11 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  api-dispatch-worker:
+    depends_on:
+      mysql:
+        condition: service_healthy
+
   mysql:
     image: mysql:8.0.40
     container_name: ${ELLSMS_CONTAINER_PREFIX:-ellsms}-mysql
