@@ -75,14 +75,14 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         return [$uid,$key['raw_key'],$org,$key['id']];
     }
 
-    private function assertReceipt(array $data): void {
-        self::assertArrayNotHasKey('dispatch_status',$data);
+    private function assertReceipt(array $data, string $channel='sms'): void {
+        self::assertSame(['id','status','sent_count','total_count','channel','sent_by_channel','message','recipients'],array_keys($data));
         self::assertSame('ارسال شد',$data['message']);
         self::assertSame('sent',$data['status']);
-        self::assertSame($data['sent_count'],$data['accepted_count']);
-        self::assertSame(0,$data['gateway_accepted_count']);
+        self::assertSame($channel,$data['channel']);
         self::assertSame(['bale'=>0,'sms'=>0],$data['sent_by_channel']);
-        foreach ($data['recipients'] as $recipient) self::assertSame('queued',$recipient['state']);
+        self::assertCount($data['total_count'],$data['recipients']);
+        foreach ($data['recipients'] as $recipient) self::assertSame(['destination','id'],array_keys($recipient));
     }
 
     public function testAsyncHttp(): void {
@@ -115,8 +115,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame(100,$data['sent_count']);
         self::assertMatchesRegularExpression('/^[0-9]{16}$/D',$data['id']);
         self::assertSame('sent',$data['status']);
-        self::assertSame(100,$data['accepted_count']);
-        self::assertSame(0,$data['gateway_accepted_count']);
+        self::assertSame(100,$data['total_count']);
         self::assertCount(100,array_unique(array_column($data['recipients'],'id')));
         self::assertSame([$code,$raw],$this->request('',$body));
         self::assertSame($receiptBytes,$this->responseBytes);
@@ -124,8 +123,8 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         // Fresh fixture only. Model an unexpired receipt issued before the contract change.
         $oldBody=array_replace($body,['client_message_id'=>'legacy-receipt']);
         $legacy=$raw;
-        $legacy['data']['dispatch_status']='queued';
-        $legacy['data']['message']='در صف ثبت شد';
+        $legacy['data']+=['accepted_count'=>100,'gateway_accepted_count'=>0,'invalid_count'=>0];
+        foreach ($legacy['data']['recipients'] as $i=>$row) $legacy['data']['recipients'][$i]['state']='queued';
         $oldBytes=json_encode($legacy,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         $lock=idempotency_begin($org,$keyId,'POST /api/v1/messages','legacy-receipt',
             idempotency_request_hash(json_encode($oldBody)),IDEMPOTENCY_CLIENT_MESSAGE_ID_WINDOW_HOURS);
@@ -221,9 +220,12 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame(402,$this->request('',$single,$other)[0]);
         $db->exec("INSERT INTO ellsms_line_optouts(originator,mobile) VALUES ('5000700303','989121110002')");
         $reject=$this->request('',array_replace($single,['destinations'=>['09121110001','09121110002','invalid']]))[1]['data'];
-        self::assertSame(1,$reject['accepted_count']);
-        self::assertSame(1,$reject['invalid_count']);
-        self::assertSame('optout',$reject['recipients'][1]['reason']);
+        $this->assertReceipt($reject);
+        self::assertSame(1,$reject['sent_count']);
+        self::assertSame(2,$reject['total_count']);
+        $optout=$this->request('/'.$reject['recipients'][1]['id'].'/state')[1]['data'];
+        self::assertSame('rejected',$optout['state']);
+        self::assertSame('optout',$optout['recipients'][0]['reason']);
         $this->worker();
         self::assertSame('rejected',$this->request('/'.$reject['id'].'/state')[1]['data']['state']);
         self::assertSame(9882400,wallet_balance($uid)['available']);
@@ -338,7 +340,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             $request=['channel'=>$channel,'content'=>$text]+$single;
             [$status,$response]=$this->request('',$request);
             self::assertSame(201,$status);
-            $this->assertReceipt($response['data']);
+            $this->assertReceipt($response['data'],$channel);
             self::assertSame($before['reserved']+1800,wallet_balance($uid)['reserved']);
             $this->worker();
             self::assertSame($before['reserved'],wallet_balance($uid)['reserved']);

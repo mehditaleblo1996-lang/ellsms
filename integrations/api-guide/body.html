@@ -122,15 +122,13 @@ curl -X POST https://datisrayan.com/api/v1/messages \
     "id": "4821730095512264",
     "status": "sent",
     "message": "ارسال شد",
-    "accepted_count": 2,
-    "gateway_accepted_count": 0,
-    "sent_by_channel": {"sms": 0, "bale": 0},
+    "sent_by_channel": {"bale": 0, "sms": 0},
     "sent_count": 2,
     "total_count": 2,
     "channel": "sms",
     "recipients": [
-      { "destination": "989121234567", "id": "222092113875936", "state": "queued" },
-      { "destination": "989351111111", "id": "150114141852808", "state": "queued" }
+      { "destination": "989121234567", "id": "222092113875936" },
+      { "destination": "989351111111", "id": "150114141852808" }
     ]
   }
 }
@@ -145,8 +143,8 @@ curl -X POST https://datisrayan.com/api/v1/messages \
   <tr><td>validation_failed</td><td>422</td><td>مثلاً متن یا خط غیرمجاز و نبود شماره معتبر.</td></tr>
 </table>
 <div class="call"><b class="h">رسید ثبت در صف</b>
-<p>در حالت غیرهمزمان، «ارسال شد» و <span class="c">status=sent</span> فقط پذیرش در صف را نشان می‌دهند و پذیرش درگاه یا تحویل را تضمین نمی‌کنند. تکرار همان درخواست با کلید معتبر قبلی، همان JSON اولیه را حتی با قالب قدیمی برمی‌گرداند. شمار پذیرش درگاه و شمار هر کانال در رسید صفر است. برای ۱۰۰ مقصد مجاز ابتدا ۱۰۰ شناسه می‌گیرید. اگر درگاه بعداً ۹۸ مورد را بپذیرد و دو مورد را رد کند، استعلام ۹۸ مورد <span class="c">sent</span> و دو مورد <span class="c">rejected</span> نشان می‌دهد. تنها ۹۸ مورد هزینه دارند.</p>
-<p>شماره‌های نامعتبر حذف و در <span class="c">invalid_count</span> شمرده می‌شوند. شماره تکراری در حالت صف خطای ۴۲۲ دارد. گیرنده‌ای که دریافت را لغو کرده با دلیل <span class="c">optout</span> رد می‌شود. با شناسه درخواست یا هر گیرنده از <span class="c">GET /messages/{id}/state</span> استعلام بگیرید. تا وقتی <span class="c">final=false</span> است، پیام را دوباره نفرستید.</p></div>
+<p>در حالت غیرهمزمان، «ارسال شد» و <span class="c">status=sent</span> فقط پذیرش در صف را نشان می‌دهند و پذیرش درگاه یا تحویل را تضمین نمی‌کنند. تکرار همان درخواست با کلید معتبر قبلی، همان JSON اولیه را حتی با قالب قدیمی برمی‌گرداند. <span class="c">sent_count</span> تعداد پذیرفته‌شده در صف است. در رسید اولیه هر دو مقدار <span class="c">sent_by_channel</span> صفرند، چون درگاه هنوز پذیرش را تأیید نکرده است. برای ۱۰۰ مقصد مجاز ابتدا ۱۰۰ شناسه می‌گیرید. اگر درگاه بعداً ۹۸ مورد را بپذیرد و دو مورد را رد کند، استعلام ۹۸ مورد <span class="c">sent</span> و دو مورد <span class="c">rejected</span> نشان می‌دهد. تنها ۹۸ مورد هزینه دارند.</p>
+<p>شماره‌های نامعتبر حذف می‌شوند. شماره تکراری در حالت صف خطای ۴۲۲ دارد. در استعلام، گیرنده‌ای که دریافت را لغو کرده با دلیل <span class="c">optout</span> رد می‌شود. با شناسه درخواست یا هر گیرنده از <span class="c">GET /messages/{id}/state</span> استعلام بگیرید. تا وقتی <span class="c">final=false</span> است، پیام را دوباره نفرستید.</p></div>
 
 <h3>کانال ارسال</h3>
 <table class="t">
