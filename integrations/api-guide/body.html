@@ -18,7 +18,7 @@
   <div class="card"><span class="b">۲</span><h4>هدر بگذارید</h4>
     <p>کلید را در هدر <span class="c">Authorization</span> هر درخواست قرار دهید.</p></div>
   <div class="card"><span class="b">۳</span><h4>بفرستید</h4>
-    <p>یک درخواست <span class="c">POST</span> به مسیر <span class="c">/messages</span> بزنید و نتیجه را همان لحظه بگیرید.</p></div>
+    <p>یک درخواست <span class="c">POST</span> به مسیر <span class="c">/messages</span> بزنید و شناسه را همان لحظه بگیرید.</p></div>
 </div>
 
 <h3>آدرس پایه</h3>
@@ -33,7 +33,7 @@ curl -X POST https://datisrayan.com/api/v1/messages \
 </pre></div>
 
 <div class="call ok"><b class="h">همین!</b>
-<p>اگر پاسخ با کد <span class="c">201</span> و <span class="c">"status": "sent"</span> برگشت، پیامک ارسال شده است. ادامه‌ی این راهنما همه‌ی جزئیات را توضیح می‌دهد.</p></div>
+<p>اگر پاسخ با کد <span class="c">201</span> و <span class="c">"status": "sent"</span> برگشت، شناسه را نگه دارید. اگر <span class="c">dispatch_status=queued</span> باشد، پیام در صف ثبت شده و نتیجه را باید استعلام کنید.</p></div>
 
 <!-- ۲ -->
 <h2 class="sec" id="s2"><span class="n">۲</span>احراز هویت و کلیدها</h2>
@@ -72,7 +72,7 @@ Content-Type: application/json
 <p>بسته به اینکه یک متن را برای چند نفر می‌فرستید یا برای هر نفر متن جداگانه دارید، یکی از این روش‌ها را انتخاب کنید:</p>
 <div class="cards">
   <div class="card"><span class="tag">فوری</span><h4>تکی و گروهی</h4>
-    <p>یک متن برای ۱ تا ۱۰۰ شماره. نتیجه‌ی نهایی در همان پاسخ برمی‌گردد. مناسب کد تأیید، اطلاع‌رسانی سفارش و هشدار.</p>
+    <p>یک متن برای ۱ تا ۱۰۰ شماره. نتیجه را با شناسه پیگیری کنید. مناسب کد تأیید، اطلاع‌رسانی سفارش و هشدار.</p>
     <div class="cf">POST /messages</div></div>
   <div class="card"><span class="tag">در صف</span><h4>انبوه شخصی‌سازی‌شده</h4>
     <p>متن متفاوت برای هر شماره، تا ۵۰۰۰ ردیف در هر درخواست. شناسه می‌گیرید و پیشرفت را پیگیری می‌کنید.</p>
@@ -92,7 +92,7 @@ Content-Type: application/json
 <!-- ۴ -->
 <h2 class="sec" id="s4"><span class="n">۴</span>ارسال تکی و گروهی</h2>
 <div class="ep"><span class="m post">POST</span>/api/v1/messages</div>
-<p>یک متن را برای یک یا چند شماره می‌فرستد. این درخواست <b>همزمان</b> است: پاسخ، نتیجه‌ی نهایی ارسال را در خود دارد و نیازی به پیگیری جداگانه نیست. دسترسی لازم: <span class="c">messages:send</span></p>
+<p>یک متن را برای یک یا چند شماره می‌فرستد. در حالت صف، رسید ثبت بلافاصله برمی‌گردد و نتیجهٔ ارسال با همان شناسه قابل پیگیری است. دسترسی لازم: <span class="c">messages:send</span></p>
 
 <h3>فیلدهای درخواست</h3>
 <table class="t">
@@ -121,6 +121,10 @@ curl -X POST https://datisrayan.com/api/v1/messages \
   "data": {
     "id": "4821730095512264",
     "status": "sent",
+    "dispatch_status": "queued",
+    "accepted_count": 2,
+    "gateway_accepted_count": 0,
+    "sent_by_channel": {"sms": 0, "bale": 0},
     "sent_count": 2,
     "total_count": 2,
     "channel": "sms",
@@ -135,19 +139,21 @@ curl -X POST https://datisrayan.com/api/v1/messages \
 <h3>وضعیت ارسال</h3>
 <table class="t">
   <tr><th style="width:24%">status</th><th style="width:13%">کد HTTP</th><th>معنی</th></tr>
-  <tr><td><span class="pill ok">sent</span></td><td><span class="c">201</span></td><td>به همه‌ی گیرنده‌ها ارسال شد.</td></tr>
-  <tr><td><span class="pill warn">partially_sent</span></td><td><span class="c">201</span></td><td>به بخشی ارسال شد؛ <span class="c">sent_count</span> و <span class="c">total_count</span> را مقایسه کنید.</td></tr>
-  <tr><td><span class="pill err">failed</span></td><td><span class="c">422</span></td><td>به هیچ گیرنده‌ای ارسال نشد و اعتباری کم نشد.</td></tr>
+  <tr><td><span class="pill ok">sent</span></td><td><span class="c">201</span></td><td>در حالت صف، درخواست ثبت شد. در حالت همزمان، درگاه پذیرفت.</td></tr>
+  <tr><td><span class="pill warn">partially_sent</span></td><td><span class="c">201</span></td><td>در حالت همزمان بخشی پذیرفته شد؛ <span class="c">sent_count</span> و <span class="c">total_count</span> را مقایسه کنید.</td></tr>
+  <tr><td>invalid_request</td><td>402</td><td>رد تجاری کامل پیش از پذیرش، از جمله کمبود اعتبار. شناسه در error.resource_id است.</td></tr>
+  <tr><td>validation_failed</td><td>422</td><td>مثلاً متن یا خط غیرمجاز و نبود شماره معتبر.</td></tr>
 </table>
-<div class="call"><b class="h">«ارسال شد» یعنی «تحویل شد» نیست</b>
-<p><span class="c">sent</span> یعنی پیامک به اپراتور سپرده شد. برای اطلاع از تحویل واقعی به گوشی گیرنده، وبهوک <span class="c">message.delivered</span> را فعال کنید (بخش ۱۰) یا وضعیت تحویل را با <span class="c">GET /messages/{id}/state</span> بپرسید (بخش ۶).</p></div>
+<div class="call"><b class="h">رسید ثبت در صف</b>
+<p>اگر <span class="c">dispatch_status=queued</span> بود، برای سازگاری مقدار <span class="c">sent</span> و تعداد <span class="c">sent_count</span> پذیرش در صف را نشان می‌دهند. شمار پذیرش درگاه و شمار هر کانال در رسید صفر است. برای ۱۰۰ مقصد مجاز ابتدا ۱۰۰ شناسه می‌گیرید. اگر درگاه بعداً ۹۸ مورد را بپذیرد و دو مورد را رد کند، استعلام ۹۸ مورد <span class="c">sent</span> و دو مورد <span class="c">rejected</span> نشان می‌دهد. تنها ۹۸ مورد هزینه دارند.</p>
+<p>شماره‌های نامعتبر حذف و در <span class="c">invalid_count</span> شمرده می‌شوند. شماره تکراری در حالت صف خطای ۴۲۲ دارد. گیرنده‌ای که دریافت را لغو کرده با دلیل <span class="c">optout</span> رد می‌شود. با شناسه درخواست یا هر گیرنده از <span class="c">GET /messages/{id}/state</span> استعلام بگیرید. تا وقتی <span class="c">final=false</span> است، پیام را دوباره نفرستید.</p></div>
 
 <h3>کانال ارسال</h3>
 <table class="t">
   <tr><th style="width:24%">channel</th><th>رفتار</th></tr>
   <tr><td><span class="c">sms</span></td><td>پیامک معمولی. پیش‌فرض.</td></tr>
   <tr><td><span class="c">bale</span></td><td>فقط از طریق پیام‌رسان بله.</td></tr>
-  <tr><td><span class="c">bale_sms</span></td><td>اول بله؛ برای گیرنده‌هایی که بله نپذیرفت، پیامک. پاسخ شامل <span class="c">sent_by_channel</span> است، مثلاً <span class="c">{"bale": 8, "sms": 2}</span>.</td></tr>
+  <tr><td><span class="c">bale_sms</span></td><td>در صف، فقط پس از رد قطعی بله پیامک جایگزین می‌شود. اگر وضعیت نامعلوم باشد، منتظر بررسی بمانید. پاسخ همزمان شامل <span class="c">sent_by_channel</span> است، مثلاً <span class="c">{"bale": 8, "sms": 2}</span>.</td></tr>
 </table>
 <p class="note">کانال‌های بله فقط زمانی در دسترس‌اند که روی سامانه پیکربندی شده باشند.</p>
 
@@ -260,7 +266,7 @@ curl "https://datisrayan.com/api/v1/bulk-jobs/91/state?limit=100&amp;state=undel
 
 <!-- ۶ -->
 <h2 class="sec" id="s6"><span class="n">۶</span>وضعیت تحویل پیام (message state)</h2>
-<p>پاسخ ارسال فقط می‌گوید پیامک به اپراتور سپرده شد. برای این‌که بدانید پیامک واقعاً به گوشی گیرنده رسیده یا نه، وضعیت تحویل را با شناسه‌ی همان ارسال بپرسید. این روش به وب‌هوک و آدرس HTTPS عمومی نیاز ندارد (روی localhost هم کار می‌کند)، فقط می‌خواند و هزینه‌ای ندارد.</p>
+<p>رسید ثبت در صف، تحویل پیامک را تأیید نمی‌کند. برای این‌که بدانید پیامک واقعاً به گوشی گیرنده رسیده یا نه، وضعیت تحویل را با شناسه‌ی همان ارسال بپرسید. این روش به وب‌هوک و آدرس HTTPS عمومی نیاز ندارد (روی localhost هم کار می‌کند)، فقط می‌خواند و هزینه‌ای ندارد.</p>
 <table class="t">
   <tr><th style="width:44%">مسیر</th><th style="width:22%">دسترسی</th><th>برای</th></tr>
   <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/api/v1/messages/{id}/state</span></td><td><span class="c">messages:read</span></td><td>ارسال تکی و گروهی (<span class="c">POST /messages</span>) — همه‌ی گیرنده‌ها.</td></tr>
@@ -326,12 +332,12 @@ curl https://datisrayan.com/api/v1/messages/4821730095512264/state \
   <tr><td><span class="pill err">undelivered</span></td><td>بله</td><td>به گوشی نرسید: اپراتور آن را رد کرد، تحویل ناموفق بود یا مهلتش تمام شد (مثلاً گوشی خاموش یا شماره نامعتبر).</td></tr>
   <tr><td><span class="pill warn">sent</span></td><td>نه</td><td>به اپراتور سپرده شده و گزارش نهایی تحویل هنوز نیامده.</td></tr>
   <tr><td><span class="pill err">failed</span></td><td>بله</td><td>اصلاً به اپراتور سپرده نشد.</td></tr>
-  <tr><td><span class="pill warn">queued</span></td><td>نه</td><td>هنوز ارسال نشده: ردیف ارسال انبوه در صف است یا کد تایید در حال ارسال.</td></tr>
+  <tr><td><span class="pill warn">queued</span></td><td>نه</td><td>ارسال مستقیم یا انبوه در صف است یا کد تأیید در حال ارسال است.</td></tr>
   <tr><td><span class="c">cancelled</span></td><td>بله</td><td>ردیف ارسال انبوه پیش از ارسال لغو شد.</td></tr>
-  <tr><td><span class="c">unknown</span></td><td>بله</td><td>اپراتور وضعیت را «نامشخص» اعلام کرد.</td></tr>
+  <tr><td><span class="c">unknown</span></td><td>طبق final</td><td>در صورت ابهام در ارسال، بررسی دستی لازم است.</td></tr>
   <tr><td><span class="c">not_available</span></td><td>بله</td><td>گزارش تحویلی وجود ندارد: ارسال با بله، خطی که گزارش تحویل نمی‌دهد، یا سابقه‌ی ارسال پیدا نشد.</td></tr>
 </table>
-<p class="note"><span class="c">queued</span> و <span class="c">cancelled</span> در <span class="c">/messages/{id}/state</span> دیده نمی‌شوند؛ <span class="c">cancelled</span> فقط در ارسال انبوه و <span class="c">queued</span> در ارسال انبوه و کد تایید می‌آید.</p>
+<p class="note"><span class="c">rejected</span> رد پیش از ارسال یا رد درگاه است. <span class="c">undelivered</span> پس از پذیرش درگاه از گزارش تحویل به‌دست می‌آید.</p>
 
 <h3>مقدارهای state کل ارسال</h3>
 <table class="t">
@@ -595,7 +601,7 @@ function verify_webhook(string $secret, string $timestamp, string $rawBody, stri
 <h3>نکته‌های تکمیلی</h3>
 <ul>
   <li><b>یکنواخت بفرستید، نه رگباری.</b> درخواست‌ها را با فاصله‌ی مساوی بفرستید، نه ده‌ها درخواست در یک لحظه و بعد مکث.</li>
-  <li><b>تعداد درخواست‌های هم‌زمان باز را محدود نگه دارید.</b> پاسخ <span class="c">POST /messages</span> نتیجه‌ی نهایی ارسال را دارد و ممکن است کمی طول بکشد. با ۲ درخواست هم‌زمان شروع کنید و کم‌کم بیشترش کنید؛ اگر پاسخ‌ها کند شد یا خطای <span class="c">5xx</span> گرفتید، یک پله برگردید.</li>
+  <li><b>تعداد درخواست‌های هم‌زمان باز را محدود نگه دارید.</b> در حالت صف، نتیجهٔ نهایی را بعداً با شناسه بخوانید. با ۲ درخواست هم‌زمان شروع کنید و کم‌کم بیشترش کنید؛ اگر پاسخ‌ها کند شد یا خطای <span class="c">5xx</span> گرفتید، یک پله برگردید.</li>
   <li><b>بچ‌ها را کامل پر کنید.</b> ده درخواست ۱۰ تایی بسیار کندتر از یک درخواست ۱۰۰ تایی است. فقط آخرین بچ می‌تواند کمتر از ۱۰۰ باشد.</li>
   <li><b>هر بچ یک <span class="c">client_message_id</span> یکتا داشته باشد</b> (مثلاً <span class="c">campaign-42-batch-0137</span>). اگر درخواستی با timeout قطع شد، همان بچ را با همان شناسه دوباره بفرستید تا پیامک دوبار نرود و دوبار هزینه کم نشود (بخش ۸).</li>
   <li><b>اگر <span class="c">429</span> گرفتید</b>، کل ارسال را به اندازه‌ی ثانیه‌های <span class="c">Retry-After</span> متوقف کنید و بعد با همان آهنگ ادامه دهید؛ بلافاصله دوباره تلاش نکنید. همان بچ را با همان <span class="c">client_message_id</span> بفرستید.</li>
@@ -636,7 +642,7 @@ for i, batch in batches:
   <tr><th style="width:9%">HTTP</th><th style="width:31%">code</th><th>یعنی چه، چه کار کنید</th></tr>
   <tr><td><span class="c">400</span></td><td><span class="c">invalid_request</span></td><td>درخواست بدشکل است (مثلاً JSON نامعتبر یا هدر اجباری جاافتاده).</td></tr>
   <tr><td><span class="c">401</span></td><td><span class="c">unauthenticated</span></td><td>کلید نیست، اشتباه است، باطل شده یا منقضی شده.</td></tr>
-  <tr><td><span class="c">402</span></td><td><span class="c">subscription_inactive</span></td><td>اشتراک سازمان فعال نیست.</td></tr>
+  <tr><td><span class="c">402</span></td><td><span class="c">subscription_inactive</span> یا <span class="c">invalid_request</span></td><td>اشتراک غیرفعال یا رد تجاری ارسال مستقیم.</td></tr>
   <tr><td><span class="c">403</span></td><td><span class="c">forbidden</span></td><td>کلید دسترسی لازم را ندارد، یا آی‌پی شما مجاز نیست.</td></tr>
   <tr><td><span class="c">403</span></td><td><span class="c">feature_not_available</span></td><td>این قابلیت در پلن فعلی نیست.</td></tr>
   <tr><td><span class="c">404</span></td><td><span class="c">not_found</span></td><td>مسیر یا شناسه وجود ندارد.</td></tr>

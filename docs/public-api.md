@@ -210,7 +210,7 @@ Validation errors additionally include `fields`:
 |---|---|
 | 400 | `invalid_request` |
 | 401 | `unauthenticated` |
-| 402 | `subscription_inactive` (Phase 13) |
+| 402 | `subscription_inactive` or direct send `invalid_request` |
 | 403 | `forbidden`, `feature_not_available` (Phase 13) |
 | 404 | `not_found` |
 | 409 | `conflict`, `resource_limit_reached` (Phase 13) |
@@ -251,7 +251,7 @@ GET /api/v1/contacts?limit=50&after=1042
 - Body size is capped at `API_MAX_BODY_BYTES` (default 256KB), checked before parsing.
 - `POST /bulk-jobs` items are capped at `API_MAX_BULK_ITEMS` (default 5000).
 - `POST /messages` destinations are capped at 100 per call — for larger blasts use
-  `POST /bulk-jobs`, which is queued rather than synchronous.
+  `POST /bulk-jobs`, which has its own queue.
 
 ## Endpoints
 
@@ -266,10 +266,16 @@ Returns the caller's own organization (id, name, slug, status). Never any other 
 ```json
 { "originator": "5000", "destinations": ["989121234567"], "content": "Hello" }
 ```
-Synchronous — sends through the same `dispatch_message()` domain service the panel's own Send page
-uses (Invariant K), so wallet reservation/commit/release and originator authorization are
-identical. Returns a final status, not `202` (the destination count cap above is what keeps this a
-one-request-lifetime operation). `originator` may be omitted to use the organization's configured
+With API_ASYNC_SMS=1, direct sends via HTTP, SMPP and Bale return 201 after durable admission.
+The compatibility status sent and sent_count mean accepted_count in the queue when dispatch_status=queued.
+gateway_accepted_count and both sent_by_channel counts are initially zero. GET or POST /messages/{id}/state
+returns queued with final=false until dispatch. A 100-recipient job with two provider rejections
+then reports 98 sent and 2 rejected. Use the unchanged request or recipient IDs. Malformed numbers are
+omitted and counted in invalid_count, repeated normalized numbers return 422. Opt-outs are rejected
+with reason optout. Full business refusal at admission returns 402 invalid_request with error.resource_id,
+validation errors 422 and quota limits 429. Ambiguous sends require reconciliation and must not be resent.
+Bale fallback requires a definitive rejection. Without this flag, the existing synchronous response applies.
+`originator` may be omitted to use the organization's configured
 default. Response:
 ```json
 { "data": { "id": "4821730095512264", "status": "sent", "sent_count": 1, "total_count": 1, "message": "...",
@@ -402,9 +408,10 @@ Recipient `state`:
 | `undelivered` | the operator reported failed / rejected / expired / undelivered (`docs/delivery-states.md`) |
 | `sent` | handed to the operator, final report not in yet |
 | `failed` | never handed to the operator |
-| `queued` | not sent yet (a bulk item still in the queue, an OTP still sending) |
+| `rejected` | denied before dispatch or declined by the provider |
+| `queued` | not sent yet (a queued SMS, a bulk item still in the queue, an OTP still sending) |
 | `cancelled` | a bulk item cancelled before sending |
-| `unknown` | the provider's own «unknown» |
+| `unknown` | the provider's own «unknown» or a dispatch awaiting manual review (final=false) |
 | `not_available` | no delivery report exists — sent over Bale, through a gateway without delivery reports, or no transport record found |
 
 The overall `state` rolls these up: `delivered`, `partially_delivered`, `sent`, `undelivered`,

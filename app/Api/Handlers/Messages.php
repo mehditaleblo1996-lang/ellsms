@@ -2,16 +2,12 @@
 /**
  * ELLSMS public API — POST /api/v1/messages, GET /api/v1/messages/{id} (Phase 12, STEP 19/20).
  *
- * Sends through dispatch_message() exactly as public/send.php does (Invariant K — no parallel
- * financial/messaging logic) and records the result as the API's OWN durable resource
- * (ellsms_api_messages), never a direct read/write against backend-owned outbound_message.
- * Synchronous, not queued: a single dispatch_message() call already completes in one HTTP-request
- * lifetime (same latency profile as the existing web send page), so this returns a final status
- * (200/201), never 202 — see docs/public-api.md for the exact semantics. Bulk/high-volume sends
- * belong on POST /api/v1/bulk-jobs instead (STEP 21), which IS queued.
+ * API_ASYNC_SMS enables durable admission for direct sends.
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/../../ApiDispatch.php';
 
 const API_MAX_MESSAGE_DESTINATIONS = 100;
 
@@ -56,7 +52,7 @@ function api_messages_error_body(string $code, string $message, array $fields = 
 }
 
 /**
- * Writes the ellsms_api_messages row of a send that has ALREADY gone out and returns
+ * Writes a queued or completed ellsms_api_messages row and returns
  * [row id, the id the API shows]. Once the migration has run the shown id is a random public id
  * (app/ApiMessageIds.php); before it, the row id as always. A public id that collides with an
  * existing one (unique key) is drawn again, and as a last resort the row is written without one —
@@ -118,7 +114,6 @@ function api_message_recipient_ids(array $attemptIds): array {
 }
 
 function api_handle_messages_send(array $ctx): void {
-    $principal = $ctx['principal'];
     $body = $ctx['body'];
 
     // The client never states a price, a route, a provider, an operator or a message type — those
@@ -158,6 +153,28 @@ function api_handle_messages_send(array $ctx): void {
     // Issue #7: OPTIONAL (unlike bulk-jobs' still-required Idempotency-Key — that endpoint is out of
     // this issue's scope and unchanged). No key at all -> $lockId stays null and this send simply
     // proceeds as an ordinary, non-deduplicated message, exactly like the web panel's own Send page.
+    $async = env('API_ASYNC_SMS', '0') === '1';
+    if (!$async) {
+        api_messages_dispatch($ctx, false);
+        return;
+    }
+    // Response helpers echo immediately. Never expose a receipt before COMMIT succeeds.
+    ob_start();
+    try {
+        db_transaction(static fn() => api_messages_dispatch($ctx, true));
+        $receipt = ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
+    echo $receipt;
+}
+
+function api_messages_dispatch(array $ctx, bool $async): void {
+    $principal = $ctx['principal'];
+    $body = $ctx['body'];
+    $destinationsRaw = $body['destinations'];
+    $content = $body['content'];
+    $channel = $body['channel'] ?? 'sms';
     $clientMessageId = api_messages_resolve_client_message_id($body);
     $lockId = null;
     if ($clientMessageId !== null) {
@@ -211,6 +228,12 @@ function api_handle_messages_send(array $ctx): void {
     $destinations = array_values(array_filter(array_map('normalize_msisdn', $destinationsRaw)));
     if (!$destinations) {
         api_messages_finish($lockId, 422, api_messages_error_body(ApiResponse::CODE_VALIDATION_FAILED, 'Request validation failed.', ['destinations' => ['no_valid_destination']]));
+        return;
+    }
+
+    if ($async) {
+        api_dispatch_admit($principal, $user, $originator, $destinations, trim($content), $channel,
+            $clientMessageId, $lockId, count($destinationsRaw) - count($destinations));
         return;
     }
 

@@ -447,12 +447,18 @@ function gateway_send(array $connector,array $input,?int $routeId,?int $operator
     // each compatible group is split into requests of at most that many destinations. 0/absent = no cap.
     $cap=(int)($connector['send']['batch']['max_recipients']??0);
     if($cap>0){$chunked=[];foreach($groups as $groupKey=>$group){foreach(array_chunk($group['destinations'],$cap) as $chunkIndex=>$chunk)$chunked[$groupKey.'#'.$chunkIndex]=['operator'=>$group['operator'],'destinations'=>$chunk];}$groups=$chunked;}
-    $sent=[];$messageIds=[];$rejected=[];$auditIds=[];$lastError=null;$lastClass=null;$lastHttp=0;$retryable=false;$lastOutcome=PROVIDER_RESPONSE_FAILED;$lastProviderErrorCode=null;$lastProviderErrorDetail=null;$failedRequests=0;$notSentRequests=0;
+    $sent=[];$messageIds=[];$rejected=[];$auditIds=[];$lastError=null;$lastClass=null;$lastHttp=0;$retryable=false;$lastOutcome=PROVIDER_RESPONSE_FAILED;$lastProviderErrorCode=null;$lastProviderErrorDetail=null;$failedRequests=0;$notSentRequests=0;$ambiguous=[];
     foreach($groups as $group){
         $groupDestinations=$group['destinations'];$operator=$group['operator'];
         $context=gateway_send_context(array_merge($input,['recipients'=>$groupDestinations,'recipient'=>$groupDestinations[0],'operator_code'=>$operator['operator_code']]));
         $request=gateway_build_request($connector,'send',$context,$routeId,$operator['operator_id']);$response=gateway_execute($connector,'send',$request);
         $lastOutcome=(string)($response['normalized_outcome']??PROVIDER_RESPONSE_FAILED);$lastProviderErrorCode=$response['provider_error_code']??null;$lastProviderErrorDetail=$response['provider_error_detail']??null;
+        // Keep ambiguity per wire request even when a later group succeeds.
+        if (!$response['ok'] && empty($response['not_sent']) &&
+            ($lastOutcome === PROVIDER_RESPONSE_UNKNOWN || (int)$response['http'] >= 500
+             || in_array($response['error_class'], [BackendError::INVALID_RESPONSE, BackendError::TIMEOUT], true))) {
+            foreach ($groupDestinations as $destination) $ambiguous[$destination] = true;
+        }
         if(!$response['ok']){$failedRequests++;if(!empty($response['not_sent']))$notSentRequests++;$lastError=$response['error'];$lastClass=$response['error_class'];$lastHttp=$response['http'];$retryable=$retryable||BackendError::isRetryable((string)$response['error_class']);foreach($groupDestinations as $destination){$rejected[$destination]=(string)($response['provider_error_code']??$response['error_class']??'rejected');if(!empty($response['audit_id']))$auditIds[$destination]=(int)$response['audit_id'];}continue;}
         $lastHttp=$response['http'];[$groupSent,$groupIds,$groupRejected]=array_pad(gateway_read_send_response($connector,$response,$groupDestinations),3,[]);
         // Each recipient the provider did not accept keeps its own reason (a positional provider's
@@ -464,7 +470,7 @@ function gateway_send(array $connector,array $input,?int $routeId,?int $operator
     foreach($unsupported as $destination)$rejected[$destination]='operator_not_carried';
     if($unsupported!==[]){Logger::warning('gateway.send.operator_not_carried',['gateway_id'=>$connector['gateway_id'],'destination_count'=>count($unsupported)]);if($sent===[]&&$lastClass===null){$lastError='gateway does not carry this operator';$lastClass=BackendError::REJECTED;}}
     if($sent===[]&&$lastClass===null){$lastError='gateway rejected every destination';$lastClass=BackendError::REJECTED;}
-    return ['ok'=>$sent!==[],'sent'=>$sent,'message_ids'=>$messageIds,'rejected'=>$rejected,'provider_audit_ids'=>$auditIds,'error'=>$sent===[]?$lastError:null,'error_class'=>$sent===[]?$lastClass:null,'http'=>$lastHttp,'retryable'=>$sent===[]?$retryable:false,'not_sent'=>$sent===[]&&$failedRequests>0&&$notSentRequests===$failedRequests&&$failedRequests===count($groups),'groups'=>count($groups),'operators'=>$resolvedOperators,'normalized_outcome'=>$sent!==[]?PROVIDER_RESPONSE_SUCCESS:$lastOutcome,'provider_error_code'=>$sent===[]?$lastProviderErrorCode:null,'provider_error_detail'=>$sent===[]?$lastProviderErrorDetail:null];
+    return ['ambiguous'=>$ambiguous,'ok'=>$sent!==[],'sent'=>$sent,'message_ids'=>$messageIds,'rejected'=>$rejected,'provider_audit_ids'=>$auditIds,'error'=>$sent===[]?$lastError:null,'error_class'=>$sent===[]?$lastClass:null,'http'=>$lastHttp,'retryable'=>$sent===[]?$retryable:false,'not_sent'=>$sent===[]&&$failedRequests>0&&$notSentRequests===$failedRequests&&$failedRequests===count($groups),'groups'=>count($groups),'operators'=>$resolvedOperators,'normalized_outcome'=>$sent!==[]?PROVIDER_RESPONSE_SUCCESS:$lastOutcome,'provider_error_code'=>$sent===[]?$lastProviderErrorCode:null,'provider_error_detail'=>$sent===[]?$lastProviderErrorDetail:null];
 }
 
 function gateway_send_failure(string $error,string $errorClass):array{return ['ok'=>false,'sent'=>[],'message_ids'=>[],'error'=>$error,'error_class'=>$errorClass,'http'=>0,'retryable'=>false,'groups'=>0,'operators'=>[],'normalized_outcome'=>PROVIDER_RESPONSE_FAILED,'provider_error_code'=>null,'provider_error_detail'=>$error];}

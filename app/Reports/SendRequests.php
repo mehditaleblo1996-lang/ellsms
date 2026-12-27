@@ -72,7 +72,7 @@ function send_requests_sources(array $f, ?array $scope, bool $hide): array {
     $refTypes = array_values(array_intersect_key(['direct' => 'direct_send', 'schedule' => 'schedule'], $type === '' ? ['direct' => 1, 'schedule' => 1] : [$type => 1]));
     $report = backend_message_attempts_have_report_columns();
     if ($refTypes !== [] && ($report || ($f['sender'] === '' && $f['q'] === '')) && ($f['ref'] === '' || $ref !== null)) {
-        $where = ['a.attempted_at >= ?', 'a.attempted_at < ?', "a.status IN ('accepted','failed')", 'a.destination IS NOT NULL',
+        $where = ['a.attempted_at >= ?', 'a.attempted_at < ?', "a.status IN ('accepted','failed','queued','unknown','rejected')", 'a.destination IS NOT NULL',
                   'a.reference_type IN (' . implode(',', array_fill(0, count($refTypes), '?')) . ')'];
         $params = [$f['from_utc'], $f['to_utc'], ...$refTypes];
         [$uw, $up] = $userFilter('a.user_id');

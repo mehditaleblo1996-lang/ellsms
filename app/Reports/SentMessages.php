@@ -150,7 +150,8 @@ function sent_report_status(string $source, ?string $status, ?string $deliverySt
     }
     if ($source === 'bulk' && in_array($status, ['pending', 'processing'], true)) return 'queued';
     if ($source === 'bulk' && $status === 'cancelled') return 'cancelled';
-    if ($status === 'failed') return 'failed';
+    if (in_array($status, ['queued','unknown'], true)) return $status;
+    if (in_array($status, ['failed','rejected'], true)) return 'failed';
     if ($delivery === 'delivered') return 'delivered';
     if (in_array($delivery, SENT_REPORT_UNDELIVERED, true)) return 'failed';
     return 'sent';
@@ -317,7 +318,7 @@ function sent_report_status_sql(string $source): string {
         return match ($source) {
             'bulk' => "(CASE WHEN i.status IN ('pending','processing') THEN 'queued' WHEN i.status = 'cancelled' THEN 'cancelled'
                              WHEN i.status = 'failed' THEN 'failed' ELSE 'sent' END)",
-            'attempt' => "(CASE WHEN a.status = 'failed' THEN 'failed' ELSE 'sent' END)",
+            'attempt' => "(CASE WHEN a.status IN ('queued','unknown') THEN a.status WHEN a.status IN ('failed','rejected') THEN 'failed' ELSE 'sent' END)",
             default => "(CASE WHEN m.status IN ('delivered','sent') THEN 'sent'
                               WHEN m.status IN ('send_failed','failed') THEN 'failed' ELSE 'queued' END)",
         };
@@ -326,7 +327,7 @@ function sent_report_status_sql(string $source): string {
         'bulk' => "(CASE WHEN i.status IN ('pending','processing') THEN 'queued' WHEN i.status = 'cancelled' THEN 'cancelled'
                          WHEN i.status = 'failed' THEN 'failed' WHEN i.delivery_status = 'delivered' THEN 'delivered'
                          WHEN i.delivery_status IN ({$undelivered}) THEN 'failed' ELSE 'sent' END)",
-        'attempt' => "(CASE WHEN a.status = 'failed' THEN 'failed' WHEN a.delivery_status = 'delivered' THEN 'delivered'
+        'attempt' => "(CASE WHEN a.status IN ('queued','unknown') THEN a.status WHEN a.status IN ('failed','rejected') THEN 'failed' WHEN a.delivery_status = 'delivered' THEN 'delivered'
                             WHEN a.delivery_status IN ({$undelivered}) THEN 'failed' ELSE 'sent' END)",
         default => "(CASE WHEN m.status = 'delivered' THEN 'delivered' WHEN m.status = 'sent' THEN 'sent'
                           WHEN m.status IN ('send_failed','failed') THEN 'failed' ELSE 'queued' END)",
@@ -345,7 +346,7 @@ function sent_report_type_sql(string $source): string {
 /** Pure: whether $source can hold a row of request type $type / status $status at all. */
 function sent_report_source_can_match(string $source, string $type, string $status): bool {
     $types = ['bulk' => ['onetomany', 'p2p', 'smart', 'gradual', 'bulk'], 'attempt' => ['direct', 'schedule', 'autoreply', 'optout'], 'legacy' => ['direct']][$source];
-    $statuses = ['bulk' => ['queued', 'sent', 'delivered', 'failed', 'cancelled'], 'attempt' => ['sent', 'delivered', 'failed'], 'legacy' => ['queued', 'sent', 'delivered', 'failed']][$source];
+    $statuses = ['bulk' => ['queued', 'sent', 'delivered', 'failed', 'cancelled'], 'attempt' => ['queued', 'sent', 'delivered', 'failed', 'unknown'], 'legacy' => ['queued', 'sent', 'delivered', 'failed']][$source];
     return ($type === '' || in_array($type, $types, true)) && ($status === '' || in_array($status, $statuses, true));
 }
 
@@ -399,7 +400,7 @@ function sent_report_source_query(string $source, array $f, ?array $scope, bool 
     $params = [$f['from_utc'], $f['to_utc']];
     if ($source === 'attempt') {
         $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
-        $where[] = "a.status IN ('accepted','failed') AND a.destination IS NOT NULL AND a.reference_type IN ({$types})";
+        $where[] = "a.status IN ('accepted','failed','queued','unknown','rejected') AND a.destination IS NOT NULL AND a.reference_type IN ({$types})";
     }
     if ($f['user_id'] > 0) {
         $where[] = "{$userCol} = ?";
@@ -708,7 +709,7 @@ function sent_report_find(string $ref, ?array $scope, bool $hide, bool $isAdmin)
                     FROM ellsms_bulk_items i JOIN ellsms_bulk_jobs j ON j.id = i.job_id WHERE i.id = ?", 'j.user_id', ['bulk_job', 'i.job_id']],
         'attempt' => ["SELECT a.*, a.attempted_at AS requested_at, a.attempted_at AS sent_at"
                       . ($report ? '' : ', NULL AS originator, NULL AS content') . "
-                       FROM ellsms_message_attempts a WHERE a.id = ? AND a.status IN ('accepted','failed')", 'a.user_id', ['attempt', 'a.id']],
+                       FROM ellsms_message_attempts a WHERE a.id = ? AND a.status IN ('accepted','failed','queued','unknown','rejected')", 'a.user_id', ['attempt', 'a.id']],
         default => ['SELECT m.*, m.sender_user_id AS user_id, m.sent_at AS requested_at FROM outbound_message m WHERE m.id = ?', 'm.sender_user_id', ['outbound', 'm.id']],
     };
     $params = [$id];
@@ -790,6 +791,10 @@ function sent_report_cost_breakdown(array $m): array {
         }
     } elseif ($source === 'attempt') {
         $groups = sms_price_snapshot_for((string)($m['reference_type'] ?? ''), (string)($m['reference_id'] ?? ''));
+        if (!$groups && ($m['reference_type'] ?? '') === 'direct_send' && ($m['send_channel'] ?? '') === 'api'
+            && api_message_is_public_id((string)$m['reference_id'])) {
+            $groups = sms_price_snapshot_for('api_dispatch', (string)$m['reference_id']);
+        }
         $group = sent_report_snapshot_group($groups, isset($m['operator_id']) ? (int)$m['operator_id'] : null, isset($m['route_id']) ? (int)$m['route_id'] : null);
         $unit = $group !== null ? (int)$group['unit_price_millicredits'] : null;
         if (($m['status'] ?? '') === 'accepted') {
@@ -870,13 +875,13 @@ function sent_report_cost_state(string $source, string $status, int $parts, ?int
     if ($source === 'legacy') {
         return ['note' => 'هزینه‌ی هر پیام ارسال‌شده از این مسیر جداگانه ثبت نمی‌شود؛ مجموع آن در «تاریخچه مالی» است.'] + $out;
     }
-    if ($source === 'bulk' && in_array($status, ['pending', 'processing'], true)) {
+    if (($source === 'attempt' && in_array($status, ['queued','unknown'], true)) || ($source === 'bulk' && in_array($status, ['pending', 'processing'], true))) {
         return ['state' => 'reserved', 'label' => 'رزرو شده', 'note' => 'مبلغ این پیام از اعتبار رزرو شده و پس از ارسال کسر می‌شود.'] + $out;
     }
     if ($status === 'cancelled') {
         return ['state' => 'not_charged', 'label' => 'کسر نشد', 'charged' => 0, 'net' => 0, 'note' => 'ارسال لغو شد و مبلغ رزروشده به اعتبار برگشت.'] + $out;
     }
-    if ($status === 'failed') {
+    if (in_array($status, ['failed','rejected'], true)) {
         return ['state' => 'not_charged', 'label' => 'کسر نشد', 'charged' => 0, 'net' => 0, 'note' => 'پیام به سرویس‌دهنده تحویل نشد و هزینه‌ای ندارد.'] + $out;
     }
     if ($charged === null) {

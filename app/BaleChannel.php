@@ -106,7 +106,7 @@ function bale_http_send(string $mobile, string $text): array {
     if ($http >= 200 && $http < 300 && $messageId !== null) {
         return ['ok' => true, 'message_id' => $messageId, 'error' => null];
     }
-    return ['ok' => false, 'message_id' => null, 'error' => 'http ' . $http . ': ' . mb_strimwidth((string)$raw, 0, 300, '…')];
+    return ['ok' => false, 'definitive_rejection' => $http >= 400 && $http < 500 && $http !== 408, 'message_id' => null, 'error' => 'http ' . $http . ': ' . mb_strimwidth((string)$raw, 0, 300, '…')];
 }
 
 /**

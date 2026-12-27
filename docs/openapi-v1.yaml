@@ -226,8 +226,13 @@ components:
                 properties:
                   destination: { type: string }
                   id: { type: string }
-            status: { type: string, enum: [sent, partially_sent, failed] }
-            sent_count: { type: integer }
+            status: { type: string, enum: [sent, partially_sent, failed, queued, unknown] }
+            dispatch_status: { type: string, enum: [queued] }
+            accepted_count: { type: integer }
+            gateway_accepted_count: { type: integer }
+            invalid_count: { type: integer }
+            sent_by_channel: { type: object, additionalProperties: { type: integer } }
+            sent_count: { type: integer, description: "Queue admissions when dispatch_status is queued" }
             total_count: { type: integer }
             originator: { type: string }
             destinations: { type: array, items: { type: string } }
@@ -235,17 +240,18 @@ components:
 
     RecipientState:
       type: string
-      enum: [delivered, undelivered, sent, failed, queued, cancelled, unknown, not_available]
+      enum: [delivered, undelivered, sent, failed, rejected, queued, cancelled, unknown, not_available]
     OverallState:
       type: string
-      enum: [delivered, partially_delivered, sent, undelivered, sending, cancelled, unknown, not_available]
+      enum: [delivered, partially_delivered, sent, undelivered, rejected, queued, sending, cancelled, unknown, not_available]
     StateSummary:
       type: object
-      description: Count of recipients per RecipientState (every key always present)
+      description: Counts by state. The rejected count is present only for direct sends with rejections.
       properties:
         delivered: { type: integer }
         undelivered: { type: integer }
         sent: { type: integer }
+        rejected: { type: integer }
         failed: { type: integer }
         unknown: { type: integer }
         not_available: { type: integer }
@@ -257,6 +263,7 @@ components:
         id: { type: string, nullable: true, description: "The message's own random 15-digit id — the number the panel's send report shows for its row; accepted as {id} by /messages/{id}/state. Null for a recipient without a transport row." }
         destination: { type: string }
         state: { $ref: '#/components/schemas/RecipientState' }
+        reason: { type: string, description: Normalized rejection reason }
         delivered_at: { type: string, nullable: true, description: UTC }
         checked_at: { type: string, nullable: true, description: UTC — the delivery poller's last check }
 
@@ -267,7 +274,7 @@ components:
           type: object
           properties:
             id: { type: string }
-            send_status: { type: string, enum: [sent, partially_sent, failed] }
+            send_status: { type: string, enum: [sent, partially_sent, failed, queued, unknown, rejected] }
             state: { $ref: '#/components/schemas/OverallState' }
             final: { type: boolean, description: true once nothing is queued or sent-awaiting-report — stop polling }
             summary: { $ref: '#/components/schemas/StateSummary' }
@@ -454,7 +461,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/MessageCreateRequest' } }
       responses:
-        "201": { description: Sent (fully or partially), content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+        "201": { description: Admitted when dispatch_status is queued or sent synchronously, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
         "402": { description: Business rejection (e.g. insufficient credit), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         "409": { $ref: '#/components/responses/IdempotencyConflict' }
         "422": { $ref: '#/components/responses/ValidationFailed' }

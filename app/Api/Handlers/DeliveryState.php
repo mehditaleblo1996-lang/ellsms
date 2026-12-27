@@ -32,7 +32,7 @@ const API_DELIVERY_STATE_HANDLERS = ['api_handle_messages_state', 'api_handle_sh
 const API_BULK_STATE_DEFAULT_LIMIT = 100;
 const API_BULK_STATE_MAX_LIMIT = 1000;
 
-/** Every recipient state, in summary order. `queued` and `cancelled` only occur for bulk items. */
+/** Shared summary keys. Direct SMS adds rejected only when present. */
 const API_RECIPIENT_STATES = ['delivered', 'undelivered', 'sent', 'failed', 'unknown', 'not_available', 'queued', 'cancelled'];
 
 /* ---------- pure: state mapping and roll-up ---------- */
@@ -47,7 +47,7 @@ const API_RECIPIENT_STATES = ['delivered', 'undelivered', 'sent', 'failed', 'unk
  *   delivery NULL (no delivery reports)    → not_available
  */
 function api_message_recipient_state(?string $attemptStatus, ?string $deliveryStatus): string {
-    if ($attemptStatus === 'failed') return 'failed';
+    if (in_array($attemptStatus, ['failed','queued','unknown','rejected'], true)) return $attemptStatus;
     return match ($deliveryStatus) {
         'delivered'                        => 'delivered',
         'failed', 'rejected', 'expired', 'undelivered' => 'undelivered',
@@ -116,12 +116,12 @@ function api_state_parse_panel_ref(string $id): ?array {
  */
 function api_panel_ref_state_body(string $ref, string $sendStatus, string $destination, string $state, array $row, ?string $createdAt): array {
     $summary = api_state_summary_empty();
-    $summary[$state]++;
+    $summary[$state] = ($summary[$state] ?? 0) + 1;
     return [
         'id'          => $ref,
         'send_status' => $sendStatus,
-        'state'       => api_overall_state_from_counts($summary),
-        'final'       => api_state_is_final_counts($summary),
+        'state'       => in_array($state, ['queued','rejected','unknown'], true) && $sendStatus === $state ? $state : api_overall_state_from_counts($summary),
+        'final'       => $sendStatus !== 'unknown' && api_state_is_final_counts($summary),
         'summary'     => $summary,
         'recipients'  => [api_recipient_body($destination, $state, $row)],
         'created_at'  => $createdAt,
@@ -147,13 +147,14 @@ function api_overall_state_from_counts(array $counts): string {
     $c = static fn(string $k): int => (int)($counts[$k] ?? 0);
     $n = array_sum(array_map('intval', $counts)) - $c('cancelled');
     if ($n <= 0) return $c('cancelled') > 0 ? 'cancelled' : 'not_available';
+    if ($c('rejected') === $n) return 'rejected';
     if ($c('queued') > 0) return 'sending';
     if ($c('sent') > 0) return 'sent';
     if ($c('delivered') === $n) return 'delivered';
     if ($c('delivered') > 0) return 'partially_delivered';
-    if ($c('undelivered') + $c('failed') === $n) return 'undelivered';
+    if ($c('undelivered') + $c('failed') + $c('rejected') === $n) return 'undelivered';
     if ($c('unknown') > 0) return 'unknown';
-    if ($c('undelivered') + $c('failed') > 0) return 'undelivered';
+    if ($c('undelivered') + $c('failed') + $c('rejected') > 0) return 'undelivered';
     return 'not_available';
 }
 
@@ -269,7 +270,8 @@ function api_recipient_body(string $destination, string $state, ?array $row): ar
         'state'        => $state,
         'delivered_at' => $row['delivered_at'] ?? null,
         'checked_at'   => $row['delivery_checked_at'] ?? null,
-    ];
+    ] + ($state === 'rejected' ? ['reason' => in_array($row['error_code'] ?? '', ['optout','route_unavailable','admission_failed'], true)
+        ? $row['error_code'] : 'gateway_rejected'] : []);
 }
 
 /** Pure: the GET /messages/{id}/state body from an API message row and its matched transport rows. */
@@ -279,14 +281,15 @@ function api_message_state_body(array $message, array $matched): array {
     foreach ($matched as $destination => $row) {
         // No transport row: sent over Bale, through the legacy backend, or before reports were kept.
         $state = $row === null ? 'not_available' : api_message_recipient_state($row['status'] ?? null, $row['delivery_status'] ?? null);
-        $summary[$state]++;
+        $summary[$state] = ($summary[$state] ?? 0) + 1;
         $recipients[] = api_recipient_body((string)$destination, $state, $row);
     }
     return [
         'id'          => api_message_public_id_of($message),
         'send_status' => (string)$message['status'],
-        'state'       => api_overall_state_from_counts($summary),
-        'final'       => api_state_is_final_counts($summary),
+        'state'       => in_array($message['status'], ['queued','unknown'], true)
+            ? $message['status'] : api_overall_state_from_counts($summary),
+        'final'       => $message['status'] !== 'unknown' && api_state_is_final_counts($summary),
         'summary'     => $summary,
         'recipients'  => $recipients,
         'created_at'  => $message['created_at'],
@@ -401,8 +404,8 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
     if ($source !== 'attempt' && $source !== 'bulk') return null;
     if ($source === 'attempt') {
         // The rows the panel's report lists (sent_report_find()): accepted or refused, with a recipient.
-        $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at
-                              FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed')" . customer_visible_attempt_sql(''));
+        $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, error_code, delivery_status, delivered_at, delivery_checked_at, attempted_at
+                              FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed','rejected','unknown','queued')" . customer_visible_attempt_sql(''));
         $st->execute([$rowId]);
         $row = $st->fetch();
         if (!$row || (string)($row['destination'] ?? '') === ''
@@ -413,7 +416,7 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
         $destination = normalize_msisdn((string)$row['destination']) ?? (string)$row['destination'];
         $state = api_message_recipient_state($row['status'], $row['delivery_status'] ?? null);
         $row = api_state_with_message_ids([$row], 'attempt')[0];
-        return api_panel_ref_state_body($shownId ?? 'D' . $rowId, $row['status'] === 'failed' ? 'failed' : 'sent', $destination, $state, $row, $row['attempted_at']);
+        return api_panel_ref_state_body($shownId ?? 'D' . $rowId, $row['status'] === 'accepted' ? 'sent' : $row['status'], $destination, $state, $row, $row['attempted_at']);
     }
 
     $st = $db->prepare('SELECT bi.id, bi.job_id, bi.mobile, bi.status, bi.delivery_status, bi.delivered_at, bi.delivery_checked_at, bi.created_at,
@@ -437,7 +440,7 @@ function api_message_state_linked_rows(int $apiMessageId): array {
     $ids = api_message_attempt_ids($apiMessageId);
     if ($ids === []) return [];
     $in = implode(',', array_fill(0, count($ids), '?'));
-    $st = db()->prepare("SELECT id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at
+    $st = db()->prepare("SELECT id, destination, status, error_code, delivery_status, delivered_at, delivery_checked_at, attempted_at
                            FROM ellsms_message_attempts WHERE id IN ({$in})");
     $st->execute($ids);
     return $st->fetchAll();
