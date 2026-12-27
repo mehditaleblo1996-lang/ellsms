@@ -77,20 +77,21 @@ function api_message_public_id_of(array $row): string {
  * The API message a caller's id names, within one organization: by public id, or — for a row that
  * has no public id — by its row id. Null when there is none (also for another organization's id).
  */
-function api_message_find(string $id, int $organizationId): ?array {
+function api_message_find(string $id, int $organizationId, bool $withCreatedEpoch = false): ?array {
     // A row id fits BIGINT UNSIGNED; anything longer cannot be an id.
     if ($id === '' || !ctype_digit($id) || strlen($id) > 19) return null;
     $db = db();
+    $columns = $withCreatedEpoch ? '*, UNIX_TIMESTAMP(created_at) AS created_epoch' : '*';
     if (api_message_public_ids_available()) {
         if (api_message_is_public_id($id)) {
-            $st = $db->prepare('SELECT * FROM ellsms_api_messages WHERE public_id = ? AND organization_id = ?');
+            $st = $db->prepare('SELECT ' . $columns . ' FROM ellsms_api_messages WHERE public_id = ? AND organization_id = ?');
             $st->execute([$id, $organizationId]);
             $row = $st->fetch();
             if ($row) return $row;
         }
-        $st = $db->prepare('SELECT * FROM ellsms_api_messages WHERE id = ? AND organization_id = ? AND public_id IS NULL');
+        $st = $db->prepare('SELECT ' . $columns . ' FROM ellsms_api_messages WHERE id = ? AND organization_id = ? AND public_id IS NULL');
     } else {
-        $st = $db->prepare('SELECT * FROM ellsms_api_messages WHERE id = ? AND organization_id = ?');
+        $st = $db->prepare('SELECT ' . $columns . ' FROM ellsms_api_messages WHERE id = ? AND organization_id = ?');
     }
     $st->execute([$id, $organizationId]);
     return $st->fetch() ?: null;

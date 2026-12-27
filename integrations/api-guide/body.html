@@ -271,7 +271,7 @@ curl "https://datisrayan.com/api/v1/bulk-jobs/91/state?limit=100&amp;state=undel
   <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/api/v1/otp/{id}/state</span></td><td><span class="c">otp:send</span></td><td>کد تایید خط اشتراکی (<span class="c">POST /otp</span>) — یک گیرنده.</td></tr>
   <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/api/v1/bulk-jobs/{id}/state</span></td><td><span class="c">bulk:read</span></td><td>ارسال انبوه (<span class="c">POST /bulk-jobs</span>) — تعداد هر وضعیت و گیرنده‌ها صفحه به صفحه (بخش ۵).</td></tr>
 </table>
-<p><span class="c">{id}</span> همان شناسه‌ای است که هنگام ارسال در پاسخ برگشته است. هر سه مسیر با <span class="c">POST</span> هم دقیقاً همین پاسخ را می‌دهند؛ بدنه لازم نیست و در ارسال انبوه می‌توانید <span class="c">limit</span>، <span class="c">after</span> و <span class="c">state</span> را در بدنه‌ی JSON بفرستید.</p>
+<p><span class="c">{id}</span> همان شناسه‌ای است که هنگام ارسال در پاسخ برگشته است. هر سه مسیر با <span class="c">POST</span> هم قابل استعلام‌اند. بدنه لازم نیست و در ارسال انبوه می‌توانید <span class="c">limit</span>، <span class="c">after</span> و <span class="c">state</span> را در بدنه‌ی JSON بفرستید.</p>
 <h3>شناسه‌ها: پنل و API یک شناسه دارند</h3>
 <table class="t">
   <tr><th style="width:22%">شناسه</th><th style="width:30%">شکل</th><th>یعنی و کجا دیده می‌شود</th></tr>
@@ -321,7 +321,7 @@ curl https://datisrayan.com/api/v1/messages/4821730095512264/state \
   <tr><td><span class="c">recipients[].checked_at</span></td><td>آخرین باری که وضعیت از اپراتور پرسیده شد.</td></tr>
   <tr><td><span class="c">created_at</span></td><td>زمان ثبت ارسال.</td></tr>
 </table>
-<p class="note">زمان‌های <span class="c">delivered_at</span> و <span class="c">checked_at</span> به وقت UTC هستند. فقط شماره و وضعیت برمی‌گردد، نه متن پیام.</p>
+<p class="note">فقط در <span class="c">GET /messages/{id}/state</span> زمان‌های ثبت، تحویل و آخرین بررسی به وقت تهران و با قالب <span class="c">Y-m-d H:i:s</span> هستند. مقدار خالی null می‌ماند. POST زمان قبلی پایگاه داده را حفظ می‌کند.</p>
 
 <h3>مقدارهای state هر گیرنده</h3>
 <table class="t">

@@ -184,6 +184,16 @@ final class ApiDeliveryStateTest extends TestCase
         $this->assertSame('queued', \api_otp_state_body(['status' => 'sending'] + $otp, null)['state']);
     }
 
+    public function testMessageStateUsesTehranRulesForStoredInstants(): void
+    {
+        $zone = date_default_timezone_get();
+        self::assertNull(\api_message_state_tehran_time(null));
+        self::assertNull(\api_message_state_tehran_time('0'));
+        self::assertSame('2026-12-27 21:15:37', \api_message_state_tehran_time((string)strtotime('2026-12-27 17:45:37 UTC')));
+        self::assertSame('2021-07-02 00:30:00', \api_message_state_tehran_time(strtotime('2021-07-01 20:00:00 UTC')));
+        self::assertSame($zone, date_default_timezone_get());
+    }
+
     public function testLocalToUtc(): void
     {
         $tz = date_default_timezone_get();

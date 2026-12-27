@@ -219,7 +219,10 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $expected=array_merge(array_fill(0,98,'sent'),['failed','failed']);
         $this->assertRecipientStates($data,$expected);
         $attempts=$db->query("SELECT id FROM ellsms_message_attempts WHERE status='accepted' ORDER BY id LIMIT 2")->fetchAll(\PDO::FETCH_COLUMN);
-        self::assertTrue(gateway_status_record('attempt',(int)$attempts[0],'sent','delivered',null,'DELIVRD'));
+        $providerTime=gateway_status_delivered_at_value(['items'=>['delivered_at_key'=>'done']],
+            ['item'=>['done'=>'2026-12-27T21:15:00+03:30']],'delivered');
+        self::assertSame('2026-12-27 17:45:00',$providerTime);
+        self::assertTrue(gateway_status_record('attempt',(int)$attempts[0],'sent','delivered',$providerTime,'DELIVRD'));
         self::assertTrue(gateway_status_record('attempt',(int)$attempts[1],'sent','undelivered',null,'UNDELIV'));
         $expected[0]='delivered';
         $expected[1]='undelivered';
@@ -396,7 +399,46 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame(1,$summary['sent']);
         self::assertSame(1,$summary['failed']);
         self::assertSame(34,count(file($record)));
+        $this->assertTehranTimes($data,(int)$attempts[0],$uid,$org);
         unlink($record);
+    }
+
+    private function assertTehranTimes(array $data,int $attempt,int $uid,int $org): void {
+        $db=db();
+        $created=strtotime('2026-12-27 17:45:37 UTC');
+        $delivered=$created-37;
+        $checked=strtotime('2026-12-27 21:40:01 UTC');
+        $db->prepare('UPDATE ellsms_api_messages SET created_at=FROM_UNIXTIME(?) WHERE public_id=?')
+            ->execute([$created,$data['id']]);
+        $db->prepare('UPDATE ellsms_message_attempts SET attempted_at=FROM_UNIXTIME(?),delivered_at=FROM_UNIXTIME(?),delivery_checked_at=NULL WHERE id=?')
+            ->execute([$created,$delivered,$attempt]);
+        $raw=$db->query("SELECT attempted_at,delivered_at FROM ellsms_message_attempts WHERE id=$attempt")->fetch();
+        foreach ([$data['id'],$data['recipients'][0]['id'],'D'.$attempt] as $ref) {
+            $path='/'.$ref.'/state';
+            $post=$this->request($path,[])[1]['data'];
+            self::assertSame($raw['attempted_at'],$post['created_at']);
+            self::assertSame($raw['delivered_at'],$post['recipients'][0]['delivered_at']);
+            $get=$this->request($path)[1]['data'];
+            $this->assertLegacyState($get);
+            self::assertSame('2026-12-27 21:15:37',$get['created_at']);
+            self::assertSame('2026-12-27 21:15:00',$get['recipients'][0]['delivered_at']);
+            self::assertNull($get['recipients'][0]['checked_at']);
+            self::assertSame($post,$this->request($path,[])[1]['data']);
+        }
+        $db->prepare("INSERT INTO ellsms_bulk_jobs (user_id,organization_id,type,title,originator,status,total_rows)
+            VALUES (?,?,'p2p','local time','5000700303','done',1)")->execute([$uid,$org]);
+        $job=$db->lastInsertId();
+        $db->prepare("INSERT INTO ellsms_bulk_items (job_id,mobile,content,status,delivery_status,created_at,delivered_at,delivery_checked_at)
+            VALUES (?,'989121110001','fixture','sent','delivered',FROM_UNIXTIME(?),FROM_UNIXTIME(?),FROM_UNIXTIME(?))")
+            ->execute([$job,$created,$delivered,$checked]);
+        $item=(int)$db->lastInsertId();
+        foreach (['B'.$item,message_public_id('bulk',$item)] as $ref) {
+            $get=$this->request('/'.$ref.'/state')[1]['data'];
+            $this->assertLegacyState($get);
+            self::assertSame('2026-12-27 21:15:37',$get['created_at']);
+            self::assertSame('2026-12-27 21:15:00',$get['recipients'][0]['delivered_at']);
+            self::assertSame('2026-12-28 01:10:01',$get['recipients'][0]['checked_at']);
+        }
     }
 
     private function assertLegacyState(array $data): void {
