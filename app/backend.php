@@ -1483,8 +1483,7 @@ function twofa_code_seconds_left(int $userId): int {
 function twofa_resend_wait(int $userId): int {
     return rate_limit_wait(
         rate_limit_bucket('2fa_resend', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_MAX', 5),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS', 3600)
+        ...twofa_limit('resend')
     );
 }
 
@@ -1492,8 +1491,7 @@ function twofa_resend_wait(int $userId): int {
 function twofa_resend_take(int $userId): bool {
     return twofa_resend_wait($userId) === 0 && rate_limit_hit(
         rate_limit_bucket('2fa_resend', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_MAX', 5),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS', 3600)
+        ...twofa_limit('resend')
     );
 }
 
@@ -1501,16 +1499,14 @@ function twofa_resend_take(int $userId): bool {
 function twofa_verify_wait(int $userId, string $method): int {
     return rate_limit_wait(
         rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_MAX', 10),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS', 900)
+        ...twofa_limit('verify')
     );
 }
 
 function twofa_verify_take(int $userId, string $method): bool {
     return twofa_verify_wait($userId, $method) === 0 && rate_limit_hit(
         rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_MAX', 10),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS', 900)
+        ...twofa_limit('verify')
     );
 }
 

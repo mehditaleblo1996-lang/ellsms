@@ -171,7 +171,7 @@ $waitText = static fn(int $wait): string => $wait > 0 ? '<span class="otp-wait">
       <h2 style="text-align:center">روش تأیید ورود را انتخاب کنید</h2>
       <p class="login-sub">هر دو روش برای حساب شما فعال است.</p>
       <?php if ($resendLimitWait > 0): ?>
-        <div class="otp-box" data-otp-lock><?= $ring($resendLimitWait, rate_limit_config('RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS', 3600), 'تا باز شدن دریافت کد با پیامک', true) ?></div>
+        <div class="otp-box" data-otp-lock><?= $ring($resendLimitWait, twofa_limit('resend')[1], 'تا باز شدن دریافت کد با پیامک', true) ?></div>
       <?php endif; ?>
       <form method="post">
         <?= csrf_field() ?><input type="hidden" name="action" value="choose_totp">
@@ -186,7 +186,7 @@ $waitText = static fn(int $wait): string => $wait > 0 ? '<span class="otp-wait">
           ? 'کد ۶ رقمی فعلی Google Authenticator را وارد کنید.'
           : ($smsSentAt > 0 ? 'کد تأیید برای حساب شما پیامک شده است.' : 'برای دریافت کد، «ارسال دوباره‌ی کد» را بزنید.') ?></p>
       <?php if ($verifyWait > 0): ?>
-        <div class="otp-box" data-otp-lock><?= $ring($verifyWait, rate_limit_config('RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS', 900), 'تا باز شدن ورود کد', true) ?></div>
+        <div class="otp-box" data-otp-lock><?= $ring($verifyWait, twofa_limit('verify')[1], 'تا باز شدن ورود کد', true) ?></div>
       <?php elseif ($smsSentAt > 0): ?>
         <div class="otp-box" data-otp-code>
           <div class="otp-live"<?= $codeLeft > 0 ? '' : ' hidden' ?>><?= $ring($codeLeft, TWOFA_CODE_TTL_SECONDS, 'فرصت وارد کردن کد') ?></div>
