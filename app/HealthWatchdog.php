@@ -520,7 +520,7 @@ function health_watchdog_check_api_queue(PDO $pdo, array $cfg): array {
                                     WHERE phase IN ('claimed','sending') AND available_at > UTC_TIMESTAMP())")->fetchColumn() === 1;
         $results[] = health_watchdog_fail('queue:api', 'critical', $moving ? 'صف ارسال API عقب افتاده است' : 'صف ارسال API جلو نمی‌رود',
             (int)$q['jobs'] . ' درخواست منتظر است و قدیمی‌ترین آن‌ها ' . (int)floor($age / 60) . " دقیقه مانده؛ مشتری برای این پیام‌ها پاسخ «ارسال شد» گرفته است.\n"
-            . ($moving ? 'ورکر کار می‌کند ولی نمی‌رسد: سرعت درگاه یا API_DISPATCH_MAX_INFLIGHT را بررسی کنید.'
+            . ($moving ? 'ورکر کار می‌کند ولی نمی‌رسد: سرعت درگاه یا کارت «سرعت ارسال صف API» در صفحه‌ی درگاه را بررسی کنید.'
                        : 'بررسی: docker compose ps api-dispatch-worker و docker compose logs --tail=100 api-dispatch-worker'));
     } else {
         $results[] = health_watchdog_ok('queue:api', 'صف ارسال API');

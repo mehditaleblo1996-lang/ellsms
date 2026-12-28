@@ -2,8 +2,10 @@
 declare(strict_types=1);
 require_once __DIR__ . '/ApiDispatch.php';
 
-/** How long one worker process keeps its request-scoped policy and routing caches. */
+/** How long one worker process keeps its request-scoped policy and routing caches, at least. */
 const API_DISPATCH_PROCESS_SECONDS = 5;
+/** A large pool replaces no more than this many processes per second; starting one costs CPU. */
+const API_DISPATCH_STARTS_PER_SECOND = 4;
 
 /** Recovery is ordered by eligibility time. The org lock serializes rate allocation only. */
 function api_dispatch_claim(): ?array {
@@ -15,17 +17,20 @@ function api_dispatch_claim(): ?array {
             ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED")->fetchColumn();
         if (!$org) return null;
         // One phase at a time, so each read is a single entry of dispatch_claim however long the queue
-        // is. Expired leases come first; they are rare and settle money.
+        // is. Expired leases come first, because they settle money, but each worker looks for them only
+        // once a second: they are rare, and all workers of this customer wait while this one looks.
         $st = $db->prepare("SELECT *,TIMESTAMPDIFF(SECOND,created_at,UTC_TIMESTAMP()) AS lag_seconds
             FROM ellsms_api_dispatch WHERE organization_id=? AND phase=?
             AND available_at<=UTC_TIMESTAMP() ORDER BY available_at,message_id LIMIT 1 FOR UPDATE SKIP LOCKED");
         $job = false;
-        foreach (['received','sending','claimed','ready'] as $phase) {
+        $recover = microtime(true) >= ($GLOBALS['api_dispatch_recover_at'] ?? 0);
+        foreach ($recover ? ['received','sending','claimed','ready'] : ['ready','received','sending','claimed'] as $phase) {
             $st->execute([$org, $phase]);
             if ($job = $st->fetch()) break;
         }
+        if ($recover) $GLOBALS['api_dispatch_recover_at'] = microtime(true) + 1;
         if (!$job) return null;
-        $interval = (int)ceil(1000000 / max(1, (int)env('API_DISPATCH_JOBS_PER_SECOND', '100')));
+        $interval = (int)ceil(1000000 / max(1, (int)env('API_DISPATCH_JOBS_PER_SECOND', '1000')));
         $db->prepare("UPDATE ellsms_api_dispatch_turn SET next_at=UTC_TIMESTAMP(6)+INTERVAL ? MICROSECOND
                       WHERE organization_id=?")->execute([$interval, $org]);
         $job['token'] = bin2hex(random_bytes(16));
@@ -51,6 +56,13 @@ function api_dispatch_requeue_for_fresh_process(array $job): void {
     db()->prepare("UPDATE ellsms_api_dispatch SET phase='ready',token=NULL,tries=GREATEST(tries,1)-1,available_at=UTC_TIMESTAMP()
         WHERE message_id=? AND token=? AND phase='claimed'")->execute([$job['message_id'],$job['token']]);
     $GLOBALS['api_dispatch_restart'] = true;
+}
+
+/** Hands an unsent job back until its gateway has room again (GatewayLimits.php). Not a failed try. */
+function api_dispatch_requeue_for_gateway(array $job, int $seconds): void {
+    db()->prepare("UPDATE ellsms_api_dispatch SET phase='ready',token=NULL,tries=GREATEST(tries,1)-1,
+        available_at=UTC_TIMESTAMP()+INTERVAL ? SECOND WHERE message_id=? AND token=? AND phase='claimed'")
+        ->execute([max(1, $seconds),$job['message_id'],$job['token']]);
 }
 
 function api_dispatch_transition(array $job, string $from, string $to, int $delay, ?array $result = null): void {
@@ -93,6 +105,36 @@ function api_dispatch_send(array $job, array $msg, array $plan, array &$alerts =
             $groups[json_encode($route, JSON_THROW_ON_ERROR)][] = (string)$n;
         }
     }
+    // Every gateway of this request must have room before anything is sent.
+    $limits = $GLOBALS['api_dispatch_gateway_limits'] ??= gateway_limits_all() ?? [];
+    $perGateway = [];
+    if ($limits && $plan['channel'] !== 'bale') {
+        foreach ($groups as $key => $batch) {
+            $id = (int)json_decode($key, true)['gateway'];
+            $perGateway[$id] = ($perGateway[$id] ?? 0) + count($batch);
+        }
+        ksort($perGateway);
+    }
+    $locks = [];
+    try {
+        foreach ($perGateway as $id => $count) {
+            $lock = gateway_limits_acquire($id, $count, $limits, (int)($GLOBALS['api_dispatch_slot'] ?? 0));
+            if (is_int($lock)) {
+                api_dispatch_requeue_for_gateway($job, $lock);
+                return null;
+            }
+            $locks[] = $lock;
+        }
+        return api_dispatch_transmit($job, $msg, $plan, $user, (string)($owner['username'] ?? ''), $groups, $result, $alerts);
+    } finally {
+        foreach ($locks as $lock) gateway_limits_release($lock);
+    }
+}
+
+/** The part of api_dispatch_send() that calls the gateways. $groups: route JSON => its recipients. */
+function api_dispatch_transmit(array $job, array $msg, array $plan, array $user, string $username, array $groups, array $result, array &$alerts): ?array {
+    $line = $msg['originator'];
+    $bale = $plan['bale_route'] !== null;
     // This committed fence is the point of no automatic return after an uncertain outcome.
     api_dispatch_transition($job, 'claimed', 'sending', 3600);
     $safeRetry = !$bale && $groups !== [];
@@ -123,7 +165,7 @@ function api_dispatch_send(array $job, array $msg, array $plan, array &$alerts =
             'message_type'=>sms_pricing_normalize_message_type(null), 'route_code'=>$route['code'],
             'sender_user_id'=>$user['id'], 'organization_id'=>$user['organization_id'],
         ], $route['route'], $route['operator']);
-        $alerts[] = [$user + ['username' => $owner['username'] ?? ''], $line, $batch, $answer, ['gateway_id' => $route['gateway']]];
+        $alerts[] = [$user + ['username' => $username], $line, $batch, $answer, ['gateway_id' => $route['gateway']]];
         $safeRetry = $safeRetry && !empty($answer['not_sent']);
         foreach ($batch as $n) {
             $providerId = $answer['message_ids'][$n] ?? null;
@@ -229,22 +271,8 @@ function api_dispatch_settle(array $job, array $msg, array $plan, array $result)
             $actual = sms_pricing_settlement($priced,array_map('strval', array_keys($chargeSms)),count($chargeSms));
             $cost = $actual['cost'] + count($chargeBale) * $plan['bale_price'];
             if ($plan['bale_route'] !== null) api_dispatch_record_bale($msg,$plan,$result);
-            if ($cost > 0) {
-                $commit = wallet_commit_reservation(API_DISPATCH_REF,$public,$cost,'commit:api_dispatch:'.$public,null,['sent'=>$charged]);
-                if (!$commit['ok']) throw new RuntimeException('Wallet settlement failed');
-                delivery_billing_record_attempt_charges($priced,$chargeSms,$actual['cost']);
-            }
-            if ($plan['reserve'] > 0) wallet_release_reservation(API_DISPATCH_REF,$public);
+            if ($cost > 0) delivery_billing_record_attempt_charges($priced,$chargeSms,$actual['cost']);
             if ($actual['by_group']) sms_price_snapshot_settle(API_DISPATCH_REF,$public,$actual['by_group']);
-            if ($plan['billing'] && !billing_enabled()) throw new RuntimeException('Billing configuration changed');
-            if ($plan['billing']) {
-                foreach ([Limits::MONTHLY_MESSAGES, Limits::DAILY_MESSAGES] as $metric) {
-                    $usage = usage_commit(API_DISPATCH_REF,$public,$metric,$charged);
-                    if ($usage['reason'] !== 'committed' || $usage['committed'] !== $charged) {
-                        throw new RuntimeException('Quota reservation mismatch');
-                    }
-                }
-            }
         }
         if ($acceptedSms) line_optout_remember_sender($uid,$msg['originator'],array_map('strval', array_keys($acceptedSms)));
         // An unknown outcome is announced when it is reconciled, not guessed here.
@@ -255,6 +283,23 @@ function api_dispatch_settle(array $job, array $msg, array $plan, array $result)
         }
         $db->prepare("UPDATE ellsms_api_dispatch SET phase=?,token=NULL,result_json=?,finished_at=UTC_TIMESTAMP() WHERE message_id=?")
            ->execute([$review ? 'review' : 'done',json_encode($result,JSON_THROW_ON_ERROR),$msg['id']]);
+        if ($reconciling) return;
+        // The customer's wallet and usage rows come last: every worker settling for this customer waits
+        // for them, so the time from here to the commit is what limits one customer's speed.
+        if ($cost > 0) {
+            $commit = wallet_commit_reservation(API_DISPATCH_REF,$public,$cost,'commit:api_dispatch:'.$public,null,['sent'=>$charged]);
+            if (!$commit['ok']) throw new RuntimeException('Wallet settlement failed');
+        }
+        if ($plan['reserve'] > 0) wallet_release_reservation(API_DISPATCH_REF,$public);
+        if ($plan['billing'] && !billing_enabled()) throw new RuntimeException('Billing configuration changed');
+        if ($plan['billing']) {
+            foreach ([Limits::MONTHLY_MESSAGES, Limits::DAILY_MESSAGES] as $metric) {
+                $usage = usage_commit(API_DISPATCH_REF,$public,$metric,$charged);
+                if ($usage['reason'] !== 'committed' || $usage['committed'] !== $charged) {
+                    throw new RuntimeException('Quota reservation mismatch');
+                }
+            }
+        }
     }));
 }
 

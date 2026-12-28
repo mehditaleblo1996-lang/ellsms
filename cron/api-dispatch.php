@@ -6,10 +6,10 @@ require_once __DIR__.'/../app/Api/Handlers/Messages.php';
 require_once __DIR__.'/../app/ApiDispatchWorker.php';
 
 /** Works until its few seconds are up or the supervisor closes stdin, which never interrupts a send. */
-function api_dispatch_drain(): void {
+function api_dispatch_drain(int $workers): void {
     $idleMs = max(50, min(10000, (int)env('API_DISPATCH_IDLE_MS', '200')));
     $heartbeat = sys_get_temp_dir().'/ellsms-api-dispatch.ready';
-    $until = microtime(true) + API_DISPATCH_PROCESS_SECONDS;
+    $until = microtime(true) + max(API_DISPATCH_PROCESS_SECONDS, $workers / API_DISPATCH_STARTS_PER_SECOND);
     do {
         $worked = api_dispatch_work();
         touch($heartbeat);
@@ -57,9 +57,13 @@ try {
     if ($argc !== 1 && !$drain) exit(1);
     // Session locks are released on process exit, including an abrupt disconnect.
     // Use one shared ceiling even when several containers poll the same database.
-    $limit = filter_var(env('API_DISPATCH_MAX_INFLIGHT','8'), FILTER_VALIDATE_INT,
-        ['options'=>['min_range'=>1,'max_range'=>64]]);
-    if (!$limit) throw new InvalidArgumentException('Invalid dispatch concurrency');
+    $GLOBALS['api_dispatch_gateway_limits'] = gateway_limits_all() ?? [];
+    $limit = gateway_limits_pool_size($GLOBALS['api_dispatch_gateway_limits']);
+    // The supervisor has no database connection: this is how it learns the pool size set in the panel.
+    if ($drain) {
+        $file = sys_get_temp_dir().'/ellsms-api-dispatch.pool';
+        if (@file_get_contents($file) !== (string)$limit) file_put_contents($file, (string)$limit, LOCK_EX);
+    }
     $slot = db()->prepare("SELECT GET_LOCK(CONCAT('api:',LEFT(SHA2(DATABASE(),256),32),':',?),0)");
     for ($i=0; $i<$limit; ++$i) {
         $slot->execute([$i]);
@@ -68,8 +72,9 @@ try {
         if ($locked === null || $locked === false) throw new RuntimeException('Dispatch lock unavailable');
         if ((int)$locked !== 1) continue;
         $GLOBALS['__bale_tps_share'] = $limit;
+        $GLOBALS['api_dispatch_slot'] = $i;
         if (!$drain) exit(api_dispatch_work() ? 0 : 2);
-        api_dispatch_drain();
+        api_dispatch_drain($limit);
         exit(0);
     }
     exit($drain ? 4 : 2);

@@ -93,6 +93,6 @@ make scheduler-logs
 ## Not a scheduler job: the API send queue
 
 `POST /api/v1/messages` with `API_ASYNC_SMS=1` is sent by its own always-on container,
-`api-dispatch-worker` (`cron/api-dispatch-supervisor.php` keeping `API_DISPATCH_MAX_INFLIGHT` copies of
-`cron/api-dispatch.php --drain` running), not by the scheduler: see
+`api-dispatch-worker` (`cron/api-dispatch-supervisor.php` keeping a pool of
+`cron/api-dispatch.php --drain` workers running, sized by the gateways' «سرعت ارسال صف API»), not by the scheduler: see
 [api-async-send](api-async-send.fa.md).

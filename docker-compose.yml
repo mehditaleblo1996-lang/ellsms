@@ -100,6 +100,8 @@ services:
       # Public API / webhooks (Phase 12) — OFF by default, see .env.example.
       API_ENABLED: ${API_ENABLED:-0}
       API_ASYNC_SMS: ${API_ASYNC_SMS:-0}
+      # Only shown on the gateway page, as the default of «اتصال هم‌زمان».
+      API_DISPATCH_MAX_INFLIGHT: ${API_DISPATCH_MAX_INFLIGHT:-8}
       # alert = never refuse a valid key for its request rate (the health-watchdog reports pressure on the
       # servers instead); enforce = the two limits below. docs/api-traffic-and-pressure.md
       API_RATE_LIMIT_MODE: ${API_RATE_LIMIT_MODE:-alert}
@@ -239,7 +241,7 @@ services:
     environment:
       <<: *worker_environment
       BALE_API_ACCESS_KEY: ${BALE_API_ACCESS_KEY:-}
-      API_DISPATCH_JOBS_PER_SECOND: ${API_DISPATCH_JOBS_PER_SECOND:-100}
+      API_DISPATCH_JOBS_PER_SECOND: ${API_DISPATCH_JOBS_PER_SECOND:-1000}
       API_DISPATCH_MAX_INFLIGHT: ${API_DISPATCH_MAX_INFLIGHT:-8}
       API_DISPATCH_IDLE_MS: ${API_DISPATCH_IDLE_MS:-200}
       API_DISPATCH_LAG_SECONDS: ${API_DISPATCH_LAG_SECONDS:-300}
