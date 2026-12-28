@@ -22,7 +22,7 @@ Base `/api/mobile/v1`, platform admins only.
 | `POST /admin/users/{id}/password` | «رمز عبور» | `{password}`, under the panel's password rules. Signs the account out everywhere. |
 | `POST /admin/users/{id}/settings` | the switches | `{key, on}` with `key` one of `admin`, `twofa`, `vip`, `p2p_auto_send`, `optout_suffix`. `on` is the state wanted, so repeating it changes nothing. `admin` on one's own account: 403. |
 | `POST /admin/users/{id}/min-purchase` | «حداقل تعداد خرید» ([credit-purchase](credit-purchase.md)) | `{count}`; empty or null returns the user to the general rule. |
-| `POST /admin/users/{id}/revoke` | «لغو دسترسی» | Takes panel access and the admin role away; never one's own. |
+| `POST /admin/users/{id}/revoke` | «لغو دسترسی» | Takes panel access and the admin role away; never one's own. The account stays in `GET /admin/users` with `active: false, panel_access: false`, after the others; «فعال‌سازی دوباره» is on the web list only ([user-admin-header](user-admin-header.md)). |
 | `POST /admin/alerts/{id}/ack` | «هشدارها» ([alerting](alerting.md)) | `AlertManager::acknowledge()`: stops the repeats. 409 when it is already acknowledged or resolved. |
 
 Every write answers `{message, user}`: a Persian message to show and the user's fresh profile.
@@ -31,7 +31,8 @@ Every write answers `{message, user}`: a Persian message to show and the user's 
 
 - The same helpers, checks and audit actions as the panel page (`user.credit`, `user.password_reset`,
   `user.toggle_admin`, …); the application log marks those made from the phone with `via: mobile`.
-- `resolve_ellsms_managed_user()` guards every user route: an account outside ELLSMS answers 404.
+- `resolve_ellsms_managed_user()` guards every user route: an account outside ELLSMS, or one whose access is
+  revoked, answers 404 (for the latter the message says it is disabled).
 - In the app every change asks for confirmation, and changing credit, the password, the admin role or
   access also asks for the phone's fingerprint, face or screen lock.
 - The API monitor's private filters (exact IP, organization, key, user) and «نمایش IP کامل» are not

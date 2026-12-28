@@ -210,6 +210,10 @@ function mobile_handle_admin_queues(array $ctx, array $params): void {
 function mobile_admin_target(array $ctx, array $params): array {
     mobile_require_admin($ctx['me']);
     $target = resolve_ellsms_managed_user((int)$params['id']);
+    if (!$target) {
+        $row = backend_find_user_by_id((int)$params['id']);
+        if ($row && !$row['deleted']) mobile_fail(404, ApiResponse::CODE_NOT_FOUND, 'این حساب غیرفعال است. برای فعال‌سازی دوباره، از فهرست «کاربران» در پنل وب استفاده کنید.');
+    }
     if (!$target) mobile_fail(404, ApiResponse::CODE_NOT_FOUND, 'این حساب در محدوده‌ی مدیریت داتیس رایان گستر ایرانیان نیست یا یافت نشد.');
     return $target;
 }

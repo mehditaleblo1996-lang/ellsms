@@ -372,6 +372,20 @@ function has_panel_access(?array $metaRow): bool {
     return (bool)$metaRow && (bool)$metaRow['panel_access'];
 }
 
+/**
+ * Pure: the «وضعیت» cell of the admin's accounts list — revoked accounts stay in that list, so the
+ * cell has to say why an account cannot be used.
+ *
+ * @return array{label: string, badge: string, hint: string}
+ */
+function user_list_status(array $identity, array $meta, array $customerAccount): array {
+    if ($identity['deleted']) return ['label' => 'حذف‌شده', 'badge' => 'off', 'hint' => 'حساب در سامانه‌ی مرکزی حذف شده است'];
+    if (!$identity['active']) return ['label' => 'غیرفعال', 'badge' => 'off', 'hint' => 'حساب در سامانه‌ی مرکزی غیرفعال است'];
+    if (!has_panel_access($meta)) return ['label' => 'غیرفعال', 'badge' => 'off', 'hint' => 'دسترسی این حساب لغو شده است'];
+    if (!empty($customerAccount['suspended'])) return ['label' => 'معلق', 'badge' => 'pending', 'hint' => 'حساب معلق است و امکان ورود ندارد'];
+    return ['label' => 'فعال', 'badge' => 'ok', 'hint' => ''];
+}
+
 function resolve_ellsms_managed_user(int $targetId): ?array {
     if ($targetId <= 0) return null;
     $row = backend_find_user_by_id($targetId);

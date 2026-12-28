@@ -43,6 +43,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             flash('success', 'دسترسی به داتیس رایان گستر ایرانیان داده شد.');
         }
+    } elseif ($do === 'restore_access') {
+        // Undoes «لغو دسترسی» from the list. The account is outside resolve_ellsms_managed_user()'s gate
+        // by definition, so the gate here is: it has an ellsms_meta row whose access was taken away.
+        $target = backend_find_user_by_id($id);
+        if (!$target || $target['deleted'] || $target['panel_access']) {
+            flash('error', 'این حساب یافت نشد یا غیرفعال نیست.');
+        } else {
+            db()->prepare('UPDATE ellsms_meta SET panel_access = 1 WHERE user_id = ?')->execute([$id]);
+            audit((int)$me['id'], 'user.restore_access', "#{$id}");
+            Logger::info('user.restore_access', ['actor_id' => $me['id'], 'target_id' => $id]);
+            flash('success', 'حساب «' . $target['username'] . '» دوباره فعال شد.');
+        }
     } elseif ($do === 'enable_2fa_all') {
         $n = db()->exec('UPDATE ellsms_meta SET twofa_enabled = 1 WHERE panel_access = 1');
         audit((int)$me['id'], 'user.enable_2fa_all', (string)$n);
@@ -69,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->prepare('UPDATE ellsms_meta SET panel_access=0, is_admin=0 WHERE user_id=?')->execute([$id]);
             audit((int)$me['id'], 'user.revoke_access', "#{$id}");
             Logger::info('user.revoke_access', ['actor_id' => $me['id'], 'target_id' => $id]);
-            flash('info', 'دسترسی به داتیس رایان گستر ایرانیان لغو شد.');
+            flash('info', 'دسترسی این حساب لغو شد؛ در فهرست با وضعیت «غیرفعال» می‌ماند و از همان‌جا دوباره فعال می‌شود.');
         } elseif ($do === 'toggle_admin') {
             // The switch on the user's page sends the wanted state (set=1, on=1|absent), so a double
             // submit cannot flip it back; a bare toggle_admin (older forms) still flips.
@@ -444,10 +456,10 @@ if (!empty($_GET['edit'])) {
 // Phase 8 (Invariant A/B): the ELLSMS-owned half (ellsms_meta) stays a direct query here; the
 // backend-owned half (user_ identity fields, outbound_message counts) is fetched in bulk through
 // the identity/message repositories and merged in PHP, instead of one query joining across the
-// ownership boundary.
+// ownership boundary. Accounts whose access was revoked (panel_access = 0) stay listed as «غیرفعال».
 $metaRows = db()->query(
     "SELECT m.user_id, m.panel_access, m.is_admin, m.originator, m.twofa_enabled" . (vip_available() ? ', m.is_vip' : ', 0 AS is_vip') . "
-     FROM ellsms_meta m WHERE m.panel_access = 1"
+     FROM ellsms_meta m"
 )->fetchAll();
 $userIds = array_column($metaRows, 'user_id');
 $identities = backend_users_by_ids($userIds);
@@ -506,11 +518,13 @@ foreach ($metaRows as $meta) {
     $panelUsers[] = array_merge($identity, $meta, [
         'sent_count' => $sentCounts[(int)$meta['user_id']] ?? 0,
         'account_type' => $accountTypeByUser[(int)$meta['user_id']] ?? null,
+        'status' => user_list_status($identity, $meta, $customerAccount),
         'customer_label' => customer_type_label($customerAccount, $customerParentAccount),
         'customer_parent' => $customerAccount['parent_user_id'] !== null ? ($customerParentNames[$customerAccount['parent_user_id']] ?? '#' . $customerAccount['parent_user_id']) : null,
     ]);
 }
-usort($panelUsers, static fn($a, $b) => ((int)$b['is_admin'] <=> (int)$a['is_admin']) ?: ($a['username'] <=> $b['username']));
+// Admins first, revoked accounts last.
+usort($panelUsers, static fn($a, $b) => ((int)$b['panel_access'] <=> (int)$a['panel_access']) ?: ((int)$b['is_admin'] <=> (int)$a['is_admin']) ?: ($a['username'] <=> $b['username']));
 // «مشتری ویژه» (app/VipCustomers.php): the list can show VIP customers only.
 $vipCount = count(array_filter($panelUsers, static fn(array $u): bool => (int)$u['is_vip'] === 1));
 $vipOnly = vip_available() && ($_GET['vip'] ?? '') === '1';
@@ -1031,8 +1045,18 @@ if ($editOrganizationId > 0) {
         <td class="num"><?= to_persian_digits(number_format((float)$u['credit'])) ?></td>
         <td class="num"><?= to_persian_digits(number_format((int)$u['sent_count'])) ?></td>
         <td><span class="badge badge-<?= $u['twofa_enabled'] ? 'ok' : 'off' ?>"><?= $u['twofa_enabled'] ? 'فعال' : 'غیرفعال' ?></span></td>
-        <td><span class="badge badge-<?= ($u['active'] && !$u['deleted']) ? 'ok' : 'off' ?>"><?= ($u['active'] && !$u['deleted']) ? 'فعال' : 'غیرفعال' ?></span></td>
+        <td><span class="badge badge-<?= $u['status']['badge'] ?>"<?= $u['status']['hint'] !== '' ? ' title="' . e($u['status']['hint']) . '"' : '' ?>><?= e($u['status']['label']) ?></span></td>
         <td class="row-actions">
+          <?php if (!$u['panel_access']): ?>
+          <?php if (!$u['deleted']): ?>
+          <form method="post" onsubmit="return confirm('حساب <?= e($u['username']) ?> دوباره فعال شود؟')">
+            <?= csrf_field() ?>
+            <input type="hidden" name="do" value="restore_access">
+            <input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
+            <button class="icon-act icon-act-primary" data-tip="فعال‌سازی دوباره" aria-label="فعال‌سازی دوباره <?= e($u['username']) ?>"><?= panel_icon('restore') ?></button>
+          </form>
+          <?php endif; ?>
+          <?php else: ?>
           <a class="icon-act" href="/users.php?edit=<?= $u['id'] ?>" data-tip="ویرایش" aria-label="ویرایش <?= e($u['username']) ?>"><?= panel_icon('edit') ?></a>
           <a class="icon-act" href="/financial-log.php?user_id=<?= (int)$u['id'] ?>" data-tip="شارژ اعتبار" aria-label="شارژ اعتبار <?= e($u['username']) ?>"><?= panel_icon('wallet') ?></a>
           <?php if (impersonation_target_refusal($u, (int)$me['id']) === null): ?>
@@ -1045,6 +1069,7 @@ if ($editOrganizationId > 0) {
             <input type="hidden" name="id" value="<?= $u['id'] ?>">
             <button class="icon-act icon-act-danger" data-tip="لغو دسترسی" aria-label="لغو دسترسی <?= e($u['username']) ?>"><?= panel_icon('ban') ?></button>
           </form>
+          <?php endif; ?>
           <?php endif; ?>
         </td>
       </tr>

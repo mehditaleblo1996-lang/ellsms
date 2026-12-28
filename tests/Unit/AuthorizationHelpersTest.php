@@ -60,6 +60,19 @@ final class AuthorizationHelpersTest extends TestCase
         $this->assertFalse(has_panel_access(null));
     }
 
+    public function testUserListStatusTellsWhyAnAccountCannotBeUsed(): void
+    {
+        $on = ['active' => 1, 'deleted' => 0];
+        $label = static fn(array $identity, int $access, int $suspended): string =>
+            user_list_status($identity, ['panel_access' => $access], ['suspended' => $suspended])['label'];
+        $this->assertSame('فعال', $label($on, 1, 0));
+        $this->assertSame('معلق', $label($on, 1, 1));
+        $this->assertSame('غیرفعال', $label($on, 0, 0));
+        $this->assertSame('غیرفعال', $label($on, 0, 1));
+        $this->assertSame('غیرفعال', $label(['active' => 0, 'deleted' => 0], 1, 0));
+        $this->assertSame('حذف‌شده', $label(['active' => 1, 'deleted' => 1], 1, 0));
+    }
+
     public function testAdminCannotRevokeOrDemoteThemselves(): void
     {
         $actor = ['id' => 7];

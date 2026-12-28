@@ -380,7 +380,8 @@ The top of a user's admin page (`/users.php?edit=<id>`) is a profile card — st
 suspended, role, customer type, 2FA), quick actions («ورود به پنل مشتری», «تغییر اعتبار», «رمز عبور») and
 facts (credit, sent messages, mobile/email with copy, sender line, last login, account expiry) — followed by
 **«تنظیمات و دسترسی‌ها»**: admin role, 2FA, «مشتری ویژه», «ارسال خودکار نظیر به نظیر» and «لغو۱۱» as
-switches that save on change. Admin-only; no migration of its own, no API route. See
+switches that save on change. In the accounts list a user disabled with «لغو دسترسی» stays visible as
+«غیرفعال» and is enabled again with «فعال‌سازی دوباره»; a suspended one shows «معلق». Admin-only; no migration of its own, no API route. See
 [`docs/user-admin-header.md`](docs/user-admin-header.md).
 
 ## Login model

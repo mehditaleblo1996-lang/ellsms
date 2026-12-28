@@ -1041,10 +1041,12 @@ function mobile_handle_admin_users(array $ctx, array $params): void {
         'full_name' => trim((string)$u['first_name'] . ' ' . (string)$u['last_name']),
         'mobile' => (string)$u['mobile'],
         'email' => (string)($u['email'] ?? ''),
-        'active' => (bool)$u['active'],
+        // A revoked account stays in the list as inactive; panel_access tells why.
+        'active' => (bool)$u['active'] && (bool)$u['panel_access'],
+        'panel_access' => (bool)$u['panel_access'],
         'is_admin' => (bool)$u['is_admin'],
         'credit' => (int)$u['credit'],
         'vip' => vip_is((int)$u['id']),
-        'panel_path' => '/users.php?edit=' . (int)$u['id'],
+        'panel_path' => $u['panel_access'] ? '/users.php?edit=' . (int)$u['id'] : '/users.php',
     ], $found['rows'])], ['page' => $page, 'pages' => pager_pages($total, 30), 'total' => $total]);
 }
