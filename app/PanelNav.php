@@ -196,6 +196,7 @@ function panel_nav(array $me): array {
         'billing_admin'         => ['/billing-admin.php',         'مدیریت اشتراک‌ها',    '📦'],
         'financial_admin'       => ['/financial-admin.php',       'گزارش مالی',          '🧾'],
         'manual_payments'       => ['/manual-payments.php',       'پرداخت‌های دستی',     '💵'],
+        'system_account'        => ['/admin/system-account',       'حساب پیامک سامانه',   '💳'],
         'settings'              => ['/settings.php',              'تنظیمات',             '⚙'],
     ];
     // AI engines (app/Ai/AiEngines.php): only once 2026_11_03_ai_engines.sql is applied.
@@ -206,7 +207,7 @@ function panel_nav(array $me): array {
         'admin_kyc'      => ['احراز هویت',          ['kyc_review', 'kyc_gates']],
         'admin_numbers'  => ['شماره‌ها و درگاه‌ها',  ['numbers', 'number_shop_admin', 'number_categories', 'sms_gateways', 'lba_gateways', 'sms_gateway_clone', 'voice_settings', 'remote_db']],
         'admin_ai'       => ['هوش مصنوعی',          ['ai_engines']],
-        'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments']],
+        'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments', 'system_account']],
         'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
         'admin_monitor'  => ['نظارت و گزارش',        ['system_status', 'api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
         'admin_content'  => ['محتوا و تنظیمات',      ['landing_videos', 'guide_admin', 'settings']],

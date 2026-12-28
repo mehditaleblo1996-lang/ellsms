@@ -132,7 +132,7 @@ if (lazy_part_begin('traffic')) {
     $overall = $overallBucket['_'] ?? ['total' => 0, 'sent' => 0, 'delivered' => 0, 'failed' => 0, 'pending' => 0, 'units' => 0];
 
     $usernames = [];
-    foreach (backend_usernames_by_ids(array_map('intval', array_keys($byUser))) as $id => $username) {
+    foreach (system_account_names(backend_usernames_by_ids(array_map('intval', array_keys($byUser)))) as $id => $username) {
         $usernames[(string)$id] = $username;
     }
 

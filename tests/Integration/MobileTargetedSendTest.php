@@ -138,7 +138,7 @@ final class MobileTargetedSendTest extends TestCase
             else set_setting($k, (string)$v);
         }
         putenv('SMS_GATEWAY_MASTER_KEY');
-        foreach (glob(self::$tmp . '/*') ?: [] as $f) @unlink($f);
+        foreach (self::$tmp === '' ? [] : (glob(self::$tmp . '/*') ?: []) as $f) @unlink($f);
         @rmdir(self::$tmp);
     }
 

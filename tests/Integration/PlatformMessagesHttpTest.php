@@ -77,6 +77,53 @@ final class PlatformMessagesHttpTest extends TestCase
         $this->assertStringContainsString('hidden_message_do', $this->request('GET', '/reports.php?_part=detail&m=D' . $this->attempts['panel'], $admin)['body']);
     }
 
+    /** «پیامک‌های سامانه»: what the system account sent and the codes and alerts sent before it existed. */
+    public function testTheSystemTabHoldsNewAndOldCodesAndAlertsAndNothingElse(): void
+    {
+        $customer = $this->sessionFor($this->customerId, $this->organizationId);
+        $admin = $this->sessionFor($this->adminId);
+        db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['989121112233', $this->customerId]);
+        $insert = db()->prepare("INSERT INTO ellsms_message_attempts
+              (organization_id, user_id, reference_type, reference_id, status, destination, originator, content, send_channel, attempted_at)
+            VALUES (NULL, 0, 'direct_send', ?, 'accepted', ?, '5000', ?, 'login', UTC_TIMESTAMP() - INTERVAL 1 MINUTE)");
+        $token = bin2hex(random_bytes(4));
+        $insert->execute(["platmsg-new-{$token}", '989121112233', LOGIN_CODE_TEXT_PREFIX . '777001']);
+        $insert->execute(["platmsg-else-{$token}", '989129998877', LOGIN_CODE_TEXT_PREFIX . '777002']);
+
+        try {
+            $list = $this->request('GET', '/reports.php?_part=list&type=system', $admin)['body'];
+            foreach (['777001', '777002', '123456', '654321', 'LOW-CREDIT-TEXT', 'حساب سامانه', 'کد ورود به پنل', 'هشدار اعتبار کم'] as $text) {
+                $this->assertStringContainsString($text, $list);
+            }
+            $this->assertStringNotContainsString('OWN-MESSAGE-TEXT', $list);
+
+            $list = $this->request('GET', '/reports.php?_part=list&type=system&user_id=' . $this->customerId, $admin)['body'];
+            foreach (['777001', '123456', '654321', 'LOW-CREDIT-TEXT'] as $text) {
+                $this->assertStringContainsString($text, $list, 'one customer: old rows by account, new ones by mobile');
+            }
+            $this->assertStringNotContainsString('777002', $list);
+
+            $list = $this->request('GET', '/reports.php?_part=list&type=direct&user_id=' . $this->customerId, $admin)['body'];
+            $this->assertStringContainsString('OWN-MESSAGE-TEXT', $list);
+            $this->assertStringNotContainsString('654321', $list, 'a system message is not in the «direct» tab too');
+
+            $page = $this->request('GET', '/reports.php?type=system', $admin)['body'];
+            $this->assertStringContainsString('پیامک‌های سامانه', $page);
+            $this->assertStringContainsString('/admin/system-account', $page);
+
+            $this->assertStringNotContainsString('پیامک‌های سامانه', $this->request('GET', '/reports.php?type=system', $customer)['body']);
+            $this->assertStringNotContainsString('7770', $this->request('GET', '/reports.php?_part=list&type=system', $customer)['body']);
+
+            $filters = report_export_filters_from_request(['id' => $this->adminId], ['type' => 'system', 'user_id' => $this->customerId], true);
+            $this->assertSame(3, report_export_gateway_count(...report_export_gateway_filter_sql($filters)));
+            $this->assertSame(1, backend_outbound_export_count(...report_export_filter_sql($filters)));
+            $this->assertSame(0, report_export_bulk_count(...report_export_bulk_filter_sql($filters)));
+            $this->assertFalse(report_export_filters_from_request(['id' => $this->customerId], ['type' => 'system'], false)['system_only']);
+        } finally {
+            db()->prepare('DELETE FROM ellsms_message_attempts WHERE user_id = 0 AND reference_id LIKE ?')->execute(["platmsg-%-{$token}"]);
+        }
+    }
+
     public function testTheStatusReportCountsAndFiltersFollowTheViewer(): void
     {
         $customer = $this->sessionFor($this->customerId, $this->organizationId);

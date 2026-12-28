@@ -125,7 +125,7 @@ The type is decided **server-side, from the send context**:
 |---|---|
 | Direct send, bulk, campaign, scheduled | the configured default (`promotional`) |
 | Auto-reply | `transactional` |
-| 2FA login code | `otp` |
+| 2FA login code (charged to the system account, `docs/system-account.md`) | `otp` |
 
 **A client can never state the message type.** `message_type` is on the API's forbidden-field list
 (§9) precisely because a cheaper OTP tariff must not be reachable by simply claiming the type. If a

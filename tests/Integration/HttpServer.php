@@ -42,8 +42,11 @@ trait HttpServer
             proc_close($this->serverProc);
             $this->serverProc = null;
         }
+        // Empty when setUp() failed before startServer(): '' . '/*' would unlink the root's /bin, /lib, … symlinks.
+        if ($this->sessionDir === '') return;
         foreach (glob($this->sessionDir . '/*') ?: [] as $file) { @unlink($file); }
         @rmdir($this->sessionDir);
+        $this->sessionDir = '';
     }
 
     private function commitUser(string $prefix, bool $isAdmin): int

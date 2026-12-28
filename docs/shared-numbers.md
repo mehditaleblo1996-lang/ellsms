@@ -43,7 +43,8 @@ gets that line listed too (label «قدیمی»), so the list always equals `sen
 
 The panel's `default_originator` (`system_default_originator()`) is **never** a customer sender: it
 only carries the platform's own messages (login/2FA codes, registration OTPs, notifications), and a
-legacy `ellsms_meta.originator` equal to it counts as unset. A non-admin user with no line at all
+legacy `ellsms_meta.originator` equal to it counts as unset. The same goes for the system account's own line
+(`system_sms_originator`, [`system-account.md`](system-account.md)), which also cannot be assigned or shared. A non-admin user with no line at all
 (`user_has_no_send_line()`) cannot send: the send pages show `NO_ASSIGNED_LINE_MESSAGE` instead of a
 sender field, and `dispatch_message_raw()`, `bulk_queue_job()`, `import_create_job()` and the cost
 estimator refuse with the same message. Only admins still get a free-text sender field.

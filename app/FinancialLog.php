@@ -69,7 +69,7 @@ function financial_log_filters(array $get, ?int $forcedUserId, ?string $from = n
 
 /**
  * Pure: the WHERE clause and its parameters for $filters (financial_log_filters()). A username that
- * matches no account must still narrow the result, so the caller passes $userIdFromName = 0 for it.
+ * matches no account must still narrow the result, so the caller passes $userIdFromName = -1 for it.
  *
  * @return array{0:string, 1:list<int|string>}
  */
@@ -89,13 +89,17 @@ function financial_log_where(array $filters, ?int $userIdFromName = null): array
     return [$where ? ' WHERE ' . implode(' AND ', $where) : '', $params];
 }
 
-/** Resolves the username filter to an id: null when there is none, 0 when it matches no account. */
+/**
+ * Resolves the username filter to an id: null when there is none, -1 when it matches no account. The
+ * system account (id 0, app/SystemAccount.php) is found by its name.
+ */
 function financial_log_username_id(array $filters): ?int {
     if ($filters['user_id'] > 0 || $filters['username'] === '') return null;
+    if ($filters['username'] === SYSTEM_ACCOUNT_NAME) return SYSTEM_ACCOUNT_ID;
     $st = db()->prepare('SELECT id FROM user_ WHERE username = ?');
     $st->execute([$filters['username']]);
     $id = $st->fetchColumn();
-    return $id !== false ? (int)$id : 0;
+    return $id !== false ? (int)$id : -1;
 }
 
 /**
@@ -371,6 +375,7 @@ function financial_log_reference_labels(): array {
         'number_order'      => 'سفارش شماره',
         'line_optout'       => 'پیام دریافتی',
         'low_credit_alert'  => 'هشدار اعتبار کم',
+        'login_code'        => 'کد ورود به پنل',
     ];
 }
 

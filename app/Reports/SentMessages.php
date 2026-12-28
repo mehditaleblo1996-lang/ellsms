@@ -27,6 +27,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../Dashboard.php';
 require_once __DIR__ . '/../AimedBulk.php';
 require_once __DIR__ . '/MessageDetail.php';
+require_once __DIR__ . '/../SystemAccount.php';
 
 const SENT_REPORT_SOURCES = ['bulk' => 'B', 'attempt' => 'D', 'legacy' => 'L'];
 /** Tie-break order of the sources inside one second: higher first (part of the keyset cursor). */
@@ -42,6 +43,7 @@ const SENT_REPORT_TEXT_SEARCH_MAX_DAYS = 7;
 function sent_report_types(bool $isAdmin = true): array {
     $types = [
         'direct'    => 'عادی / API',
+        'system'    => 'پیامک‌های سامانه',
         'schedule'  => 'زمان‌بندی‌شده',
         'autoreply' => 'منشی پیامک',
         'optout'    => 'تأیید لغو / دریافت مجدد',
@@ -51,7 +53,8 @@ function sent_report_types(bool $isAdmin = true): array {
         'gradual'   => 'ارسال تدریجی',
         'bulk'      => 'ارسال حجیم',
     ];
-    if (!$isAdmin) unset($types['optout']);
+    // The platform's own messages: sign-in codes and low-credit alerts («system»), «۱۱» / «۱۲» confirmations.
+    if (!$isAdmin) unset($types['optout'], $types['system']);
     return $types;
 }
 
@@ -163,8 +166,9 @@ function sent_report_bulk_type(?string $type, mixed $throttleCount): string {
     return in_array($type, ['p2p', 'smart', 'onetomany'], true) ? (string)$type : 'bulk';
 }
 
-/** Pure: an attempt's request type from its reference_type. */
-function sent_report_attempt_type(string $referenceType): string {
+/** Pure: an attempt's request type from its reference_type and send channel. */
+function sent_report_attempt_type(string $referenceType, ?string $channel = null): string {
+    if (in_array($channel, SYSTEM_ACCOUNT_CHANNELS, true)) return 'system';
     return match ($referenceType) {
         'direct_send' => 'direct',
         'schedule' => 'schedule',
@@ -282,7 +286,7 @@ function sent_report_filters(array $query, bool $isAdmin, string $today): array 
         'sender' => $digits('sender'),
         'dest' => $digits('dest'),
         'q' => $q,
-        'type' => array_key_exists($type, sent_report_types()) ? $type : '',
+        'type' => array_key_exists($type, sent_report_types($isAdmin)) ? $type : '',
         'status' => array_key_exists($status, sent_report_statuses()) ? $status : '',
         'per_page' => in_array($per, SENT_REPORT_PER_PAGE, true) ? $per : SENT_REPORT_DEFAULT_PER_PAGE,
         // «مشتری ویژه» filter (app/VipCustomers.php), admins only.
@@ -334,18 +338,26 @@ function sent_report_status_sql(string $source): string {
     };
 }
 
+/** SQL condition: a legacy (outbound_message) row that is a sign-in code — known by its text, the table has no channel. */
+function sent_report_legacy_login_sql(): string {
+    return "COALESCE(m.content, '') LIKE " . db()->quote(LOGIN_CODE_TEXT_PREFIX . '%');
+}
+
 /** SQL CASE giving the request type of a $source row. */
 function sent_report_type_sql(string $source): string {
+    $system = $source === 'attempt' && send_channel_column_available('ellsms_message_attempts')
+        ? 'WHEN a.send_channel IN ' . system_account_channels_sql() . " THEN 'system' " : '';
     return match ($source) {
         'bulk' => "(CASE WHEN j.throttle_count IS NOT NULL OR j.type = 'gradual' THEN 'gradual' WHEN j.type IN ('p2p','smart','onetomany') THEN j.type ELSE 'bulk' END)",
-        'attempt' => "(CASE a.reference_type WHEN 'direct_send' THEN 'direct' WHEN 'schedule' THEN 'schedule' WHEN 'line_optout' THEN 'optout' ELSE 'autoreply' END)",
-        default => "'direct'",
+        'attempt' => "(CASE {$system}WHEN a.reference_type = 'direct_send' THEN 'direct' WHEN a.reference_type = 'schedule' THEN 'schedule'
+                             WHEN a.reference_type = 'line_optout' THEN 'optout' ELSE 'autoreply' END)",
+        default => '(CASE WHEN ' . sent_report_legacy_login_sql() . " THEN 'system' ELSE 'direct' END)",
     };
 }
 
 /** Pure: whether $source can hold a row of request type $type / status $status at all. */
 function sent_report_source_can_match(string $source, string $type, string $status): bool {
-    $types = ['bulk' => ['onetomany', 'p2p', 'smart', 'gradual', 'bulk'], 'attempt' => ['direct', 'schedule', 'autoreply', 'optout'], 'legacy' => ['direct']][$source];
+    $types = ['bulk' => ['onetomany', 'p2p', 'smart', 'gradual', 'bulk'], 'attempt' => ['direct', 'schedule', 'autoreply', 'optout', 'system'], 'legacy' => ['direct', 'system']][$source];
     $statuses = ['bulk' => ['queued', 'sent', 'delivered', 'failed', 'cancelled'], 'attempt' => ['queued', 'sent', 'delivered', 'failed', 'unknown'], 'legacy' => ['queued', 'sent', 'delivered', 'failed']][$source];
     return ($type === '' || in_array($type, $types, true)) && ($status === '' || in_array($status, $statuses, true));
 }
@@ -402,7 +414,10 @@ function sent_report_source_query(string $source, array $f, ?array $scope, bool 
         $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
         $where[] = "a.status IN ('accepted','failed','queued','unknown','rejected') AND a.destination IS NOT NULL AND a.reference_type IN ({$types})";
     }
-    if ($f['user_id'] > 0) {
+    if ($f['user_id'] > 0 && $f['type'] === 'system' && $source === 'attempt') {
+        [$where[], $userParams] = system_account_customer_sql('a', $f['user_id']);
+        array_push($params, ...$userParams);
+    } elseif ($f['user_id'] > 0) {
         $where[] = "{$userCol} = ?";
         $params[] = $f['user_id'];
     }
@@ -449,7 +464,7 @@ function sent_report_source_query(string $source, array $f, ?array $scope, bool 
         $where[] = "{$contentCol} LIKE ?";
         $params[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $f['q']) . '%';
     }
-    if ($f['type'] !== '' && $source !== 'legacy') {
+    if ($f['type'] !== '') {
         $where[] = sent_report_type_sql($source) . ' = ?';
         $params[] = $f['type'];
     }
@@ -471,18 +486,19 @@ function sent_report_source_query(string $source, array $f, ?array $scope, bool 
 function sent_report_select_sql(string $source): string {
     $report = backend_message_attempts_have_report_columns();
     $status = sent_report_status_sql($source) . ' AS report_status, ' . sent_report_type_sql($source) . ' AS report_type';
+    $channel = send_channel_column_available('ellsms_message_attempts') ? 'a.send_channel' : 'NULL AS send_channel';
     // The stored part count (app/MessageParts.php); NULL where none is stored — decorate counts the text then.
     $parts = static fn(string $table, string $alias): string => message_parts_available($table) ? "{$alias}.parts" : 'NULL AS parts';
     return match ($source) {
         'bulk' => "i.id, i.created_at AS sort_time, i.created_at AS requested_at, i.claimed_at AS sent_at, i.delivered_at,
                    j.user_id, j.originator, i.mobile AS destination, i.content, i.operator_id, i.job_id,
-                   " . bulk_job_masked_sql('j') . " AS masked, " . $parts('ellsms_bulk_items', 'i') . ", {$status}",
+                   " . bulk_job_masked_sql('j') . " AS masked, NULL AS send_channel, " . $parts('ellsms_bulk_items', 'i') . ", {$status}",
         'attempt' => "a.id, a.attempted_at AS sort_time, a.attempted_at AS requested_at, a.attempted_at AS sent_at, a.delivered_at,
                       a.user_id, " . ($report ? 'a.originator, a.content' : 'NULL AS originator, NULL AS content') . ",
-                      a.destination, a.operator_id, NULL AS job_id, 0 AS masked, " . $parts('ellsms_message_attempts', 'a') . ", {$status}",
+                      a.destination, a.operator_id, NULL AS job_id, 0 AS masked, {$channel}, " . $parts('ellsms_message_attempts', 'a') . ", {$status}",
         default => "m.id, m.sent_at AS sort_time, m.sent_at AS requested_at, m.sent_at, m.delivered_at,
                     m.sender_user_id AS user_id, m.originator, m.destination, m.content, NULL AS operator_id,
-                    NULL AS job_id, 0 AS masked, NULL AS parts, {$status}",
+                    NULL AS job_id, 0 AS masked, NULL AS send_channel, NULL AS parts, {$status}",
     };
 }
 
@@ -654,7 +670,7 @@ function sent_report_decorate(array $rows): array {
     $statuses = sent_report_statuses();
     foreach ($rows as &$row) {
         $user = $users[(int)$row['user_id']] ?? null;
-        $row['username'] = $user ? (string)$user['username'] : '#' . $row['user_id'];
+        $row['username'] = $user ? (string)$user['username'] : ((int)$row['user_id'] === SYSTEM_ACCOUNT_ID ? SYSTEM_ACCOUNT_NAME : '#' . $row['user_id']);
         $row['vip'] = vip_is((int)$row['user_id']); // shown to admins only (public/reports-v2.php)
         $row['user_full_name'] = $user ? trim($user['first_name'] . ' ' . $user['last_name']) : '';
         $destination = (string)($row['destination'] ?? '');
@@ -666,7 +682,8 @@ function sent_report_decorate(array $rows): array {
         $row['format'] = $content === '' ? '—' : sent_report_format($content);
         $row['parts'] = message_parts_of_row($row);
         $row['ref'] = sent_report_public_ref($row['source'], (int)$row['id']);
-        $row['type_label'] = $types[$row['report_type']] ?? $row['report_type'];
+        // A system message says which one it is; the legacy table only ever holds sign-in codes.
+        $row['type_label'] = $row['report_type'] === 'system' ? SEND_CHANNELS[$row['send_channel'] ?? 'login'] : ($types[$row['report_type']] ?? $row['report_type']);
         $row['status_label'] = $statuses[$row['report_status']] ?? $row['report_status'];
         if (!sent_report_show_delivery()) {
             $row['delivered_at'] = null;
@@ -732,8 +749,8 @@ function sent_report_find(string $ref, ?array $scope, bool $hide, bool $isAdmin)
     $row['report_status'] = sent_report_status($source, $row['status'] ?? null, $row['delivery_status'] ?? null);
     $row['report_type'] = match ($source) {
         'bulk' => sent_report_bulk_type($row['job_type'] ?? null, $row['throttle_count'] ?? null),
-        'attempt' => sent_report_attempt_type((string)($row['reference_type'] ?? '')),
-        default => 'direct',
+        'attempt' => sent_report_attempt_type((string)($row['reference_type'] ?? ''), $row['send_channel'] ?? null),
+        default => str_starts_with((string)($row['content'] ?? ''), LOGIN_CODE_TEXT_PREFIX) ? 'system' : 'direct',
     };
     if ($source === 'legacy') unset($row['parts']); // the backend's table: whatever it holds, the count is ELLSMS's own
     [$row] = sent_report_decorate([$row]);
@@ -805,6 +822,8 @@ function sent_report_cost_breakdown(array $m): array {
             } elseif ($groups !== [] && array_sum(array_map(static fn(array $g): int => (int)$g['committed_cost_credits'], $groups)) === 0
                       && ($groups[0]['status'] ?? '') === 'settled') {
                 $charged = 0; // a settled send that committed nothing (an admin's own send)
+            } elseif ((int)($m['user_id'] ?? -1) === SYSTEM_ACCOUNT_ID) {
+                $charged = 0; // a sign-in code sent while the system account could not pay
             } else {
                 $known = false;
             }

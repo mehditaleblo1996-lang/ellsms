@@ -270,6 +270,9 @@ require __DIR__ . '/../app/views/header.php';
 <?php if ($view === 'messages' && $f['group'] !== null): ?>
 <p class="flash flash-info report-notice">فقط گیرندگانِ یک ارسال نمایش داده می‌شوند. <a href="/reports.php?type=onetomany">بازگشت به ارسال‌های پیامک انبوه</a> · <a href="/reports.php">همه‌ی پیام‌ها</a></p>
 <?php endif; ?>
+<?php if ($f['type'] === 'system'): $systemLine = system_account_line(); ?>
+<p class="flash flash-info report-notice">کدهای ورود به پنل و هشدارهای اعتبار کم؛ فقط مدیر این زبانه را می‌بیند. از «حساب سامانه» ارسال می‌شوند (اعتبار: <?= to_persian_digits(number_format(wallet_balance(SYSTEM_ACCOUNT_ID)['available'])) ?> ریال · خط: <bdi class="ltr"><?= e($systemLine ?? '—') ?></bdi>). پیامک‌های قبل از راه‌اندازی این حساب با نام همان مشتری آمده‌اند. <a href="/admin/system-account">حساب پیامک سامانه</a></p>
+<?php endif; ?>
 <form method="get" class="card report-filters" aria-label="فیلتر پیام‌ها">
   <?php if ($view === 'messages' && $f['group'] !== null): ?><input type="hidden" name="group" value="<?= e((string)($_GET['group'] ?? '')) ?>"><?php endif; ?>
   <?php if ($f['type'] !== ''): ?><input type="hidden" name="type" value="<?= e($f['type']) ?>"><?php endif; ?>

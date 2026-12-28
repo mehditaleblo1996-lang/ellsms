@@ -65,7 +65,7 @@ final class FailedResendHttpTest extends TestCase
             proc_terminate($this->serverProc);
             proc_close($this->serverProc);
         }
-        foreach (glob($this->sessionDir . '/*') ?: [] as $f) @unlink($f);
+        foreach ($this->sessionDir === '' ? [] : (glob($this->sessionDir . '/*') ?: []) as $f) @unlink($f);
         @rmdir($this->sessionDir);
 
         $db = db();

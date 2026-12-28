@@ -42,6 +42,9 @@ Alerts to a customer about its own credit are not incidents and do not go throug
 default limit is set on the same admin page, and a summary goes to the same Telegram chat
 (`docs/low-credit-alerts.md`).
 
+`system_account:credit` (warning) is open while the account that pays for sign-in codes and those alerts has no
+credit or no price (`docs/system-account.md`).
+
 - **Fire** (`AlertManager::fire($alertKey, $severity, $title, $message, $context)`): if no
   open/acknowledged incident exists for this key, creates one and dispatches immediately. If one
   already exists, updates it (message, fire_count, last_fired_at) and re-dispatches only if the

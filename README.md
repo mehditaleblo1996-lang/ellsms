@@ -422,6 +422,7 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 | `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
 | Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the Telegram message for every sign-in (`login_alerts_enabled`, default `LOGIN_ALERTS`); the default low-credit limit of customers (`low_credit_default_*`) |
+| Panel → حساب پیامک سامانه (admin) | the credit of the system account and its own sender line (`system_sms_originator`; empty = the default sender line) |
 | Panel → Users | Grant/revoke panel access, admin flag, per-user sender line, credit (writes to the shared `user_.currentcredit`) |
 
 All sensitive/runtime configuration is read from environment variables (`.env`, wired into each
@@ -523,10 +524,19 @@ day and three times until it tops up, or — with a step — once for every furt
 credit falls (below 20m, every 5m or every 25%). The platform default limit (off until an admin switches it on) is on
 **هشدارها** (`/admin/alerts`); a platform admin sets a customer's own limit, or switches it off, in
 **کاربران** → the customer → «هشدار اعتبار» (`/users.php?edit=<id>`), and the customer can do the same in
-its profile. The SMS goes out from the default system line, is charged to the customer and is in its
-financial log, but only admins see the message itself in the reports. The admins' Telegram alert chat is told which customers were alerted. Sent by the `worker` container. No API route; migrations `2026_12_26_low_credit_default.sql` and
+its profile. The SMS is sent and paid for by the system account (next section), so it is free for the
+customer, and only admins see it in the reports. The admins' Telegram alert chat is told which customers were alerted. Sent by the `worker` container. No API route; migrations `2026_12_26_low_credit_default.sql` and
 `2027_01_02_low_credit_steps.sql`.
 See [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md).
+
+## System account (حساب پیامک سامانه)
+
+Sign-in codes and low-credit alerts are sent by one internal account, «حساب سامانه» (id 0), with its own
+credit and its own line (by default the default sender line), so customers never pay for them. A platform
+admin charges it and chooses its line on **حساب پیامک سامانه** (`/admin/system-account`). Without credit,
+sign-in codes still go out free, alert SMS do not, and the admins are alerted. All of these messages, old
+ones included, are in the admins' tab «پیامک‌های سامانه» of «گزارش ارسال» (`/reports.php?type=system`). No
+API route, no migration. See [`docs/system-account.md`](docs/system-account.md).
 
 ## Daily Telegram report (گزارش روزانه‌ی مدیر)
 
@@ -998,6 +1008,7 @@ updated in the same change** — see `CLAUDE.md`.
 [reseller-panel](docs/reseller-panel.md) ·
 [customer-profile](docs/customer-profile.md) ·
 [low-credit-alerts](docs/low-credit-alerts.md) ·
+[system-account](docs/system-account.md) ·
 [registration](docs/registration.md) ·
 [profile-kyc](docs/profile-kyc.md) ·
 [admin-impersonation](docs/admin-impersonation.md) ·

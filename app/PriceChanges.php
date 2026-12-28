@@ -94,7 +94,7 @@ function price_usage_encoding_sql(string $content): string {
  * ('Y-m-d', default today): every message the provider took — bulk rows, direct/API/scheduled/
  * auto-reply attempts and, where the backend's table exists, legacy sends — grouped by account,
  * sending line, destination operator and encoding. Platform admins are left out: they are never
- * charged. Returns the profile's meta (price_usage_profile_meta()).
+ * charged; so is the system account (id 0), which is no customer. Returns the profile's meta (price_usage_profile_meta()).
  *
  * @return array{from:string, to:string, built_at:string, groups:int, messages:int}
  */
@@ -149,7 +149,7 @@ function price_usage_profile_build(?string $toDay = null): array {
                                COUNT(*) n, SUM({$attemptParts}) p, MIN(a.destination) sample, {$charged} charged
                         FROM ellsms_message_attempts a
                         WHERE a.attempted_at >= ? AND a.attempted_at < ? AND a.status IN ('accepted','unknown')
-                          AND a.destination IS NOT NULL AND a.reference_type IN ({$types})
+                          AND a.destination IS NOT NULL AND a.reference_type IN ({$types}) AND a.user_id > 0
                         GROUP BY a.user_id, sender, op, enc");
     $st->execute([$fromUtc, $toUtc]);
     foreach ($st as $row) {

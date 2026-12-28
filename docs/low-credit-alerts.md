@@ -61,7 +61,7 @@ the same pass by hand.
 | «با هر درصد کاهش از حد هشدار» (`percent`) | 5–99, of the **limit** | 25 → the same four levels |
 
 - The first level is always the limit, the last is the lowest one above zero. A step must be smaller than
-  the limit and may give at most 20 levels (`LOW_CREDIT_MAX_LEVELS`), because each alert is a paid SMS.
+  the limit and may give at most 20 levels (`LOW_CREDIT_MAX_LEVELS`), because each alert is an SMS the platform pays for.
 - A balance that crosses several levels between two checks gets one alert, for the lowest.
 - `low_credit_alert_level` holds the lowest level already alerted. A top-up of a full step or more above it
   re-arms the levels in between; a smaller one does not, so a balance moving around one level alerts once.
@@ -69,23 +69,20 @@ the same pass by hand.
 - Changing the platform default does not re-arm customers already alerted. Giving it its first step sends
   one alert to every covered customer that is below the limit then.
 
-## The SMS is the customer's own send
+## The SMS is sent and paid for by the system account
 
-`low_credit_alert_send_sms()` sends it through `dispatch_message()` in the name of the organization's
-owner, from the system line (`default_originator`, «تنظیمات» → «خط ارسال‌کننده‌ی پیش‌فرض»), which is granted
-for that one call only. So it is:
+`low_credit_alert_send_sms()` sends it from «حساب سامانه» (id 0, [`system-account.md`](system-account.md)): its
+line, its credit. So it is:
 
-- charged to the owner's credit at the customer's own price, and refunded by delivery-based billing like
-  any other message — «هشدار اعتبار کم» in the financial log (`reference_type = low_credit_alert`);
-- recorded as a sent message (`send_channel = alert`, «هشدار اعتبار کم») that **only platform admins see**
-  in the message reports, counts and CSV (`docs/status-report.md`, «Messages only admins see»). The customer
-  sees its cost in «تاریخچه مالی» and the monthly statement;
-- counted in the plan's message quota.
+- **free for the customer**, not in its «تاریخچه مالی» or plan quota, and sent even when it has no credit left;
+- recorded as a sent message (`send_channel = alert`, «هشدار اعتبار کم») that **only platform admins see**, in
+  the tab «پیامک‌های سامانه» of «گزارش ارسال».
 
-**When it cannot be paid for** — credit below the price of the SMS, no price configured, quota used up —
-no SMS goes out; the panel notice and the email (if on) still do, and the attempt counts as one of the
-alerts. Keep the limit well above the price of one SMS. A platform admin's own organization is not
-charged. The worker reads the line fresh, so changing it needs no restart. The line needs an active gateway.
+**While the system account cannot pay** — no credit or no price for its line — no SMS goes out; the panel
+notice and the email (if on) still do, the attempt counts as one of the alerts, and the admins are alerted
+once (`system_account:credit`). Charge it on `/admin/system-account`.
+
+Alerts sent before this account existed were charged to the customer and stay in its financial log.
 
 ## Telegram notice to the admins
 
@@ -120,4 +117,4 @@ with a zero limit, which could never alert, move to the default. `2027_01_02_low
 step columns; every existing limit starts without a step. **Run it before the new code**: the check and the
 forms read these columns.
 
-No API route. Tests: `tests/Integration/LowCreditAlertsTest.php`, `CustomerProfileHttpTest.php`.
+No API route. Tests: `tests/Integration/LowCreditAlertsTest.php`, `CustomerProfileHttpTest.php`; the SMS itself: `SharedOtpTest.php`.
