@@ -115,6 +115,11 @@ final class Logger
         ];
 
         self::write($level, $entry);
+        // The last error of a background service is shown on its status page (docs/system-status.md).
+        if (($level === 'error' || $level === 'critical') && class_exists('ServiceReporter', false)) {
+            $detail = $context['exception']['message'] ?? $context['message'] ?? $context['reason'] ?? '';
+            ServiceReporter::error($event, is_scalar($detail) ? (string)$detail : '');
+        }
     }
 
     /** Public accessor so ErrorHandler can show the same id a user can quote for support. */

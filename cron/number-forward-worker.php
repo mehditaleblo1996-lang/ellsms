@@ -58,6 +58,7 @@ function number_forward_worker_loop(bool $once, int $batchSize, int $pollInterva
     do {
         // A long-lived worker must survive MySQL dropping its connection (wait_timeout, restart).
         db_ensure_connected();
+        ServiceReporter::beat();
         if (maintenance_mode_active()) {
             if ($once) return;
             sleep($pollIntervalSeconds);
@@ -81,6 +82,10 @@ function number_forward_worker_loop(bool $once, int $batchSize, int $pollInterva
 
 Logger::info('number_forward_worker.started', ['worker_id' => worker_id(), 'once' => $once, 'pid' => getmypid(), 'batch_size' => $batchSize]);
 
+if (!$once) {
+    ServiceReporter::start('number-forward-worker', max(5, $pollIntervalSeconds), false);
+    ServiceReporter::markStoppedOnExit();
+}
 if ($once || !$pcntlAvailable || !function_exists('pcntl_fork') || !function_exists('posix_kill')) {
     number_forward_worker_loop($once, $batchSize, $pollIntervalSeconds, $shuttingDown);
     number_forward_worker_prune();
@@ -140,6 +145,10 @@ while (!$shuttingDown) {
         $children[$pid] = time();
     }
     Metrics::gauge('number_forward_worker.children', count($children));
+    ServiceReporter::beat('processes=' . count($children) . '/' . $wanted);
+    $slot = &db_connection_slot();
+    $slot = null;
+    unset($slot);
 
     if (time() >= $nextPruneAt) {
         number_forward_worker_prune();

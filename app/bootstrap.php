@@ -18,6 +18,7 @@ define('APP_ROOT', dirname(__DIR__));
 require_once __DIR__ . '/maintenance.php';
 require_once __DIR__ . '/Support/Logger.php';
 require_once __DIR__ . '/Support/Metrics.php';
+require_once __DIR__ . '/Support/ServiceReporter.php';
 require_once __DIR__ . '/Support/AppException.php';
 require_once __DIR__ . '/Support/ErrorHandler.php';
 require_once __DIR__ . '/Support/HealthCheck.php';

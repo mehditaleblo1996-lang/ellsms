@@ -34,8 +34,12 @@ if ($bulkOnly) {
             'gateway_master_key_set' => (string)env('SMS_GATEWAY_MASTER_KEY', '') !== '',
         ]);
         fwrite(STDERR, "bulk-worker: SMS_GATEWAY_TRANSPORT=1 and SMS_GATEWAY_MASTER_KEY are required; not sending.\n");
+        ServiceReporter::start('bulk-worker', 60);
         while (true) {
-            sleep(300);
+            db_ensure_connected();
+            ServiceReporter::error('worker.bulk_only.refused', 'SMS_GATEWAY_TRANSPORT=1 and SMS_GATEWAY_MASTER_KEY are required; it sends nothing');
+            ServiceReporter::beat('refused');
+            sleep(60);
         }
     }
 }
@@ -79,9 +83,14 @@ if (!$pcntlAvailable) {
     ]);
 }
 
+if (!$once) {
+    ServiceReporter::start($bulkOnly ? 'bulk-worker' : 'worker', $pollIntervalSeconds);
+    ServiceReporter::markStoppedOnExit();
+}
 do {
     // A long-lived worker must survive MySQL dropping its connection (wait_timeout, restart).
     db_ensure_connected();
+    ServiceReporter::beat();
     $loopStartedAt = microtime(true);
     $workProcessed = 0;
 

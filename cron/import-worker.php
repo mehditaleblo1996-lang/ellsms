@@ -43,12 +43,17 @@ Logger::info('import_worker.started', [
     'fast_generated_send_path' => true,
 ]);
 
+if (!$once) {
+    ServiceReporter::start('import-worker', $pollIntervalSeconds);
+    ServiceReporter::markStoppedOnExit();
+}
 do {
     // A long-lived worker must survive MySQL dropping its connection (wait_timeout, restart).
     db_ensure_connected();
+    ServiceReporter::beat();
     $processed = 0;
     try {
-        $processed = import_fast_worker_run_once();
+        $processed = Metrics::time('import_worker.pass', fn() => import_fast_worker_run_once());
         import_notifications_sync();
         if ($processed > 0) {
             Logger::info('import_worker.tick.completed', ['processed' => $processed]);

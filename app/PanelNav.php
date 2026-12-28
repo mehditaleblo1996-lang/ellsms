@@ -188,6 +188,7 @@ function panel_nav(array $me): array {
         'queue_cancellation'    => ['/admin/queue/cancellation',  'لغو صف ارسال',        '🛑'],
         'api_monitor'           => ['/admin/api-monitor', 'مرکز پایش API', '📊'],
         'queue_monitor'         => ['/admin/queue/monitor',       'مانیتورینگ صف‌ها',    '📈'],
+        'system_status'         => ['/admin/system-status',       'وضعیت سرویس‌ها',      '🩺'],
         'alerts'                => ['/admin/alerts',               'هشدارها',             '🔔'],
         'bulk_archive'          => ['/admin/bulk-archive',        'آرشیو شش‌ماهه پیام‌ها', '🗄'],
         'sms_gateway_clone'     => ['/sms-gateway-clone.php',     'کپی کامل درگاه',      '⧉'],
@@ -207,7 +208,7 @@ function panel_nav(array $me): array {
         'admin_ai'       => ['هوش مصنوعی',          ['ai_engines']],
         'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments']],
         'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
-        'admin_monitor'  => ['نظارت و گزارش',        ['api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
+        'admin_monitor'  => ['نظارت و گزارش',        ['system_status', 'api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
         'admin_content'  => ['محتوا و تنظیمات',      ['landing_videos', 'guide_admin', 'settings']],
     ]);
     $sidebarGroups = $me['role'] === 'admin' ? $navGroups + $adminNavGroups : $navGroups;

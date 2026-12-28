@@ -6,6 +6,9 @@ that used to run only when someone typed its `make` target. Each job runs as its
 script keeps its own locks: running the same job by hand alongside the scheduler is as safe as
 before.
 
+Every job's last run, result and output is on «وضعیت سرویس‌ها» (`/admin/system-status`,
+[`system-status.md`](system-status.md)); on the server, `make scheduler-status`.
+
 | Job | When | What |
 |---|---|---|
 | `payments-reconcile` | every 10 min | re-verifies payments whose callback never arrived or whose verify failed, and credits the ones the gateway completed. Saman can be verified only after the callback stored a RefNum; a buyer who never returns is reversed by Saman after 30 minutes (`docs/sep-payment.md`) |

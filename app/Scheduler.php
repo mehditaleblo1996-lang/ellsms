@@ -167,6 +167,7 @@ function scheduler_run_job(string $name): array {
                   ON DUPLICATE KEY UPDATE last_started_at = VALUES(last_started_at), last_exit_code = NULL')
        ->execute([$name, date('Y-m-d H:i:s')]);
 
+    ServiceReporter::beat('job=' . $name);
     $started = microtime(true);
     $deadline = $started + (int)$job['timeout'];
     $exitCode = 0;
@@ -232,6 +233,7 @@ function scheduler_run_process(array $argv, int $timeoutSeconds): array {
                 $output = scheduler_output_tail($output . $chunk);
             }
         }
+        ServiceReporter::beat(); // a long job (a backup) must not make the scheduler look dead
         $status = proc_get_status($proc);
         if (!$status['running']) {
             $output = scheduler_output_tail($output . (string)stream_get_contents($pipes[1]));

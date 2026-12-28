@@ -5,6 +5,15 @@ require_once __DIR__.'/../app/backend.php';
 require_once __DIR__.'/../app/Api/Handlers/Messages.php';
 require_once __DIR__.'/../app/ApiDispatchWorker.php';
 
+/** Reports the container alive (docs/system-status.md): one of its short-lived children every 15 seconds. */
+function api_dispatch_report(int $workers): void {
+    $file = sys_get_temp_dir().'/ellsms-api-dispatch.reported';
+    if (time() - (int)@filemtime($file) < 15) return;
+    touch($file);
+    clearstatcache(true, $file);
+    ServiceReporter::beat('processes='.$workers);
+}
+
 /** Works until its few seconds are up or the supervisor closes stdin, which never interrupts a send. */
 function api_dispatch_drain(int $workers): void {
     $idleMs = max(50, min(10000, (int)env('API_DISPATCH_IDLE_MS', '200')));
@@ -13,6 +22,7 @@ function api_dispatch_drain(int $workers): void {
     do {
         $worked = api_dispatch_work();
         touch($heartbeat);
+        api_dispatch_report($workers);
         if (!empty($GLOBALS['api_dispatch_restart'])) return;
         // A due job that could not be claimed is only waiting for its organization's turn.
         $wait = $worked ? 0 : (api_dispatch_due() ? 20 : $idleMs);
@@ -61,6 +71,7 @@ try {
     $limit = gateway_limits_pool_size($GLOBALS['api_dispatch_gateway_limits']);
     // The supervisor has no database connection: this is how it learns the pool size set in the panel.
     if ($drain) {
+        ServiceReporter::startFor('api-dispatch-worker', posix_getppid());
         $file = sys_get_temp_dir().'/ellsms-api-dispatch.pool';
         if (@file_get_contents($file) !== (string)$limit) file_put_contents($file, (string)$limit, LOCK_EX);
     }
@@ -75,10 +86,12 @@ try {
         $GLOBALS['api_dispatch_slot'] = $i;
         if (!$drain) exit(api_dispatch_work() ? 0 : 2);
         api_dispatch_drain($limit);
+        ServiceReporter::flushErrors();
         exit(0);
     }
     exit($drain ? 4 : 2);
 } catch (Throwable $e) {
-    Logger::error('api.dispatch.worker_error', ['class'=>get_class($e),'code'=>$e->getCode()]);
+    Logger::error('api.dispatch.worker_error', ['class'=>get_class($e),'code'=>$e->getCode(),'reason'=>$e->getMessage()]);
+    ServiceReporter::flushErrors();
     exit(1);
 }

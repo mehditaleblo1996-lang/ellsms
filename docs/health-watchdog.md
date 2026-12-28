@@ -36,7 +36,8 @@ problem.
 - Repeat intervals are the alert system's: `ALERT_REPEAT_SECONDS_WARNING` / `_CRITICAL` /
   `_EMERGENCY` (1800 / 300 / 120 s), with the values saved on `/admin/alerts` winning.
 
-Its alerts are not `ellsms_alert_incidents` rows: they do not appear in the «هشدارها» incident list.
+Its alerts are not `ellsms_alert_incidents` rows: they do not appear in the «هشدارها» incident list. The last
+result of every check is saved in `ellsms_health_checks` and shown on «وضعیت سرویس‌ها» (`/admin/system-status`).
 They are acknowledged in Telegram instead — see [The «دیدم» button](#the-دیدم-button).
 
 ## What it checks (every `HEALTH_WATCHDOG_INTERVAL_SECONDS`, 60 s)
@@ -54,6 +55,7 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `net:<name>` | network | a `HEALTH_WATCHDOG_TCP_TARGETS` host:port does not accept a TCP connection | critical |
 | `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the app's `/health` and smpp-bridge's `/health`. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical |
 | `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
+| `service:<name>` | workers | a background container stopped, is stuck, keeps restarting, keeps failing or runs fewer copies than configured: [`docs/system-status.md`](system-status.md) | critical / warning |
 | `queue:bulk`, `queue:schedule` | workers | an item the worker would claim right now has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck. Bulk: only items of jobs that are waiting to start or running (`pending` / `processing`); leftover `pending` rows of a `done` / `cancelled` job are ignored (the worker never sends them), and a gradual job's items count from when its next batch window opened. Scheduled sends: `active` rows past their due time | critical |
 | `queue:api` | workers | a `POST /messages` request (or the settlement of one) has been due for more than `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120). Shorter than the other queues: the customer already got «ارسال شد». The title says whether the workers are stopped («جلو نمی‌رود») or only too slow («عقب افتاده است») | critical |
 | `api_unknown` | workers | in the last 24 hours the gateway gave no clear answer (timeout, 5xx) for some API requests; they are charged and never resent, see [api-async-send](api-async-send.fa.md) | warning |

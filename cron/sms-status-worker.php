@@ -71,9 +71,14 @@ if (!$pcntlAvailable) {
     ]);
 }
 
+if (!$once) {
+    ServiceReporter::start('status-worker', $pollIntervalSeconds);
+    ServiceReporter::markStoppedOnExit();
+}
 do {
     // A long-lived worker must survive MySQL dropping its connection (wait_timeout, restart).
     db_ensure_connected();
+    ServiceReporter::beat();
     if (maintenance_mode_active()) {
         static $maintenanceLastLoggedAt = 0;
         if (microtime(true) - $maintenanceLastLoggedAt > 60) {

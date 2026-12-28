@@ -151,6 +151,7 @@ function import_job_analyze_pass(array $job): void {
             'duplicate' => 0, 'blacklisted' => 0, 'priced' => 0, 'unpriced' => 0,
         ];
 
+        ServiceReporter::beat();
         $rows = $reader->range((int)$chunk['first_row'], (int)$chunk['last_row']);
 
         // Stage rows, collapsing exact mobile+content duplicates inside this chunk.

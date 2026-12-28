@@ -57,9 +57,14 @@ Logger::info('reports.summary_worker.started', [
     'full_rebuild_seconds' => $rebuildEvery,
 ]);
 
+if (!$once) {
+    ServiceReporter::start('report-summary-worker', $interval);
+    ServiceReporter::markStoppedOnExit();
+}
 do {
     // A long-lived worker must survive MySQL dropping its connection (wait_timeout, restart).
     db_ensure_connected();
+    ServiceReporter::beat();
     if (maintenance_mode_active()) {
         if ($once) break;
         sleep($interval);

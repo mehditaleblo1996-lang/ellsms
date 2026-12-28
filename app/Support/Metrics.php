@@ -19,6 +19,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/ServiceReporter.php';
+
 final class Metrics
 {
     private function __construct() {} // static-only
@@ -100,9 +102,11 @@ final class Metrics
         try {
             $result = $work();
             self::timing($name, (microtime(true) - $start) * 1000, array_merge($tags, ['ok' => true]));
+            ServiceReporter::pass($name, (microtime(true) - $start) * 1000, true);
             return $result;
         } catch (\Throwable $t) {
             self::timing($name, (microtime(true) - $start) * 1000, array_merge($tags, ['ok' => false, 'exception' => get_class($t)]));
+            ServiceReporter::pass($name, (microtime(true) - $start) * 1000, false);
             throw $t;
         }
     }

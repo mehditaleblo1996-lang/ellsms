@@ -16,7 +16,14 @@ require_once __DIR__ . '/../app/backend.php';
 
 $loop = in_array('--loop', $argv ?? [], true);
 
+if ($loop) {
+    ServiceReporter::start('provider-health-checker', provider_health_check_interval_seconds());
+    ServiceReporter::markStoppedOnExit();
+}
+
 do {
+    db_ensure_connected();
+    ServiceReporter::beat();
     $started = microtime(true);
     try {
         $checked = Metrics::time('provider_health.active_check.pass', fn() => provider_health_active_check_one_pass());
