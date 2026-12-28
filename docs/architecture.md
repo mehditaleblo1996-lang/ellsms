@@ -200,7 +200,7 @@ Paths are relative to `app/`.
 | Lines and recipients | `NumberDetails.php`, `NumberShop.php`, `Contacts.php`, `LineOptouts.php`, `ContentPolicy.php`, `SmsPartLimits.php` |
 | Integrations | `Api/`, `ApiKeys.php`, `Idempotency.php`, `Webhooks.php`, `NumberForwarding.php`, `RemoteDb/`, `WebEngage.php`, `MobileApi.php` |
 | Reports | `Dashboard.php`, `Reports/`, `DailyReport.php`, `BulkArchive.php` |
-| Operations | `Scheduler.php`, `HealthWatchdog.php`, `LoginAlerts.php`, `Alerting/AlertManager.php`, `QueueMonitor.php`, `Observability/`, `Backup.php`, `maintenance.php`, `Support/` |
+| Operations | `Scheduler.php`, `HealthWatchdog.php`, `ServiceStatus.php`, `LoginAlerts.php`, `Alerting/AlertManager.php`, `QueueMonitor.php`, `Observability/`, `Backup.php`, `maintenance.php`, `Support/` |
 
 ## Data and ownership
 

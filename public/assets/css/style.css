@@ -1740,3 +1740,15 @@ tr.num-row > td { background: inherit; }
 .credit-direction label { display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
 .credit-form textarea { width: 100%; resize: vertical; }
 .credit-form .form-actions { margin: 0; justify-content: flex-start; }
+
+/* System status page (public/system-status.php) */
+.ss-name { min-width: 190px; }
+.ss-name .hint { max-width: 320px; }
+.ss-reason { margin-top: 4px; font-size: var(--fs-xs); max-width: 260px; }
+.ss-error { margin-top: 4px; font-size: var(--fs-xs); color: var(--err); max-width: 320px; overflow-wrap: anywhere; }
+.ss-output { margin: 6px 0 0; padding: 8px; max-width: 460px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; direction: ltr; text-align: left; font-size: var(--fs-xs); background: var(--line); border-radius: 8px; }
+.ss-table td { vertical-align: top; }
+.ss-table .badge { white-space: nowrap; }
+.ss-reason bdi.ltr { display: inline-block; direction: ltr; text-align: left; }
+.ss-table td.ltr { white-space: nowrap; }
+.stat-accent .hint { color: inherit; opacity: .85; }

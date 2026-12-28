@@ -130,6 +130,7 @@ function export_run_one(array $job, int $chunkRows, int $leaseSeconds, int $maxR
             [$whereSql, $params] = $source['sql'];
             $cursor = 0; // 0 = start from the newest row
             while (true) {
+                ServiceReporter::beat();
                 $rows = ($source['page'])($whereSql, $params, $chunkRows, $cursor);
                 if ($rows === []) {
                     break;
@@ -322,9 +323,14 @@ function export_delivery_for_page(PDO $db, array $rows): array {
 $cleanupEvery = 60;   // passes between retention sweeps
 $passNo = 0;
 
+if (!$once) {
+    ServiceReporter::start('export-worker', $pollIntervalSeconds);
+    ServiceReporter::markStoppedOnExit();
+}
 do {
     // A long-lived worker must survive MySQL dropping its connection (wait_timeout, restart).
     db_ensure_connected();
+    ServiceReporter::beat();
     if (maintenance_mode_active()) {
         if ($once) break;
         sleep($pollIntervalSeconds);

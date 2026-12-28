@@ -39,6 +39,7 @@ if ($pcntlAvailable) {
 function ai_worker_loop(bool $once, int $batchSize, int $pollIntervalSeconds, bool &$shuttingDown, ?int $parentPid = null): void {
     do {
         db_ensure_connected();
+        ServiceReporter::beat();
         if (maintenance_mode_active()) {
             if ($once) return;
             sleep($pollIntervalSeconds);
@@ -71,6 +72,11 @@ function ai_worker_prune(): void {
 
 Logger::info('ai_worker.started', ['worker_id' => worker_id(), 'once' => $once, 'pid' => getmypid(), 'processes' => $processes]);
 
+$forks = !$once && $processes > 1 && $pcntlAvailable && function_exists('pcntl_fork') && function_exists('posix_kill');
+if (!$once) {
+    ServiceReporter::start('ai-worker', max(5, $pollIntervalSeconds), !$forks);
+    ServiceReporter::markStoppedOnExit();
+}
 if ($once || $processes === 1 || !$pcntlAvailable || !function_exists('pcntl_fork') || !function_exists('posix_kill')) {
     ai_worker_loop($once, $batchSize, $pollIntervalSeconds, $shuttingDown);
     if ($once) ai_worker_prune();
@@ -109,6 +115,11 @@ while (!$shuttingDown) {
         $children[$pid] = time();
     }
     Metrics::gauge('ai_worker.children', count($children));
+    db_ensure_connected();
+    ServiceReporter::beat('processes=' . count($children) . '/' . $processes);
+    $slot = &db_connection_slot(); // the next fork must not share this connection
+    $slot = null;
+    unset($slot);
     if (time() >= $nextPruneAt) {
         db_ensure_connected();
         ai_worker_prune();

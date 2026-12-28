@@ -69,8 +69,14 @@ if (function_exists('pcntl_async_signals') && defined('SIGTERM')) {
 
 Logger::info('scheduler.started', ['pid' => getmypid(), 'once' => $once, 'tick_seconds' => $tickSeconds, 'jobs' => array_keys(scheduler_jobs())]);
 
+if (!$once) {
+    ServiceReporter::start('scheduler', $tickSeconds);
+    ServiceReporter::markStoppedOnExit();
+}
+
 do {
     db_ensure_connected();
+    ServiceReporter::beat('');
     if (maintenance_mode_active()) {
         static $maintenanceLoggedAt = 0;
         if (microtime(true) - $maintenanceLoggedAt > 300) {

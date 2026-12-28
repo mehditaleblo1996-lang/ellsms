@@ -30,8 +30,13 @@ if (function_exists('pcntl_async_signals') && function_exists('pcntl_signal') &&
 Logger::info('remote_db_worker.started', ['worker_id' => worker_id(), 'once' => $once, 'pid' => getmypid()]);
 $lastPruneAt = 0;
 
+if (!$once) {
+    ServiceReporter::start('remote-db-worker', max(10, $tickSeconds));
+    ServiceReporter::markStoppedOnExit();
+}
 do {
     db_ensure_connected();
+    ServiceReporter::beat();
     if (maintenance_mode_active()) {
         if ($once) break;
         sleep(10);

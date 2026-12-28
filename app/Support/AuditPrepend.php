@@ -155,6 +155,7 @@ if (PHP_SAPI !== 'cli') {
                 '/reseller-profits.php' => '/admin/users/reseller-profits',
                 '/queue-cancellation.php' => '/admin/queue/cancellation',
                 '/queue-monitor.php' => '/admin/queue/monitor',
+                '/system-status.php' => '/admin/system-status',
                 '/bulk-archive.php' => '/admin/bulk-archive',
                 '/alerts.php' => '/admin/alerts',
                 '/api-monitor.php' => '/admin/api-monitor',

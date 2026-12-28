@@ -28,6 +28,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/TelegramCards.php';
 
+require_once __DIR__ . '/ServiceStatus.php';
+
 const HEALTH_WATCHDOG_SEVERITIES = ['warning' => 1, 'critical' => 2, 'emergency' => 3];
 const HEALTH_WATCHDOG_OUTBOX_MAX = 30;
 
@@ -1158,12 +1160,19 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
     }
     if ($enabled('workers') && $pdo !== null) {
         $results = array_merge($results, health_watchdog_check_workers($pdo, $cfg));
+        // Every background container (app/ServiceStatus.php). The scheduler has its own check above.
+        $runtime['services_since'] ??= time();
+        $results = array_merge($results, array_filter(service_status_checks($pdo, (int)$runtime['services_since'], time()),
+            static fn(array $r) => $r['key'] !== 'service:scheduler' || !in_array('scheduler', array_column(array_filter($results, static fn($x) => !$x['ok']), 'key'), true)));
     }
     if ($enabled('clock')) {
         $results = array_merge($results, health_watchdog_check_clock($pdo, $cfg));
     }
     if ($enabled('load')) {
         $results = array_merge($results, health_watchdog_check_load($pdo, $runtime, $nodeMetrics, $appMs, time(), $cfg));
+    }
+    if ($pdo !== null && !$dryRun) {
+        service_status_save_checks($pdo, $results); // for /admin/system-status
     }
     $pdo = null;
 
