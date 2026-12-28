@@ -543,7 +543,7 @@ function gateway_send_for_dispatch_group(array $user, string $originator, array 
         [
             'sender' => $originator, 'recipients' => array_values(array_map('strval', $destinations)), 'message' => $content,
             'messages' => $perDestinationContent, 'idempotency_keys' => $perDestinationIdempotencyKeys,
-            'message_type' => $normalizedType, 'sender_user_id' => (int)($user['id'] ?? 0),
+            'message_type' => $normalizedType, 'sender_user_id' => (int)($user['provider_sender_id'] ?? $user['id'] ?? 0),
             'organization_id' => $user['organization_id'] ?? '', 'route_code' => (string)($route['route_code'] ?? ''),
         ],
         isset($route['route_id']) ? (int)$route['route_id'] : null

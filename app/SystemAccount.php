@@ -89,12 +89,15 @@ function system_account_price(string $line, string $number, string $text, string
 /**
  * Sends one of the platform's own messages from the system account's line and charges its wallet.
  *
+ * $forUserId: the user the message is about. Only the request to the gateway / old backend carries it, as
+ * sender_user_id: those may refuse an id they have no user for (0). Everything recorded here is under id 0.
+ *
  * $mustSend: send free of charge when the account cannot pay (a sign-in code). $refId must be unique
  * per message — a repeated one is taken for a replay and never sent.
  *
  * @return array{0:bool,1:string} [ok, info]
  */
-function system_account_send(string $channel, string $mobile, string $text, string $messageType, string $refType, string $refId, bool $mustSend = false): array {
+function system_account_send(string $channel, string $mobile, string $text, string $messageType, string $refType, string $refId, int $forUserId, bool $mustSend = false): array {
     $number = normalize_msisdn($mobile);
     if ($number === null) {
         return [false, 'شماره موبایل معتبری ثبت نشده است.'];
@@ -106,7 +109,8 @@ function system_account_send(string $channel, string $mobile, string $text, stri
     // The platform admin role is what exempts a send from pricing and the credit check (dispatch_message()).
     $send = static fn(bool $free, string $ref): array => send_context_with(['channel' => $channel], static fn(): array =>
         shared_otp_with_line($line, static fn(): array => dispatch_message(
-            ['id' => SYSTEM_ACCOUNT_ID, 'role' => $free ? 'admin' : 'user', 'credit' => 0, 'originator' => ''],
+            ['id' => SYSTEM_ACCOUNT_ID, 'role' => $free ? 'admin' : 'user', 'credit' => 0, 'originator' => '',
+             'provider_sender_id' => $forUserId],
             $line, [$number], $text, null, $refType, $ref, $messageType)));
 
     $price = system_account_price($line, $number, $text, $messageType);
