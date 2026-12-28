@@ -7,6 +7,25 @@ Code: `app/views/user_admin_header.php` (markup), `public/assets/css/user-admin.
 `/users.php`), the last block of `public/assets/js/panel.js` (switches, copy, quick links). No new table,
 migration or setting. The Android app shows the same card and switches natively ([mobile-admin](mobile-admin.md)).
 
+## 0. The accounts list and disabling an account
+
+«کاربران ← حساب‌ها» (`/users.php`) lists every ELLSMS account, disabled ones last. The «وضعیت» column
+(`user_list_status()` in `app/authorization.php`) shows:
+
+| Status | When |
+|---|---|
+| «فعال» | usable |
+| «معلق» | «حساب معلق است» is ticked in «نمایندگی و دسترسی منو» |
+| «غیرفعال» | access was taken away with «لغو دسترسی» (`ellsms_meta.panel_access = 0`), or the backend account is inactive; the tooltip says which |
+| «حذف‌شده» | the backend account is deleted |
+
+«لغو دسترسی» (`revoke`) blocks sign-in and sending and removes the admin role, but **the account stays in the
+list**. Its row then has one action, «فعال‌سازی دوباره» (`restore_access`, audited as `user.restore_access`),
+which gives access back — not the admin role, which is set again on the user's page. The user's page and every
+other admin action stay closed while access is revoked (`resolve_ellsms_managed_user()`).
+
+Tests: `tests/Integration/UserDisableHttpTest.php`, `tests/Unit/AuthorizationHelpersTest.php`.
+
 ## 1. Profile card
 
 | Part | What it shows |

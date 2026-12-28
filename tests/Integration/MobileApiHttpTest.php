@@ -478,6 +478,9 @@ final class MobileApiHttpTest extends TestCase
 
             self::assertSame(200, $post('revoke', [])['code']);
             self::assertSame(404, $this->api('GET', $path, null, $admin)['code']);
+            $listed = $this->api('GET', '/admin/users?q=' . urlencode($name), null, $admin)['json']['data']['users'];
+            self::assertCount(1, $listed, 'a revoked account stays in the list');
+            self::assertSame([$id, false, false], [$listed[0]['id'], $listed[0]['active'], $listed[0]['panel_access']]);
         } finally {
             foreach (['ellsms_mobile_tokens', 'ellsms_wallet_transactions', 'ellsms_wallet_accounts', 'ellsms_audit_log', 'ellsms_meta'] as $t) {
                 $db->prepare("DELETE FROM {$t} WHERE user_id = ?")->execute([$id]);
