@@ -7,7 +7,8 @@ does fills its end half. After a correct username and password the user goes to 
 with two-step sign-in on, to «تأیید دومرحله‌ای» (`/login/verify-2fa`). The sign-in logic (rate
 limits, panel access, reseller host checks, blocked accounts, SMS / app codes) is unchanged by the
 page's look and is described in [reseller-panel.md](reseller-panel.md) and the README. The SMS
-code is recorded with `send_channel = login`: only platform admins see it in the message reports, not the
+code is sent and paid for by the system account ([system-account.md](system-account.md)), and still sent when
+that account has no credit. It is recorded with `send_channel = login`: only platform admins see it in the message reports, not the
 user's own panel ([status-report.md](status-report.md), «Messages only admins see»).
 
 | File | What |

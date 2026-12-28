@@ -121,7 +121,7 @@ final class MobileApiHttpTest extends TestCase
         }
         $db->prepare('DELETE FROM ellsms_organizations WHERE id = ?')->execute([self::$orgId]);
         $db->prepare("DELETE FROM user_ WHERE id IN ({$ph})")->execute($ids);
-        foreach (glob(self::$tmp . '/*') ?: [] as $f) @unlink($f);
+        foreach (self::$tmp === '' ? [] : (glob(self::$tmp . '/*') ?: []) as $f) @unlink($f);
         @rmdir(self::$tmp);
     }
 

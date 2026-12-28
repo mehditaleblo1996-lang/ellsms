@@ -135,7 +135,7 @@ function export_run_one(array $job, int $chunkRows, int $leaseSeconds, int $maxR
                 if ($rows === []) {
                     break;
                 }
-                $usernames = $kind === 'outbound' ? [] : backend_usernames_by_ids(array_column($rows, 'user_id'));
+                $usernames = $kind === 'outbound' ? [] : system_account_names(backend_usernames_by_ids(array_column($rows, 'user_id')));
                 $delivery  = $kind === 'outbound' && $showDelivery ? export_delivery_for_page($db, $rows) : [];
 
                 foreach ($rows as $r) {

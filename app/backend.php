@@ -1457,20 +1457,22 @@ function send_2fa_code(int $userId, string $mobile): array {
     db()->prepare('INSERT INTO ellsms_2fa_codes (user_id, code_hash, expires_at) VALUES (?,?, DATE_ADD(NOW(), INTERVAL ? SECOND))')
        ->execute([$userId, hash('sha256', $code), TWOFA_CODE_TTL_SECONDS]);
 
-    $originator = normalize_originator(setting('default_originator', '') ?? '') ?? '';
-    if ($originator === '') {
-        return [false, 'خط ارسال پیش‌فرض تنظیم نشده — از مدیر بخواهید آن را در تنظیمات مشخص کند.'];
-    }
     $text = LOGIN_CODE_TEXT_PREFIX . "{$code}\nاعتبار کد: ۵ دقیقه";
 
-    // System message — sent under the target user's own id but with role
-    // forced to 'admin' here only to bypass dispatch_message()'s credit
-    // check, since logging in shouldn't cost the user SMS credit.
-    // 'otp' as the message type — again server-determined from the call site, and never selectable
-    // by a client (a cheaper OTP tariff must not be reachable by simply claiming the type, STEP 16).
-    // Channel 'login' keeps the code out of the customer's own reports (ADMIN_ONLY_SEND_CHANNELS).
-    [$ok, $info] = send_context_with(['channel' => 'login'], static fn(): array =>
-        dispatch_message(['id' => $userId, 'role' => 'admin', 'credit' => 0], $originator, [$mobile], $text, null, null, null, 'otp'));
+    // Sent and paid for by the system account (app/SystemAccount.php), never by the user signing in, and
+    // sent even when that account has no credit. 'otp' as the message type — server-determined from the
+    // call site, and never selectable by a client (a cheaper OTP tariff must not be reachable by simply
+    // claiming the type, STEP 16). Channel 'login' keeps it admin-only (ADMIN_ONLY_SEND_CHANNELS).
+    [$ok, $info] = system_account_send('login', $mobile, $text, 'otp', 'login_code', $userId . ':' . bin2hex(random_bytes(6)), true);
+    if (!$ok && legacy_backend_send_enabled()) {
+        // The old backend API may refuse a sender id it has no user for (0). Signing in must not depend on
+        // that, so there the code goes out under the user's own id, free of charge, as it always did.
+        $line = system_account_line();
+        if ($line !== null) {
+            [$ok, $info] = send_context_with(['channel' => 'login'], static fn(): array =>
+                dispatch_message(['id' => $userId, 'role' => 'admin', 'credit' => 0], $line, [$mobile], $text, null, null, null, 'otp'));
+        }
+    }
     return [$ok, $ok ? 'کد ارسال شد.' : $info];
 }
 

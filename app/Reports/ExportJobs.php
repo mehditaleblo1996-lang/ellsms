@@ -60,6 +60,7 @@ function report_export_path(string $storageKey): string {
  *   q                 message-content substring
  *   user_id           a specific sender (admin-only; ignored otherwise)
  *   vip               «مشتری ویژه» filter — '' / 'vip' / 'regular' (admin-only; app/VipCustomers.php)
+ *   system_only       only the system account's messages: sign-in codes and low-credit alerts (admin-only)
  *   member_ids        the organization member ids an ordinary user may see
  *   is_admin          whether the REQUESTER was an admin when the job was created
  *
@@ -110,6 +111,11 @@ function report_export_filter_sql(array $filters): array {
     ])[(string)($filters['status'] ?? '')] ?? null;
     if ($statusSql !== null) {
         $where[] = $statusSql;
+    }
+
+    if (!empty($filters['system_only'])) {
+        $where[]  = 'm.content LIKE ?'; // the backend's table has no channel: a sign-in code is known by its text
+        $params[] = LOGIN_CODE_TEXT_PREFIX . '%';
     }
 
     report_export_text_clauses($filters, 'm.destination', 'm.originator', 'm.content', $where, $params);
@@ -186,9 +192,13 @@ function report_export_gateway_filter_sql(array $filters): array {
     $where[] = "a.reference_type IN ('direct_send','schedule','line_optout')";
     $isAdmin = !empty($filters['is_admin']);
     if ($isAdmin) {
-        if ((int)($filters['user_id'] ?? 0) > 0) {
+        $userId = (int)($filters['user_id'] ?? 0);
+        if ($userId > 0 && !empty($filters['system_only'])) {
+            [$where[], $userParams] = system_account_customer_sql('a', $userId);
+            array_push($params, ...$userParams);
+        } elseif ($userId > 0) {
             $where[]  = 'a.user_id = ?';
-            $params[] = (int)$filters['user_id'];
+            $params[] = $userId;
         }
         report_export_vip_clause('a.user_id', $filters, $where, $params);
     } else {
@@ -205,6 +215,9 @@ function report_export_gateway_filter_sql(array $filters): array {
     ])[(string)($filters['status'] ?? '')] ?? null;
     if ($statusSql !== null) {
         $where[] = $statusSql;
+    }
+    if (!empty($filters['system_only'])) {
+        $where[] = send_channel_column_available('ellsms_message_attempts') ? 'a.send_channel IN ' . system_account_channels_sql() : '1 = 0';
     }
     $hasText = backend_message_attempts_have_report_columns();
     report_export_text_clauses($filters, 'a.destination', $hasText ? 'a.originator' : "''", $hasText ? 'a.content' : null, $where, $params);
@@ -225,6 +238,7 @@ function report_export_bulk_filter_sql(array $filters): array {
             $params[] = (int)$filters['user_id'];
         }
         report_export_vip_clause('bj.user_id', $filters, $where, $params);
+        if (!empty($filters['system_only'])) $where[] = '1 = 0'; // the system account never sends in bulk
     } elseif ((int)($filters['organization_id'] ?? 0) > 0) {
         $where[]  = 'bj.organization_id = ?';
         $params[] = (int)$filters['organization_id'];
@@ -341,6 +355,8 @@ function report_export_filters_from_request(array $me, array $query, bool $isAdm
         'q'               => mb_substr(trim((string)($query['q'] ?? '')), 0, 200),
         'user_id'         => $isAdmin ? max(0, (int)($query['user_id'] ?? 0)) : 0,
         'vip'             => $isAdmin ? vip_filter_from($query) : '',
+        // The report's «پیامک‌های سامانه» tab: only sign-in codes and low-credit alerts.
+        'system_only'     => $isAdmin && ($query['type'] ?? '') === 'system',
         'member_ids'      => $memberIds,
         'organization_id' => $orgId,
         'is_admin'        => $isAdmin,
