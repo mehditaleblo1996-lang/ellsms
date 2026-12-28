@@ -457,19 +457,30 @@ final class SharedOtpTest extends IntegrationTestCase
         $this->assertFalse($this->creditIncidentIsOpen());
     }
 
-    public function testASignInCodeStillGoesOutWhenTheOldBackendRefusesAccountZero(): void
+    /** Gateways and the old backend may refuse a sender id they have no user for: they get the user's, never 0. */
+    public function testTheProviderSeesTheUsersIdAsTheSender(): void
     {
         $this->fundSystemAccount(1000000);
+        $gatewayId = (int)db()->query("SELECT gateway_id FROM ellsms_sms_gateway_send_connectors WHERE endpoint_url LIKE '%/vesal/otp-gw-a'")->fetchColumn();
+        db()->prepare("INSERT INTO ellsms_sms_gateway_parameters
+                         (gateway_id, connector, location, scope, scope_id, param_key, value_type, value, data_type, status, sort_order, active_slot)
+                       VALUES (?, 'send', 'body', 'gateway', NULL, 'sender_user_id', 'variable', 'sender_user_id', 'integer', 'active', 5, ?)")
+            ->execute([$gatewayId, "{$gatewayId}:send:body:gateway::sender_user_id"]);
+        $this->resetCaches();
+
+        $this->assertTrue(send_2fa_code($this->userId, '09121230080')[0]);
+        $this->makeLowCreditCustomer(1000);
+        low_credit_alerts_run();
+        $sent = $this->recorded('/vesal/otp-gw-a');
+        $this->assertSame([$this->userId, $this->userId], array_map(static fn(array $r): int => (int)json_decode($r['body'], true)['sender_user_id'], $sent));
+        $this->assertSame(0, (int)db()->query("SELECT user_id FROM ellsms_message_attempts WHERE destination = '989121230080'")->fetchColumn());
+
         putenv('SMS_GATEWAY_TRANSPORT=0');
         putenv('API_BASE_URL=' . self::$baseUrl . '/legacy');
         $this->resetCaches();
-        [$ok, $info] = send_2fa_code($this->userId, '09121230080');
+        [$ok, $info] = send_2fa_code($this->userId, '09121230081');
         $this->assertTrue($ok, $info);
-
-        $senders = array_map(static fn(array $r): int => (int)json_decode($r['body'], true)['sender_user_id'], $this->recorded('/legacy/api/messages/send'));
-        $this->assertSame([0, $this->userId], $senders);
-        $this->assertSame(1000000, wallet_balance(SYSTEM_ACCOUNT_ID)['available'], 'the refused send costs nothing');
-        $this->assertSame(100000, wallet_balance($this->userId)['available']);
+        $this->assertCount(1, $this->recorded('/legacy/api/messages/send'));
     }
 
     public function testACustomersLineCannotBecomeTheSystemLine(): void

@@ -88,9 +88,10 @@ require __DIR__ . '/../app/views/header.php';
   <div class="flash flash-error"><strong>اعتبار این حساب کافی نیست.</strong> پیامک هشدار اعتبار به مشتری‌ها ارسال نمی‌شود (اعلان پنل و ایمیل می‌روند)؛ کد ورود همچنان، بدون کسر هزینه، ارسال می‌شود.</div>
 <?php endif; ?>
 
-<div class="grid grid-4" style="margin-bottom:16px">
+<div class="grid grid-4 system-account-stats" style="margin-bottom:16px">
+  <style>.panel .system-account-stats .stat-value { font-size: clamp(17px, 2vw, 28px) }</style>
   <div class="stat stat-accent"><div class="stat-label">اعتبار (ریال)</div><div class="stat-value"><?= $money($balance['available']) ?></div><?php if ($balance['reserved'] > 0): ?><div class="stat-meta">در رزرو: <?= $money($balance['reserved']) ?></div><?php endif; ?></div>
-  <div class="stat"><div class="stat-label">خط ارسال</div><div class="stat-value ltr" style="font-size:clamp(17px, 2vw, 28px)"><?= e($line ?? '—') ?></div><div class="stat-meta"><?= $dedicated !== null ? 'خط اختصاصی این حساب' : 'خط پیش‌فرض سامانه' ?></div></div>
+  <div class="stat"><div class="stat-label">خط ارسال</div><div class="stat-value ltr"><?= e($line ?? '—') ?></div><div class="stat-meta"><?= $dedicated !== null ? 'خط اختصاصی این حساب' : 'خط پیش‌فرض سامانه' ?></div></div>
   <div class="stat"><div class="stat-label">کد ورود، این ماه</div><div class="stat-value"><?= $money($spend['login_code']['amount']) ?></div><div class="stat-meta"><?= $money($spend['login_code']['count']) ?> پیامک · ریال</div></div>
   <div class="stat"><div class="stat-label">هشدار اعتبار، این ماه</div><div class="stat-value"><?= $money($spend['low_credit_alert']['amount']) ?></div><div class="stat-meta"><?= $money($spend['low_credit_alert']['count']) ?> پیامک · ریال</div></div>
 </div>

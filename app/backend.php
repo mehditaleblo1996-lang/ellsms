@@ -446,7 +446,7 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
     }
 
     $apiResult = backend_api_request('POST', '/api/messages/send', [
-        'sender_user_id' => (int)$user['id'],
+        'sender_user_id' => (int)($user['provider_sender_id'] ?? $user['id']),
         'originator'     => ctype_digit($originator) ? (int)$originator : $originator,
         'destinations'   => array_values(array_map('strval', $destinations)),
         'content'        => $content,
@@ -1463,16 +1463,7 @@ function send_2fa_code(int $userId, string $mobile): array {
     // sent even when that account has no credit. 'otp' as the message type — server-determined from the
     // call site, and never selectable by a client (a cheaper OTP tariff must not be reachable by simply
     // claiming the type, STEP 16). Channel 'login' keeps it admin-only (ADMIN_ONLY_SEND_CHANNELS).
-    [$ok, $info] = system_account_send('login', $mobile, $text, 'otp', 'login_code', $userId . ':' . bin2hex(random_bytes(6)), true);
-    if (!$ok && legacy_backend_send_enabled()) {
-        // The old backend API may refuse a sender id it has no user for (0). Signing in must not depend on
-        // that, so there the code goes out under the user's own id, free of charge, as it always did.
-        $line = system_account_line();
-        if ($line !== null) {
-            [$ok, $info] = send_context_with(['channel' => 'login'], static fn(): array =>
-                dispatch_message(['id' => $userId, 'role' => 'admin', 'credit' => 0], $line, [$mobile], $text, null, null, null, 'otp'));
-        }
-    }
+    [$ok, $info] = system_account_send('login', $mobile, $text, 'otp', 'login_code', $userId . ':' . bin2hex(random_bytes(6)), $userId, true);
     return [$ok, $ok ? 'کد ارسال شد.' : $info];
 }
 
