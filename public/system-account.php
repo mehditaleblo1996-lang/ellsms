@@ -62,7 +62,7 @@ $money = static fn(int $v): string => to_persian_digits(number_format($v));
 $balance = wallet_balance(SYSTEM_ACCOUNT_ID);
 $dedicated = normalize_originator((string)setting_fresh('system_sms_originator', ''));
 $line = system_account_line();
-$loginPrice = $line === null ? null : system_account_price($line, '989120000000', LOGIN_CODE_TEXT_PREFIX . "123456\nاعتبار کد: ۵ دقیقه", 'otp');
+$loginPrice = $line === null ? null : system_account_price($line, '989120000000', LOGIN_CODE_TEXT_PREFIX . "123456\n" . login_code_validity_text(), 'otp');
 $alertPrice = $line === null ? null : system_account_price($line, '989120000000', low_credit_alert_text('', 1000000, 1000000), 'transactional');
 
 $tehran = new DateTimeZone('Asia/Tehran');

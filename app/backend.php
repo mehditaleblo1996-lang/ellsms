@@ -1457,7 +1457,7 @@ function send_2fa_code(int $userId, string $mobile): array {
     db()->prepare('INSERT INTO ellsms_2fa_codes (user_id, code_hash, expires_at) VALUES (?,?, DATE_ADD(NOW(), INTERVAL ? SECOND))')
        ->execute([$userId, hash('sha256', $code), TWOFA_CODE_TTL_SECONDS]);
 
-    $text = LOGIN_CODE_TEXT_PREFIX . "{$code}\nاعتبار کد: ۵ دقیقه";
+    $text = LOGIN_CODE_TEXT_PREFIX . "{$code}\n" . login_code_validity_text();
 
     // Sent and paid for by the system account (app/SystemAccount.php), never by the user signing in, and
     // sent even when that account has no credit. 'otp' as the message type — server-determined from the
@@ -1465,6 +1465,53 @@ function send_2fa_code(int $userId, string $mobile): array {
     // claiming the type, STEP 16). Channel 'login' keeps it admin-only (ADMIN_ONLY_SEND_CHANNELS).
     [$ok, $info] = system_account_send('login', $mobile, $text, 'otp', 'login_code', $userId . ':' . bin2hex(random_bytes(6)), $userId, true);
     return [$ok, $ok ? 'کد ارسال شد.' : $info];
+}
+
+/** Seconds the user's current SMS code can still be entered; 0 when none is usable (expired, used, too many wrong tries). */
+function twofa_code_seconds_left(int $userId): int {
+    $st = db()->prepare(
+        'SELECT TIMESTAMPDIFF(SECOND, NOW(), expires_at) AS seconds_left, attempts FROM ellsms_2fa_codes
+         WHERE user_id = ? AND consumed = 0 AND superseded_at IS NULL AND expires_at > NOW()
+         ORDER BY id DESC LIMIT 1'
+    );
+    $st->execute([$userId]);
+    $row = $st->fetch();
+    return $row && (int)$row['attempts'] < TWOFA_MAX_ATTEMPTS ? max(0, (int)$row['seconds_left']) : 0;
+}
+
+/** Seconds until the user may ask for another sign-in SMS under the hourly limit (web and app share it). */
+function twofa_resend_wait(int $userId): int {
+    return rate_limit_wait(
+        rate_limit_bucket('2fa_resend', 'user', (string)$userId),
+        rate_limit_config('RATE_LIMIT_2FA_RESEND_MAX', 5),
+        rate_limit_config('RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS', 3600)
+    );
+}
+
+/** Counts one sign-in SMS request; false when over the limit. A refused one is not counted, so it never extends the wait. */
+function twofa_resend_take(int $userId): bool {
+    return twofa_resend_wait($userId) === 0 && rate_limit_hit(
+        rate_limit_bucket('2fa_resend', 'user', (string)$userId),
+        rate_limit_config('RATE_LIMIT_2FA_RESEND_MAX', 5),
+        rate_limit_config('RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS', 3600)
+    );
+}
+
+/** The same two for entering a code: $method is 'sms' or 'totp', each with its own counter. */
+function twofa_verify_wait(int $userId, string $method): int {
+    return rate_limit_wait(
+        rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
+        rate_limit_config('RATE_LIMIT_2FA_VERIFY_MAX', 10),
+        rate_limit_config('RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS', 900)
+    );
+}
+
+function twofa_verify_take(int $userId, string $method): bool {
+    return twofa_verify_wait($userId, $method) === 0 && rate_limit_hit(
+        rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
+        rate_limit_config('RATE_LIMIT_2FA_VERIFY_MAX', 10),
+        rate_limit_config('RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS', 900)
+    );
 }
 
 /**

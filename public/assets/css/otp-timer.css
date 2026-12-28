@@ -1,0 +1,28 @@
+/* Countdown ring of the two-step sign-in page (public/verify-2fa.php, docs/login.md). */
+.otp-box { text-align: center; margin: 4px 0 18px; }
+.otp-timer { --otp-c: var(--login-brand, #11b8c5); position: relative; width: 124px; height: 124px; margin: 0 auto; }
+.otp-timer::before { content: ""; position: absolute; inset: 13px; border-radius: 50%; background: color-mix(in srgb, var(--otp-c) 9%, #fff); transition: background .6s; }
+.otp-timer svg { position: relative; width: 100%; height: 100%; transform: rotate(-90deg) scaleY(-1); display: block; }
+.otp-timer circle { fill: none; stroke-width: 7; }
+.otp-track { stroke: var(--line); }
+.otp-arc { stroke: var(--otp-c); stroke-linecap: round; stroke-dasharray: 100; transition: stroke-dashoffset 1s linear, stroke .6s; }
+.otp-clock {
+  position: absolute; inset: 0; display: grid; place-items: center; direction: ltr;
+  font-size: 29px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.otp-timer.is-long .otp-clock { font-size: 24px; }
+.otp-timer.is-hours .otp-clock { font-size: 20px; }
+.otp-timer.is-warn { --otp-c: #e08a00; }
+.otp-timer.is-last { --otp-c: var(--err); }
+.otp-timer.is-last .otp-clock { color: var(--err); animation: otp-beat 1s ease-in-out infinite; }
+.otp-timer.is-lock { --otp-c: #7b8a8e; }
+.otp-label { margin: 10px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.otp-expired { margin: 0; color: var(--err); font-size: var(--fs-sm); font-weight: 500; }
+.otp-wait { margin-inline-start: 5px; }
+.otp-wait b { display: inline-block; min-width: 2.6em; direction: ltr; font-variant-numeric: tabular-nums; }
+.login-body .btn[disabled] { opacity: .6; cursor: not-allowed; filter: none; transform: none; }
+@keyframes otp-beat { 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) {
+  .otp-arc { transition: none; }
+  .otp-timer.is-last .otp-clock { animation: none; }
+}

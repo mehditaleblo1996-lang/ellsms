@@ -223,12 +223,7 @@ function mobile_send_sms_challenge(?array $challenge, ?array $u = null): string 
     if ($challenge['sms_sent_at'] !== null && time() - (int)strtotime((string)$challenge['sms_sent_at']) < TWOFA_RESEND_COOLDOWN) {
         mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'کمی صبر کنید و دوباره تلاش کنید.');
     }
-    $resendOk = rate_limit_hit(
-        rate_limit_bucket('2fa_resend', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_MAX', 5),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS', 3600)
-    );
-    if (!$resendOk) {
+    if (!twofa_resend_take($userId)) {
         mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'تعداد درخواست‌های پیامک بیش از حد مجاز بود. کمی بعد دوباره تلاش کنید.');
     }
     [$ok, $info] = send_2fa_code($userId, (string)$u['mobile']);

@@ -41,6 +41,23 @@ No table, setting or migration belongs to the page's look. It reads the registra
 - **Short laptop screens (≥ 861px wide, ≤ 820px tall)**: tighter spacing so everything stays above the fold
   (checked at 1280×720).
 
+## Two-step sign-in countdowns
+
+`/login/verify-2fa` (`public/verify-2fa.php`, `public/assets/css/otp-timer.css`, `public/assets/js/otp-timer.js`):
+
+- **«فرصت وارد کردن کد»**: a ring that empties over the SMS code's 3 minutes (`TWOFA_CODE_TTL_SECONDS`), amber
+  in the last minute, red in the last 20 seconds, then «زمان کد تمام شد. کد تازه بگیرید.». A code spent by 5
+  wrong tries shows as no longer valid at once. The SMS itself states the same validity.
+- **«ارسال دوباره‌ی کد تا ۰:۴۵»**: the button opens by itself 60 seconds after the last SMS
+  (`TWOFA_RESEND_COOLDOWN`), or later when the hourly limit is reached.
+- **A limit is reached**: a grey ring shows when it opens again, for SMS requests (5 an hour,
+  `RATE_LIMIT_2FA_RESEND_*`) and for entering codes (10 in 15 minutes, `RATE_LIMIT_2FA_VERIFY_*`). A request
+  refused by a limit is not counted, so pressing again does not lengthen the wait. The app shares the SMS limit.
+
+The seconds come from the server (`twofa_code_seconds_left()`, `twofa_resend_wait()`, `twofa_verify_wait()` in
+`app/backend.php`) and the server still decides; the page only counts down. A Google Authenticator code has
+no ring: the app shows its own. Tests: `tests/Integration/TwoFactorTimersHttpTest.php`.
+
 ## The photo slider
 
 | Slide | Photograph | Drawn over it |
