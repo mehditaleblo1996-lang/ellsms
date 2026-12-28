@@ -55,6 +55,10 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the app's `/health` and smpp-bridge's `/health`. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical |
 | `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
 | `queue:bulk`, `queue:schedule` | workers | an item the worker would claim right now has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck. Bulk: only items of jobs that are waiting to start or running (`pending` / `processing`); leftover `pending` rows of a `done` / `cancelled` job are ignored (the worker never sends them), and a gradual job's items count from when its next batch window opened. Scheduled sends: `active` rows past their due time | critical |
+| `queue:api` | workers | a `POST /messages` request (or the settlement of one) has been due for more than `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120). Shorter than the other queues: the customer already got «ارسال شد». The title says whether the workers are stopped («جلو نمی‌رود») or only too slow («عقب افتاده است») | critical |
+| `api_unknown` | workers | in the last 24 hours the gateway gave no clear answer (timeout, 5xx) for some API requests; they are charged and never resent, see [api-async-send](api-async-send.fa.md) | warning |
+| `clock:server` | clock | this server's clock is `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2) / `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) or more away from a public time server (`HEALTH_WATCHDOG_NTP_SERVERS`, the first that answers; SNTP over UDP 123) | warning / critical |
+| `clock:database` | clock | the database server's clock is that far from this server's | warning / critical |
 | `load:*` | load | pressure: CPU load, memory, MySQL's running queries, slow app or API answers, 5xx share. Limits, settings and the «busiest customers» lines: [`docs/api-traffic-and-pressure.md`](api-traffic-and-pressure.md) | warning / critical |
 | `traffic:*` | load | one customer sends more than `HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE` (600) API requests in a minute; nothing is refused | warning |
 
@@ -64,7 +68,25 @@ state (it neither recovers nor re-alerts). SMS gateways themselves are watched b
 (`docs/scheduler.md`), so neither is repeated here.
 
 Turn a whole group off with `HEALTH_WATCHDOG_DISABLED_CHECKS` (comma-separated: `database`, `disk`,
-`network`, `workers`, `load`).
+`network`, `workers`, `clock`, `load`).
+
+## Server clock
+
+Send times, scheduled sends, leases and report days all come from the clock of the server and of the
+database server. Containers have no clock of their own, so it is synchronized **on each host** (this
+server, and the database server if it is separate) with chrony:
+
+```bash
+sudo ./ops/time-sync.sh
+```
+
+It installs chrony if needed, adds `pool.ntp.org` and Cloudflare time servers to its configuration
+(the original is kept as `*.before-ellsms`), corrects the clock at once and keeps it right after
+reboots. `./ops/time-sync.sh --check` only shows the state. If outbound UDP 123 is closed, open it or
+name reachable servers: `sudo NTP_SERVERS="ntp1.example.net" ./ops/time-sync.sh`.
+
+The watchdog's `clock` checks then confirm it. When no time server answers, `clock:server` is skipped
+(no alert, `health_watchdog.ntp_unreachable` in the log); `clock:database` needs no internet.
 
 ## Alert rules
 

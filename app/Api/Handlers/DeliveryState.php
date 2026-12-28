@@ -18,7 +18,7 @@
  * rows share (user, recipient, sender line, text, time); see api_message_state_candidates() and
  * api_otp_state_candidates().
  *
- * GET /messages/{id}/state formats stored TIMESTAMP instants in Asia/Tehran.
+ * /messages/{id}/state (GET and POST alike) formats stored TIMESTAMP instants in Asia/Tehran.
  */
 
 declare(strict_types=1);
@@ -366,12 +366,7 @@ function api_state_with_message_ids(array $rows, string $source): array {
 
 // MySQL renders TIMESTAMP in the session zone. Read the instant directly
 // so even an already-local session needs no offset guess or timezone tables.
-function api_message_state_is_get(): bool {
-    return ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET';
-}
-
 function api_message_state_time_columns(bool $bulk = false): string {
-    if (!api_message_state_is_get()) return '';
     $prefix = $bulk ? 'bi.' : '';
     $created = $bulk ? 'bi.created_at' : 'attempted_at';
     return ", UNIX_TIMESTAMP({$created}) AS created_epoch,
@@ -541,7 +536,7 @@ function api_handle_messages_state(array $ctx): void {
         return;
     }
     // By the random public id, or — for a send from before public ids — by its row id (app/ApiMessageIds.php).
-    $message = api_message_find((string)$id, (int)$principal['organization_id'], api_message_state_is_get());
+    $message = api_message_find((string)$id, (int)$principal['organization_id'], true);
     if (!$message) {
         // Identical to "doesn't exist" for another organization's id, as GET /messages/{id}.
         ApiResponse::error(404, ApiResponse::CODE_NOT_FOUND, 'Message not found.');
@@ -563,11 +558,9 @@ function api_handle_messages_state(array $ctx): void {
             api_message_state_candidates($message, $destinations)
         );
     // Preserve the original SQL wall times until legacy matching has finished.
-    if (api_message_state_is_get()) {
-        $message['created_at'] = api_message_state_tehran_time($message['created_epoch']);
-        foreach ($matched as $number => $row) {
-            if ($row !== null) $matched[$number] = api_message_state_display_row($row);
-        }
+    $message['created_at'] = api_message_state_tehran_time($message['created_epoch']);
+    foreach ($matched as $number => $row) {
+        if ($row !== null) $matched[$number] = api_message_state_display_row($row);
     }
     ApiResponse::success(200, api_message_state_body($message, api_state_with_message_ids($matched, 'attempt')));
 }

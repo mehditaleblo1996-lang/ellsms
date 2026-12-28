@@ -80,6 +80,9 @@ if (lazy_part_begin('live')) {
     <?php if ($bulk !== null && $bulk['ready'] > 0 && $bulk['processing'] === 0 && ($bulk['oldest_age'] ?? 0) > 120): ?>
       <div class="flash flash-error" style="margin:14px 0 0">پیام‌های دسته‌ای آماده‌ی ارسال‌اند ولی هیچ پیامی در حال ارسال نیست — وضعیت ورکر ارسال و درگاه‌ها را بررسی کنید (ارسال‌های تدریجی عمداً با فاصله ارسال می‌شوند).</div>
     <?php endif; ?>
+    <?php $api = $queues['api'] ?? null; if ($api !== null && $api['ready'] > 0 && $api['processing'] === 0 && ($api['oldest_age'] ?? 0) > 60): ?>
+      <div class="flash flash-error" style="margin:14px 0 0">درخواست‌های API منتظر ارسال‌اند ولی هیچ‌کدام در حال ارسال نیست — ورکر را بررسی کنید: <bdi class="ltr" style="white-space:nowrap">docker compose ps api-dispatch-worker</bdi></div>
+    <?php endif; ?>
     <?php if ((int)($snap['draining'] ?? 0) > 0): ?>
       <div class="flash flash-info" style="margin:14px 0 0">حذف پیام‌های <?= $num((int)$snap['draining']) ?> کمپین متوقف‌شده هنوز تمام نشده — این کمپین‌ها دیگر ارسال نمی‌شوند. <button type="button" class="btn btn-sm" data-qm-continue="bulk">ادامه‌ی حذف</button></div>
     <?php endif; ?>
@@ -106,7 +109,7 @@ if (lazy_part_begin('live')) {
               <?php if ($def['purge']): ?>
                 <button type="button" class="btn btn-sm btn-danger" data-qm-purge="<?= e($key) ?>" data-qm-label="<?= e($def['label']) ?>" data-qm-count="<?= $waiting ?>"<?= $waiting === 0 ? ' disabled' : '' ?>>خالی کردن</button>
               <?php else: ?>
-                <span class="hint" title="ردیف این صف نشان‌دهنده‌ی «پاسخ داده شده» است؛ حذف آن باعث پاسخ دوباره می‌شود.">فقط نمایش</span>
+                <span class="hint" title="<?= e($def['purge_note'] ?? '') ?>">فقط نمایش</span>
               <?php endif; ?>
             </td>
           </tr>

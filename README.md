@@ -417,6 +417,8 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 | Where | What |
 |---|---|
 | `.env` | `APP_ENV` (production forcibly disables debug output regardless of `APP_DEBUG`), `APP_DEBUG`, `APP_URL` (canonical base URL, used as a safer fallback than the request's Host header for deriving callback URLs), `APP_VERSION` (build identifier shown in logs, `/health`, and the panel footer — falls back to the baked-in `ELLSMS_VERSION` constant), `WORKER_POLL_INTERVAL_SECONDS` (worker container tick rate, default 8), `WORKER_JOB_LEASE_SECONDS`/`JOB_MAX_ATTEMPTS`/`JOB_RETRY_BASE_SECONDS`/`JOB_RETRY_MAX_SECONDS` (Phase 4 job-queue claim lease and retry policy — see `docs/job-queue-architecture.md`), `BACKEND_NETWORK`, `BACKEND_DB_*` (must match the backend's own DB config), `API_BASE_URL` default (legacy transport), `SMS_GATEWAY_TRANSPORT` / `SMS_LEGACY_BACKEND_ENABLED` / `SMS_GATEWAY_MASTER_KEY` / `BULK_WORKER_REPLICAS` (see [Sending transports](#sending-transports-gateway-vs-legacy-backend-api)), `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_PROXY` / `TELEGRAM_SESSION_KEY` (Telegram user-account service, see [`docs/telegram-user-service.md`](docs/telegram-user-service.md)), `AI_MASTER_KEY` (vault of AI provider API keys; empty = derived from `SMS_GATEWAY_MASTER_KEY`, see [`docs/ai-engines.md`](docs/ai-engines.md)), `AI_WORKER_PROCESSES` (parallel answerers in the `ai-worker` container, default 2, see [`docs/ai-secretary.md`](docs/ai-secretary.md)), `PASSWORD_HASH_MODE` (`legacy` = the backend's SHA-256 in `user_.password`, the default; `argon2id` = Argon2id verifiers, one way) and `RATE_LIMIT_PASSWORD_CHECK_MAX` / `RATE_LIMIT_PASSWORD_CHECK_WINDOW_SECONDS` (attempts at the current password; see [`docs/password-security.md`](docs/password-security.md)), `FAILED_RESEND_MAX_ITEMS` (most failed rows one «ارسال مجدد ناموفق‌ها» click may queue, default 10000, see [`docs/failed-resend.md`](docs/failed-resend.md)), `DAILY_REPORT_AT` / `DAILY_REPORT_ENABLED` (time of the admin's daily Telegram report, HH:MM Tehran, default 08:00, and its default on/off, see [`docs/daily-report.md`](docs/daily-report.md)), `DEPLOY_NOTIFY` / `DEPLOY_TELEGRAM_BOT_TOKEN` / `DEPLOY_TELEGRAM_CHAT_ID` / `DEPLOY_SETTLE_SECONDS` (Telegram messages of `./deploy.sh`: on/off, their own bot and chat, wait before the service check, see [`docs/telegram-messages.md`](docs/telegram-messages.md)), `GATEWAY_REJECTION_ALERTS` (Telegram alert when a gateway rejects even one message, default `1`, see [`docs/gateway-rejection-alerts.md`](docs/gateway-rejection-alerts.md)), `API_RATE_LIMIT_MODE` (`alert` = a valid API key is never refused for its request rate and pressure on the servers is alerted, the default; `enforce` = 429 above `API_RATE_LIMIT_PER_MINUTE` / `API_RATE_LIMIT_BURST`; see [`docs/api-traffic-and-pressure.md`](docs/api-traffic-and-pressure.md)), `HEALTH_WATCHDOG_*` (the infrastructure watchdog: interval, disk / connection / pressure thresholds, the database server's node-exporter, extra TCP/HTTP targets, alert chat — see [`docs/health-watchdog.md`](docs/health-watchdog.md)), `MOBILE_API_ENABLED` / `MOBILE_TOKEN_TTL_DAYS` / `MOBILE_API_RATE_LIMIT_PER_MINUTE` (the Android app's API: on/off, days a device stays signed in after its last use, requests per minute per IP — see [`docs/mobile-app.md`](docs/mobile-app.md)), `LOW_CREDIT_ALERT_CHECK_SECONDS` / `LOW_CREDIT_ALERT_PERIOD_HOURS` / `LOW_CREDIT_ALERT_MAX_COUNT` (low-credit alerts: how often the worker checks, hours between two alerts, most alerts until a top-up — see [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md)) |
+| `.env` — API send queue | `API_ASYNC_SMS` (0; 1 = `POST /messages` goes through the queue), `API_DISPATCH_REPLICAS` (0; 1 starts the worker container, before turning the queue on), `API_DISPATCH_MAX_INFLIGHT` (8 parallel workers), `API_DISPATCH_JOBS_PER_SECOND` (100 requests per organization), `API_DISPATCH_IDLE_MS` (200), `API_DISPATCH_LAG_SECONDS` (300, container health) — `docs/api-async-send.fa.md` |
+| `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
 | Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the default low-credit limit of customers (`low_credit_default_*`) |
 | Panel → Users | Grant/revoke panel access, admin flag, per-user sender line, credit (writes to the shared `user_.currentcredit`) |
@@ -556,14 +558,16 @@ database server shows up as MySQL «table is full» / «No space left» on its w
 connections and has not logged «disk full»; that this server's disks (and the database server's,
 through its node-exporter: `HEALTH_WATCHDOG_NODE_EXPORTERS`) are below 80% / 90%; that the
 app, smpp-bridge and any extra host:port answer; that the scheduler and the send queues are
-moving; and that the servers are not under pressure (CPU, memory, MySQL's running queries, slow or
+moving (the API send queue within two minutes); that the clocks of this server and the database server
+are right; and that the servers are not under pressure (CPU, memory, MySQL's running queries, slow or
 failing API answers — the alert names the busiest API customers), and tells when one customer sends more than 600 API
 requests in a minute (`HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE`). A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
 other alert**, repeats at the alert repeat interval while it lasts, and a ✅ message follows when it
 is fixed; a «✋ دیدم» button on each alert stops its repeats (until it gets worse or is fixed). It is independent of `AlertManager` and keeps alerting while the database is down; messages
 Telegram did not take are retried. The scheduler job `health-watchdog-heartbeat` alerts if the
 watchdog itself stops. Migration `db/migrations/2026_12_19_health_watchdog.sql`; `make
-health-watchdog-test-alert`, `make health-watchdog-check`; settings `HEALTH_WATCHDOG_*`. No API
+health-watchdog-test-alert`, `make health-watchdog-check`. The clock itself is synchronized with world time on each host by
+`sudo ./ops/time-sync.sh`. Settings `HEALTH_WATCHDOG_*`. No API
 route. See [`docs/health-watchdog.md`](docs/health-watchdog.md).
 
 ## Buying credit — ZarinPal
@@ -713,6 +717,16 @@ stored — a keyed permutation of the row number (`message_id_key` in `ellsms_se
 16-digit number (older sends keep their short id), shown in the panel as «شناسه‌ی API» in the send
 report and on the message page — `app/ApiMessageIds.php`, `db/migrations/2026_11_13_api_message_public_id.sql`,
 «Message ids» in `docs/public-api.md`.
+
+**Send queue (`API_ASYNC_SMS=1`).** `POST /api/v1/messages` stores the request in one shared queue and
+answers «ارسال شد» at once; the `api-dispatch-worker` container (`cron/api-dispatch-supervisor.php`)
+keeps `API_DISPATCH_MAX_INFLIGHT` workers sending from it in parallel. A new request is always sent, even
+to the same number; only a repeated `Idempotency-Key` / `client_message_id` is not. A refusal by the
+gateway is a failed, free message in every report; an outcome the gateway never told is charged, never
+resent, and refunded if proven unsent. The queue is the row «ارسال با API» of «مانیتورینگ صف‌ها»; a stopped
+queue, unknown outcomes and refusals are alerted on Telegram. Migrations
+`2027_01_03_api_dispatch.sql` and `2027_01_04_api_dispatch_parallel.sql`. See
+[`docs/api-async-send.fa.md`](docs/api-async-send.fa.md).
 
 **Per-line MO / delivery-report forwarding.** Separately from webhooks, every line can call the
 customer's own `http(s)` URL template — Vesal-compatible `${originator}`/`${content}`/`${status}`/
@@ -969,12 +983,20 @@ updated in the same change** — see `CLAUDE.md`.
 [admin-impersonation](docs/admin-impersonation.md) ·
 [landing](docs/landing.md) ·
 [login](docs/login.md) ·
-[about](docs/about.md)
+[about](docs/about.md) ·
+[guide-hub](docs/guide-hub.md)
 
 **API & integrations**
 [public-api](docs/public-api.md) ·
 [openapi-v1.yaml](docs/openapi-v1.yaml) ·
 [webhooks](docs/webhooks.md) ·
+[api-async-send](docs/api-async-send.fa.md) ·
+[api-async-send-acceptance](docs/api-async-send-acceptance.fa.md) ·
+[api-dispatch-stop-signal](docs/api-dispatch-stop-signal.fa.md) ·
+[api-state-compatibility](docs/api-state-compatibility.fa.md) ·
+[message-state-tehran](docs/message-state-tehran.fa.md) ·
+[api-monitor](docs/api-monitor-fa.md) ·
+[api-monitor-production](docs/api-monitor-production-fa.md) ·
 [api-ip-allowlist](docs/api-ip-allowlist.md) ·
 [integrations-guide](docs/integrations-guide.md) ·
 [integrations/GUIDE.fa.md](integrations/GUIDE.fa.md) ·

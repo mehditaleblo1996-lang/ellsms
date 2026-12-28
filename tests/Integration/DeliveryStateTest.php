@@ -183,7 +183,7 @@ final class DeliveryStateTest extends IntegrationTestCase
         $this->assertSame('partially_delivered', $d['state']);
         $this->assertTrue($d['final']);
         $this->assertSame('delivered', $d['recipients'][0]['state']);
-        $this->assertSame('2026-11-10 10:00:30', $d['recipients'][0]['delivered_at']);
+        $this->assertSame('2026-11-10 13:30:30', $d['recipients'][0]['delivered_at'], 'stored in UTC, answered in Tehran time');
         $this->assertSame('undelivered', $d['recipients'][1]['state']);
         $this->assertSame(1, $d['summary']['delivered']);
         $this->assertSame(1, $d['summary']['undelivered']);
@@ -334,9 +334,9 @@ final class DeliveryStateTest extends IntegrationTestCase
         $this->assertSame('delivered', $d['state']);
         $this->assertTrue($d['final']);
         $messageId = \message_public_id('attempt', $attemptId);
-        $this->assertSame([['id' => $messageId, 'destination' => '989121110031', 'state' => 'delivered', 'delivered_at' => '2026-11-10 10:00:30', 'checked_at' => null]], $d['recipients']);
+        $this->assertSame([['id' => $messageId, 'destination' => '989121110031', 'state' => 'delivered', 'delivered_at' => '2026-11-10 13:30:30', 'checked_at' => null]], $d['recipients']);
         $this->assertSame(1, $d['summary']['delivered']);
-        $this->assertSame('2026-11-10 10:00:00', $d['created_at']);
+        $this->assertSame('2026-11-10 13:30:00', $d['created_at']);
         // Case does not matter; the bare number is not this message (it would be an API id).
         $this->assertSame(200, $this->call('api_handle_messages_state', ['id' => 'd' . $attemptId])[0]);
         $this->assertSame(404, $this->call('api_handle_messages_state', ['id' => (string)$attemptId])[0]);
@@ -393,7 +393,7 @@ final class DeliveryStateTest extends IntegrationTestCase
         $this->assertSame(200, $status, json_encode($one));
         $this->assertSame($recipients[1]['id'], $one['data']['id']);
         $this->assertSame('delivered', $one['data']['state']);
-        $this->assertSame([['id' => $recipients[1]['id'], 'destination' => '989121110052', 'state' => 'delivered', 'delivered_at' => '2026-11-10 10:00:30', 'checked_at' => $one['data']['recipients'][0]['checked_at']]], $one['data']['recipients']);
+        $this->assertSame([['id' => $recipients[1]['id'], 'destination' => '989121110052', 'state' => 'delivered', 'delivered_at' => '2026-11-10 13:30:30', 'checked_at' => $one['data']['recipients'][0]['checked_at']]], $one['data']['recipients']);
         $this->assertSame('sent', $this->call('api_handle_messages_state', ['id' => $recipients[0]['id']])[1]['data']['state']);
         // The old reference of the same row still works and carries the same id.
         $this->assertSame($recipients[1]['id'], $this->call('api_handle_messages_state', ['id' => 'D' . $a2])[1]['data']['recipients'][0]['id']);

@@ -198,6 +198,8 @@ The status report shares the operator report's summary, so the operator report c
 * Gateway sends the gateway turned down, and auto-replies, are now counted (as «رد شده» / their
   delivery state); before, only accepted direct and scheduled sends were. «مجموع ارسال‌شده» and the
   per-customer «تعاملی» count include them, the same way a refused bulk row always was.
+* Requests of the API send queue ([api-async-send](api-async-send.fa.md)) are counted too: waiting ones
+  as «در صف ارسال», refused ones as «رد شده», and ones whose outcome the gateway never told as `unknown`.
 
 ## Migration and rollout
 

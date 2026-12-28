@@ -45,12 +45,9 @@ function api_dispatch_admit(array $principal, array $user, string $line, array $
     $org = (int)$principal['organization_id'];
     $uid = $user['id'];
     $line = (string)normalize_originator($line);
-    // The gateway maps answers by destination. Do not silently collapse duplicate positions.
-    if (count(array_unique($numbers)) !== count($numbers)) {
-        api_messages_finish($lock, 422, api_messages_error_body(ApiResponse::CODE_VALIDATION_FAILED,
-            'Request validation failed.', ['destinations' => ['duplicate_destination']]));
-        return;
-    }
+    // A number listed twice in ONE request is sent once (the gateway maps its answers by number). The
+    // same number in another request is another message: only a repeated Idempotency-Key is a repeat.
+    $numbers = array_values(array_unique($numbers));
     $parts = sms_parts_for_sender($text, $line);
     [$id, $public] = api_messages_insert([$org, $principal['api_key_id'], $uid, $line,
         json_encode($numbers, JSON_THROW_ON_ERROR), $text, 'queued', 0, count($numbers), $parts, null, $key]);
@@ -98,10 +95,14 @@ function api_dispatch_admit(array $principal, array $user, string $line, array $
         (organization_id,user_id,reference_type,reference_id,status,error_code,destination,originator,content,parts,send_channel)
         VALUES (?,?,?,?,?,?,?,?,?,?,'api')");
     $link = $db->prepare('INSERT INTO ellsms_api_message_attempts (attempt_id,api_message_id) VALUES (?,?)');
+    // Same bookkeeping as a synchronous send: skipped opt-outs are «لیست سیاه» in the status report.
+    send_drops_record($uid, $org, $line, 'optout', array_map('strval', array_keys($optouts)), $text, ['channel' => 'api']);
     $recipients = $keys = [];
     foreach ($numbers as $number) {
         $reason = isset($optouts[$number]) ? 'optout' : (!isset($routes[$number]) ? 'route_unavailable' : ($error ? 'admission_failed' : ''));
-        $status = $reason === '' ? 'queued' : 'rejected';
+        // 'rejected' = never a send (opted out, or the whole request was refused), so no report counts it.
+        // A number without a route in a request that does go out is a failed message like any other.
+        $status = $reason === '' ? 'queued' : ($reason === 'route_unavailable' && $error === null ? 'failed' : 'rejected');
         $insert->execute([$org, $uid, 'direct_send', $public, $status, $reason, $number, $line, $text, $parts]);
         $attempt = (int)$db->lastInsertId();
         $link->execute([$attempt, $id]);

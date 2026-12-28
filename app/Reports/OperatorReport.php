@@ -444,12 +444,13 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
     array_push($rows, ...$st->fetchAll());
 
     /* Direct / API / scheduled / auto-reply sends that went straight to a gateway: the accepted ones,
-       and the recipients the gateway turned down (status 'failed' WITH a destination — a send that
-       never reached a gateway at all has none and is not a message). */
+       the recipients the gateway turned down (status 'failed' WITH a destination — a send that
+       never reached a gateway at all has none and is not a message), API sends still in their queue,
+       and those whose outcome the gateway never told ('unknown'). */
     $reportCols = backend_message_attempts_have_report_columns();
     if ($sender === null || $reportCols) {
         $p = [$fromUtc, $toUtcExclusive];
-        $w = "a.status IN ('accepted','failed') AND a.destination IS NOT NULL AND a.reference_type IN ('direct_send','schedule','autoreply','line_optout')
+        $w = "a.status IN ('accepted','failed','queued','unknown') AND a.destination IS NOT NULL AND a.reference_type IN ('direct_send','schedule','autoreply','line_optout')
               AND a.attempted_at >= ? AND a.attempted_at < ?" . $memberIn('a.user_id', $p);
         $w .= vip_user_condition($vipFilter, 'a.user_id', $p);
         if ($sender !== null) { $w .= ' AND a.originator = ?'; $p[] = $sender; }
@@ -469,7 +470,7 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
         $sel .= $daySel;
         $grp .= $dayGrp;
         $st = db()->prepare("SELECT {$sel}COALESCE(a.operator_id, 0) op, CASE WHEN a.operator_id IS NULL THEN LEFT(COALESCE(a.destination, ''), 8) ELSE '' END pfx,
-                                    {$enc} enc, {$parts} pt, CASE WHEN a.status = 'failed' THEN 'failed_send' ELSE {$deliverySql('a.delivery_status')} END st, {$attemptKey}, COUNT(*) c,
+                                    {$enc} enc, {$parts} pt, CASE WHEN a.status = 'failed' THEN 'failed_send' WHEN a.status IN ('queued','unknown') THEN a.status ELSE {$deliverySql('a.delivery_status')} END st, {$attemptKey}, COUNT(*) c,
                                     SUM({$parts}) p
                              FROM ellsms_message_attempts a WHERE {$w} GROUP BY op, pfx, enc, pt, st, xk, gw, tok{$grp}");
         $st->execute($p);

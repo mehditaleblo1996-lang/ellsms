@@ -2,21 +2,30 @@
 declare(strict_types=1);
 require_once __DIR__ . '/ApiDispatch.php';
 
+/** How long one worker process keeps its request-scoped policy and routing caches. */
+const API_DISPATCH_PROCESS_SECONDS = 5;
+
 /** Recovery is ordered by eligibility time. The org lock serializes rate allocation only. */
 function api_dispatch_claim(): ?array {
-    return db_transaction(static function (PDO $db): ?array {
+    return usage_retry_snapshot_conflict(static fn(): ?array => db_transaction(static function (PDO $db): ?array {
         $org = $db->query("SELECT t.organization_id FROM ellsms_api_dispatch_turn t
             WHERE next_at<=UTC_TIMESTAMP(6) AND EXISTS
               (SELECT 1 FROM ellsms_api_dispatch d WHERE d.organization_id=t.organization_id
                AND d.phase IN ('ready','claimed','sending','received') AND d.available_at<=UTC_TIMESTAMP())
             ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED")->fetchColumn();
         if (!$org) return null;
+        // One phase at a time, so each read is a single entry of dispatch_claim however long the queue
+        // is. Expired leases come first; they are rare and settle money.
         $st = $db->prepare("SELECT *,TIMESTAMPDIFF(SECOND,created_at,UTC_TIMESTAMP()) AS lag_seconds
-            FROM ellsms_api_dispatch WHERE organization_id=? AND phase IN ('ready','claimed','sending','received')
+            FROM ellsms_api_dispatch WHERE organization_id=? AND phase=?
             AND available_at<=UTC_TIMESTAMP() ORDER BY available_at,message_id LIMIT 1 FOR UPDATE SKIP LOCKED");
-        $st->execute([$org]);
-        if (!($job = $st->fetch())) return null;
-        $interval = (int)ceil(1000000 / max(1, (int)env('API_DISPATCH_JOBS_PER_SECOND', '10')));
+        $job = false;
+        foreach (['received','sending','claimed','ready'] as $phase) {
+            $st->execute([$org, $phase]);
+            if ($job = $st->fetch()) break;
+        }
+        if (!$job) return null;
+        $interval = (int)ceil(1000000 / max(1, (int)env('API_DISPATCH_JOBS_PER_SECOND', '100')));
         $db->prepare("UPDATE ellsms_api_dispatch_turn SET next_at=UTC_TIMESTAMP(6)+INTERVAL ? MICROSECOND
                       WHERE organization_id=?")->execute([$interval, $org]);
         $job['token'] = bin2hex(random_bytes(16));
@@ -25,19 +34,36 @@ function api_dispatch_claim(): ?array {
             available_at=UTC_TIMESTAMP()+INTERVAL 5 MINUTE WHERE message_id=?")
             ->execute([$phase, $job['token'], $job['message_id']]);
         return $job;
-    });
+    }));
+}
+
+/** Whether a job is due now but waits for its organization's turn (or for a claim in progress). */
+function api_dispatch_due(): bool {
+    return (bool)db()->query("SELECT EXISTS (SELECT 1 FROM ellsms_api_dispatch
+        WHERE phase='ready' AND available_at<=UTC_TIMESTAMP())")->fetchColumn();
+}
+
+/**
+ * Hands an unsent job back so a fresh process decides. This process's routing and policy caches may be
+ * older than the job itself, and a stale mismatch must not become a permanent failure.
+ */
+function api_dispatch_requeue_for_fresh_process(array $job): void {
+    db()->prepare("UPDATE ellsms_api_dispatch SET phase='ready',token=NULL,tries=GREATEST(tries,1)-1,available_at=UTC_TIMESTAMP()
+        WHERE message_id=? AND token=? AND phase='claimed'")->execute([$job['message_id'],$job['token']]);
+    $GLOBALS['api_dispatch_restart'] = true;
 }
 
 function api_dispatch_transition(array $job, string $from, string $to, int $delay, ?array $result = null): void {
     $st = db()->prepare("UPDATE ellsms_api_dispatch SET phase=?,available_at=UTC_TIMESTAMP()+INTERVAL ? SECOND,
         result_json=?,finished_at=IF(?='done',UTC_TIMESTAMP(),NULL)
         WHERE message_id=? AND token=? AND phase=? AND available_at>UTC_TIMESTAMP()");
-    $st->execute([$to,$delay,$result === null ? null : json_encode($result, JSON_THROW_ON_ERROR),$to,
-                  $job['message_id'],$job['token'],$from]);
+    // A deadlock victim changed nothing. Losing this write after a send would lose the gateway's answer.
+    usage_retry_snapshot_conflict(static fn() => $st->execute([$to,$delay,
+        $result === null ? null : json_encode($result, JSON_THROW_ON_ERROR),$to,$job['message_id'],$job['token'],$from]));
     if ($st->rowCount() !== 1) throw new RuntimeException('Dispatch claim expired');
 }
 
-function api_dispatch_send(array $job, array $msg, array $plan): ?array {
+function api_dispatch_send(array $job, array $msg, array $plan, array &$alerts = []): ?array {
     $line = $msg['originator'];
     $owner = backend_find_user_by_id((int)$msg['user_id']);
     $user = ['id' => (int)$msg['user_id'], 'organization_id' => (int)$msg['organization_id'],
@@ -49,6 +75,14 @@ function api_dispatch_send(array $job, array $msg, array $plan): ?array {
     $bale = $plan['bale_route'] !== null;
     if ($bale && (!bale_configured() || api_dispatch_bale_route() !== $plan['bale_route'])) $allowed = false;
     $current = $allowed ? api_dispatch_routes($line, $numbers, $plan['channel']) : [];
+    if (($GLOBALS['api_dispatch_jobs'] ?? 1) > 1) {
+        foreach ($plan['routes'] as $n => $route) {
+            if (!isset($blocked[$n]) && ($current[$n] ?? null) !== $route) {
+                api_dispatch_requeue_for_fresh_process($job);
+                return null;
+            }
+        }
+    }
     $groups = $result = [];
     foreach ($plan['routes'] as $n => $route) {
         if (isset($blocked[$n])) {
@@ -89,6 +123,7 @@ function api_dispatch_send(array $job, array $msg, array $plan): ?array {
             'message_type'=>sms_pricing_normalize_message_type(null), 'route_code'=>$route['code'],
             'sender_user_id'=>$user['id'], 'organization_id'=>$user['organization_id'],
         ], $route['route'], $route['operator']);
+        $alerts[] = [$user + ['username' => $owner['username'] ?? ''], $line, $batch, $answer, ['gateway_id' => $route['gateway']]];
         $safeRetry = $safeRetry && !empty($answer['not_sent']);
         foreach ($batch as $n) {
             $providerId = $answer['message_ids'][$n] ?? null;
@@ -113,16 +148,30 @@ function api_dispatch_send(array $job, array $msg, array $plan): ?array {
     return $result;
 }
 
-/** A durable receipt can be replayed for settlement, never for transport. */
+/** Bale or SMS for one recipient's outcome. A send cut off before its answer counts as the first channel tried. */
+function api_dispatch_is_bale(array $r, array $plan): bool {
+    return ($r['channel'] ?? ($r['state'] === 'unknown' && $plan['bale_route'] !== null ? 'bale' : 'sms')) === 'bale';
+}
+
+/**
+ * Settles a job from its stored receipt; it can be replayed for settlement, never for transport.
+ * An accepted recipient is charged, and so is an unknown one (timeout, 5xx, a worker cut off
+ * mid-send): the gateway may have sent it. A refused or never-sent one costs nothing. A job with an
+ * unknown recipient ends in 'review' with its money settled; api_dispatch_reconcile() refunds what
+ * turns out not to have been sent.
+ */
 function api_dispatch_settle(array $job, array $msg, array $plan, array $result): void {
-    db_transaction(static function (PDO $db) use ($job,$msg,$plan,$result): void {
-        $st = $db->prepare('SELECT token,phase FROM ellsms_api_dispatch WHERE message_id=? FOR UPDATE');
+    usage_retry_snapshot_conflict(static fn() => db_transaction(static function (PDO $db) use ($job,$msg,$plan,$result): void {
+        $st = $db->prepare('SELECT token,phase,result_json FROM ellsms_api_dispatch WHERE message_id=? FOR UPDATE');
         $st->execute([$job['message_id']]);
         $row = $st->fetch();
         if (!$row || $row['token'] !== $job['token'] || !in_array($row['phase'], ['sending','received','review'], true)) {
             throw new RuntimeException('Stale settlement');
         }
+        $reconciling = $row['phase'] === 'review';
         $public = (string)$msg['public_id'];
+        $org = (int)$msg['organization_id'];
+        $uid = (int)$msg['user_id'];
         $st = $db->prepare("SELECT a.id,a.destination,a.status FROM ellsms_api_message_attempts l
             JOIN ellsms_message_attempts a ON a.id=l.attempt_id WHERE l.api_message_id=? FOR UPDATE");
         $st->execute([$msg['id']]);
@@ -131,82 +180,141 @@ function api_dispatch_settle(array $job, array $msg, array $plan, array $result)
             if (isset($plan['routes'][$attempt['destination']])) $attempts[] = $attempt;
         }
         if (count($attempts) !== count($plan['routes'])) throw new RuntimeException('Incomplete attempts');
-        $accepted = $baleAccepted = [];
+        // Destination => attempt id: SMS and Bale recipients to charge, accepted SMS, outcomes settled only now.
+        $chargeSms = $chargeBale = $acceptedSms = $decided = [];
+        $count = 0;
         $review = false;
         $update = $db->prepare("UPDATE ellsms_message_attempts SET status=?,error_code=?,gateway_id=?,gateway_config_version=?,
             route_id=?,operator_id=?,provider_message_id=?,provider_slot=?,delivery_status=?,provider_audit_id=?,
             attempted_at=NOW(),completed_at=NOW() WHERE id=?");
+        $optouts = [];
         foreach ($attempts as $attempt) {
             $id = (int)$attempt['id'];
             $number = $attempt['destination'];
             $route = $plan['routes'][$number];
             $r = $result[$number] ?? ['state'=>'unknown','error'=>'dispatch_interrupted'];
-            $isBale = ($r['channel'] ?? '') === 'bale';
+            $isBale = api_dispatch_is_bale($r, $plan);
             $provider = $isBale ? null : ($r['provider'] ?? null);
             if ($r['state'] === 'accepted') {
-                if ($isBale) $baleAccepted[$number] = $id;
-                else $accepted[$number] = $id;
+                $count++;
+                if (!$isBale) $acceptedSms[$number] = $id;
             }
             if ($r['state'] === 'unknown') $review = true;
-            // Manual reconciliation must preserve any DLR received for a known sibling.
-            if ($row['phase'] === 'review' && $attempt['status'] !== 'unknown') continue;
+            if (in_array($r['state'], ['accepted','unknown'], true)) {
+                if ($isBale) $chargeBale[$number] = $id;
+                else $chargeSms[$number] = $id;
+            }
+            // Settling again must preserve any DLR already received for a known sibling.
+            if (!in_array($attempt['status'], ['queued','unknown'], true)) continue;
+            if ($attempt['status'] === 'unknown') $decided[$number] = $id;
+            // A refusal is the same 'failed' row every other send path writes, so every report counts it.
+            $optout = $r['error'] === 'optout';
+            if ($optout) $optouts[] = (string)$number;
+            $status = $r['state'] === 'rejected' && !$optout ? 'failed' : $r['state'];
             if ($isBale) $route = [];
-            $update->execute([$r['state'],$r['error'],$route['gateway'] ?? null,$route['version'] ?? null,$route['route'] ?? null,$route['operator'] ?? null,
+            $update->execute([$status,$r['error'],$route['gateway'] ?? null,$route['version'] ?? null,$route['route'] ?? null,$route['operator'] ?? null,
                 $provider,$provider !== null ? $route['gateway'].':'.$provider : null,$provider !== null ? 'sent' : null,
                 $r['audit'] ?? null,$id]);
         }
-        $count = count($accepted) + count($baleAccepted);
         $status = $review ? 'unknown' : ($count === 0 ? 'failed' : ($count === (int)$msg['total_count'] ? 'sent' : 'partially_sent'));
         $db->prepare('UPDATE ellsms_api_messages SET status=?,sent_count=?,error_code=? WHERE id=?')
             ->execute([$status,$count,$status === 'failed' ? 'send_failed' : null,$msg['id']]);
-        if (!$review) {
+        if ($reconciling) {
+            api_dispatch_settle_review($db, $msg, $plan,
+                json_decode((string)$row['result_json'], true) ?: [], $result, $decided);
+        } else {
+            send_drops_record($uid, $org, (string)$msg['originator'], 'optout', $optouts, (string)$msg['content'], ['channel' => 'api']);
             $priced = $plan['priced'];
-            $sent = array_map('strval', array_keys($accepted));
-            $actual = sms_pricing_settlement($priced,$sent,count($sent));
-            $cost = $actual['cost'] + count($baleAccepted) * $plan['bale_price'];
+            $charged = count($chargeSms) + count($chargeBale);
+            $actual = sms_pricing_settlement($priced,array_map('strval', array_keys($chargeSms)),count($chargeSms));
+            $cost = $actual['cost'] + count($chargeBale) * $plan['bale_price'];
             if ($plan['bale_route'] !== null) api_dispatch_record_bale($msg,$plan,$result);
             if ($cost > 0) {
-                $commit = wallet_commit_reservation(API_DISPATCH_REF,$public,$cost,'commit:api_dispatch:'.$public,null,['sent'=>$count]);
+                $commit = wallet_commit_reservation(API_DISPATCH_REF,$public,$cost,'commit:api_dispatch:'.$public,null,['sent'=>$charged]);
                 if (!$commit['ok']) throw new RuntimeException('Wallet settlement failed');
-                delivery_billing_record_attempt_charges($priced,$accepted,$actual['cost']);
+                delivery_billing_record_attempt_charges($priced,$chargeSms,$actual['cost']);
             }
             if ($plan['reserve'] > 0) wallet_release_reservation(API_DISPATCH_REF,$public);
             if ($actual['by_group']) sms_price_snapshot_settle(API_DISPATCH_REF,$public,$actual['by_group']);
             if ($plan['billing'] && !billing_enabled()) throw new RuntimeException('Billing configuration changed');
             if ($plan['billing']) {
                 foreach ([Limits::MONTHLY_MESSAGES, Limits::DAILY_MESSAGES] as $metric) {
-                    $usage = usage_commit(API_DISPATCH_REF,$public,$metric,$count);
-                    if ($usage['reason'] !== 'committed' || $usage['committed'] !== $count) {
+                    $usage = usage_commit(API_DISPATCH_REF,$public,$metric,$charged);
+                    if ($usage['reason'] !== 'committed' || $usage['committed'] !== $charged) {
                         throw new RuntimeException('Quota reservation mismatch');
                     }
                 }
             }
-            if ($sent) line_optout_remember_sender((int)$msg['user_id'],$msg['originator'],$sent);
-            webhook_event_emit((int)$msg['organization_id'], $count ? WebhookEvents::MESSAGE_SENT : WebhookEvents::MESSAGE_FAILED,
+        }
+        if ($acceptedSms) line_optout_remember_sender($uid,$msg['originator'],array_map('strval', array_keys($acceptedSms)));
+        // An unknown outcome is announced when it is reconciled, not guessed here.
+        if (!$review) {
+            webhook_event_emit($org, $count ? WebhookEvents::MESSAGE_SENT : WebhookEvents::MESSAGE_FAILED,
                 'api_message',$public,['message_id'=>$public,'status'=>$status,'sent_count'=>$count,'total_count'=>(int)$msg['total_count'],
                 'recipients'=>api_message_recipient_ids(api_message_attempt_ids((int)$msg['id']))]);
         }
         $db->prepare("UPDATE ellsms_api_dispatch SET phase=?,token=NULL,result_json=?,finished_at=UTC_TIMESTAMP() WHERE message_id=?")
            ->execute([$review ? 'review' : 'done',json_encode($result,JSON_THROW_ON_ERROR),$msg['id']]);
-    });
+    }));
+}
+
+/** What one recipient costs on the channel it went out on. */
+function api_dispatch_price(string $number, array $r, array $plan): int {
+    return api_dispatch_is_bale($r, $plan) ? (int)$plan['bale_price'] : (int)($plan['priced']['per_mobile'][$number]['cost'] ?? 0);
+}
+
+/**
+ * The money side of an operator's decision. $decided (destination => attempt id) was charged as unknown
+ * from $before; whatever that is above the real cost goes back, once: all of it when nothing was sent.
+ */
+function api_dispatch_settle_review(PDO $db, array $msg, array $plan, array $before, array $result, array $decided): void {
+    $public = (string)$msg['public_id'];
+    foreach ($decided as $number => $attemptId) {
+        $number = (string)$number;
+        $r = $result[$number];
+        $sent = $r['state'] === 'accepted';
+        $isBale = api_dispatch_is_bale($r, $plan);
+        $due = $sent ? api_dispatch_price($number, $r, $plan) : 0;
+        $refund = api_dispatch_price($number, $before[$number] ?? ['state' => 'unknown'], $plan) - $due;
+        if ($refund > 0) {
+            wallet_credit((int)$msg['user_id'], $refund, 'refund', API_DISPATCH_REF, $public,
+                'refund:api_dispatch:' . $attemptId, null, ['attempt_id' => $attemptId, 'reason' => 'verified_outcome']);
+        }
+        if (delivery_billing_available()) {
+            $db->prepare('UPDATE ellsms_message_attempts SET charged_credits=? WHERE id=?')
+               ->execute([$sent && !$isBale && $due > 0 ? $due : null, $attemptId]);
+        }
+        if ($plan['bale_route'] !== null) {
+            $won = $sent && $isBale;
+            $db->prepare("UPDATE ellsms_channel_messages SET status=?,provider_message_id=?,error=?,cost_credits=?
+                WHERE reference_type=? AND reference_id=? AND destination=?")
+               ->execute([$won ? 'accepted' : 'failed', $won ? $r['provider'] : null, $won ? null : 'bale_rejected',
+                          $won ? $due : 0, API_DISPATCH_REF, $public, $number]);
+        }
+    }
 }
 
 function api_dispatch_work(): bool {
     if (db()->inTransaction()) throw new LogicException('Worker must own its transactions');
     $job = api_dispatch_claim();
     if (!$job) return false;
+    $GLOBALS['api_dispatch_jobs'] = ($GLOBALS['api_dispatch_jobs'] ?? 0) + 1;
     Metrics::increment('api.dispatch.claimed',1);
     Metrics::timing('api.dispatch.lag_ms',(int)$job['lag_seconds'] * 1000);
     $st = db()->prepare('SELECT * FROM ellsms_api_messages WHERE id=? AND organization_id=?');
     $st->execute([$job['message_id'],$job['organization_id']]);
     $msg = $st->fetch();
     $plan = json_decode($job['plan_json'],true,flags:JSON_THROW_ON_ERROR);
+    $alerts = [];
     $result = match ($job['phase']) {
         'sending' => [],
         'received' => json_decode($job['result_json'],true,flags:JSON_THROW_ON_ERROR),
-        default => api_dispatch_send($job,$msg,$plan),
+        default => api_dispatch_send($job,$msg,$plan,$alerts),
     };
     if ($result !== null) api_dispatch_settle($job,$msg,$plan,$result);
+    // The same Telegram alert (and recovery) as every other send path. It never throws, and it comes last:
+    // a slow Telegram must not delay storing the gateway's answer.
+    foreach ($alerts as $alert) gateway_rejection_alert_observe(...$alert);
     return true;
 }
 
@@ -245,7 +353,6 @@ function api_dispatch_reconcile(string $public, array $decisions): void {
     });
 }
 
-
 /** Persist Bale history alongside the wallet settlement, including a definitive fallback. */
 function api_dispatch_record_bale(array $msg, array $plan, array $result): void {
     $insert = db()->prepare("INSERT INTO ellsms_channel_messages
@@ -254,8 +361,9 @@ function api_dispatch_record_bale(array $msg, array $plan, array $result): void 
     foreach ($result as $number=>$r) {
         if (!isset($r['channel'])) continue;
         $won = $r['channel'] === 'bale' && $r['state'] === 'accepted';
+        $uncertain = $r['channel'] === 'bale' && $r['state'] === 'unknown';
         $insert->execute([$msg['organization_id'],$msg['user_id'],API_DISPATCH_REF,$msg['public_id'],$number,$msg['content'],
-            $won ? 'accepted' : 'failed', $won ? $r['provider'] : null, $won ? null : 'bale_rejected',
-            $won ? $plan['bale_price'] : 0]);
+            $won ? 'accepted' : 'failed', $won ? $r['provider'] : null, $won ? null : ($uncertain ? 'bale_uncertain' : 'bale_rejected'),
+            $won || $uncertain ? $plan['bale_price'] : 0]);
     }
 }

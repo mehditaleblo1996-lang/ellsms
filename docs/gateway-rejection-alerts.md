@@ -8,6 +8,8 @@ Telegram message right away — for example a provider refusing every request wi
 Code: `app/Sms/GatewayRejectionAlert.php`, called from `dispatch_gateway_result()` (`app/backend.php`),
 the one place every gateway send ends — direct sends, schedules, API sends, auto-reply, system SMS
 that go through `dispatch_message_raw()`, and every bulk item (p2p, smart, gradual, large imports).
+The API queue's workers send through their own path and call it from `api_dispatch_work()`
+(`app/ApiDispatchWorker.php`), so a refusal there raises the same alert.
 
 ## What counts as a rejection
 

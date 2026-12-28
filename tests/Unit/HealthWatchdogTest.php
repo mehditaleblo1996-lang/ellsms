@@ -160,7 +160,7 @@ TXT;
         putenv('HEALTH_WATCHDOG_STATE_DIR=' . sys_get_temp_dir() . '/hw-test-' . bin2hex(random_bytes(4)));
         $cfg = \health_watchdog_config();
         $cfg['telegram_poll'] = false;
-        $cfg['disabled'] = ['database', 'disk', 'workers'];
+        $cfg['disabled'] = ['database', 'disk', 'workers', 'clock'];
         $cfg['tcp_targets'] = [];
         $cfg['http_targets'] = ['app' => 'http://app/health'];
         $cfg['confirm'] = 1;
@@ -178,6 +178,38 @@ TXT;
         $this->assertStringContainsString('«app»', $sent[0]);
         $this->assertStringContainsString('✅', $sent[1]);
         $this->assertStringNotContainsString('تلگرام', implode("\n", $sent));
+    }
+
+    public function testClockDriftIsReportedByItsSizeAndASilentTimeServerIsNot(): void
+    {
+        $cfg = ['ntp_servers' => ['a', 'b'], 'network_timeout' => 1, 'clock_warn_seconds' => 2, 'clock_critical_seconds' => 30];
+        $check = static function (?float $offset) use ($cfg): array {
+            // The first server never answers; the second one is used.
+            $GLOBALS['__health_watchdog_ntp'] = static fn(string $server): ?float => $server === 'b' ? $offset : null;
+            return \health_watchdog_check_clock(null, $cfg);
+        };
+        $this->assertTrue($check(-0.4)[0]['ok']);
+        $this->assertSame('warning', $check(3.0)[0]['severity']);
+        $this->assertStringContainsString('3.0 ثانیه از ساعت جهانی جلو', $check(3.0)[0]['detail']);
+        $this->assertSame('critical', $check(-95.0)[0]['severity']);
+        $this->assertStringContainsString('عقب', $check(-95.0)[0]['detail']);
+        $this->assertSame([], $check(null), 'no answer: neither an alert nor a recovery');
+        unset($GLOBALS['__health_watchdog_ntp']);
+    }
+
+    public function testNtpReplyIsParsedAndUnusableOnesAreRefused(): void
+    {
+        $nonce = 'abcdefgh';
+        $time = 1767225600.0; // the server's time; ours is 5 s ahead, with 0.2 s on the way
+        $stamp = pack('NN', (int)$time + 2208988800, 0);
+        $reply = static fn(int $flags, int $stratum, string $echo): string
+            => chr($flags) . chr($stratum) . str_repeat("\0", 22) . $echo . $stamp . $stamp;
+        $parse = static fn(string $raw): ?float => \health_watchdog_ntp_parse($raw, $nonce, $time + 4.9, $time + 5.1);
+        $this->assertEqualsWithDelta(5.0, $parse($reply(0x24, 2, $nonce)), 0.001);
+        $this->assertNull($parse($reply(0x24, 2, 'xxxxxxxx')), 'an answer to someone else');
+        $this->assertNull($parse($reply(0xE4, 2, $nonce)), 'a server that is not synchronized itself');
+        $this->assertNull($parse($reply(0x24, 0, $nonce)), 'kiss of death');
+        $this->assertNull($parse('short'));
     }
 
     public function testAcknowledgedIncidentStopsRepeatingUntilItEscalatesOrRecovers(): void

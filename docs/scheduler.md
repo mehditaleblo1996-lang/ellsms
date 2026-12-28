@@ -89,3 +89,10 @@ make scheduler-logs
 
 `SCHEDULER_DISABLED_JOBS` (comma-separated job names) switches jobs off; `SCHEDULER_TICK_SECONDS`
 (default 30) is how often it looks for due jobs.
+
+## Not a scheduler job: the API send queue
+
+`POST /api/v1/messages` with `API_ASYNC_SMS=1` is sent by its own always-on container,
+`api-dispatch-worker` (`cron/api-dispatch-supervisor.php` keeping `API_DISPATCH_MAX_INFLIGHT` copies of
+`cron/api-dispatch.php --drain` running), not by the scheduler: see
+[api-async-send](api-async-send.fa.md).

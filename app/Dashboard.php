@@ -109,7 +109,7 @@ function dashboard_counts_between(?array $userIds, string $from, string $to, boo
     [$scope, $scopeParams] = dashboard_attempt_scope($userIds);
     $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
     $attempt = [
-        'sent' => "a.status = 'accepted'",
+        'sent' => "a.status IN ('accepted', 'unknown')", // unknown: may have been sent, and is charged
         'delivered' => "a.status = 'accepted' AND a.delivery_status = 'delivered'",
         'failed' => "a.status = 'failed' OR (a.status = 'accepted' AND a.delivery_status IN ({$undelivered}))",
         'send_failed' => "a.status = 'failed'",
@@ -121,7 +121,7 @@ function dashboard_counts_between(?array $userIds, string $from, string $to, boo
                 COALESCE(SUM({$attempt['failed']}), 0) failed,
                 COALESCE(SUM({$attempt['send_failed']}), 0) send_failed" . $partsSql($attempt, 'ellsms_message_attempts', 'a', $attemptContent) . "
          FROM ellsms_message_attempts a
-         WHERE a.status IN ('accepted', 'failed') AND a.attempted_at >= ? AND a.attempted_at < ?
+         WHERE a.status IN ('accepted', 'failed', 'unknown') AND a.attempted_at >= ? AND a.attempted_at < ?
            AND a.reference_type IN ({$types}){$scope}"
     );
     $st->execute(array_merge([$from, $to], $scopeParams));
@@ -174,7 +174,7 @@ function dashboard_chart_scale(int $max): array {
     return ['top' => 4 * $step, 'ticks' => [0, $step, 2 * $step, 3 * $step, 4 * $step]];
 }
 
-/** Recipients still waiting in running bulk jobs. */
+/** Recipients still waiting in running bulk jobs and in the API send queue. */
 function dashboard_queued_count(?array $userIds): int {
     $sql = "SELECT COALESCE(SUM(GREATEST(0, total_rows - sent_rows - failed_rows)), 0)
             FROM ellsms_bulk_jobs WHERE status IN ('pending', 'processing')";
@@ -186,7 +186,23 @@ function dashboard_queued_count(?array $userIds): int {
     }
     $st = db()->prepare($sql);
     $st->execute($params);
-    return (int)$st->fetchColumn();
+    return (int)$st->fetchColumn() + dashboard_api_queued_count($userIds);
+}
+
+/** Recipients of accepted POST /messages requests the dispatch workers have not finished yet. */
+function dashboard_api_queued_count(?array $userIds): int {
+    // Read through the open jobs (few) and the link table's key, never by the status of the attempts table.
+    $sql = "SELECT COUNT(*) FROM ellsms_api_dispatch d JOIN ellsms_api_messages m ON m.id = d.message_id
+            JOIN ellsms_api_message_attempts l ON l.api_message_id = m.id JOIN ellsms_message_attempts a ON a.id = l.attempt_id
+            WHERE d.phase IN ('ready', 'claimed', 'sending', 'received') AND a.status = 'queued'";
+    if ($userIds !== null) $sql .= ' AND m.user_id IN (' . implode(',', array_fill(0, count($userIds), '?')) . ')';
+    try {
+        $st = db()->prepare($sql);
+        $st->execute($userIds === null ? [] : array_values(array_map('intval', $userIds)));
+        return (int)$st->fetchColumn();
+    } catch (PDOException) {
+        return 0; // db/migrations/2027_01_03_api_dispatch.sql is not applied: there is no such queue
+    }
 }
 
 /**
@@ -251,7 +267,7 @@ function dashboard_daily_breakdown(?array $userIds, int $days = 7, bool $withPar
     [$scope, $scopeParams] = dashboard_attempt_scope($userIds);
     $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
     $attempt = [
-        'sent' => "a.status = 'accepted'",
+        'sent' => "a.status IN ('accepted', 'unknown')", // unknown: may have been sent, and is charged
         'delivered' => "a.status = 'accepted' AND a.delivery_status = 'delivered'",
         'undelivered' => "a.status = 'accepted' AND a.delivery_status IN ({$undelivered})",
         'send_failed' => "a.status = 'failed'",
@@ -261,7 +277,7 @@ function dashboard_daily_breakdown(?array $userIds, int $days = 7, bool $withPar
         "SELECT DATE(DATE_ADD(a.attempted_at, INTERVAL {$offset} SECOND)) d,
                 " . $columns($attempt, 'ellsms_message_attempts', 'a', $attemptContent) . "
          FROM ellsms_message_attempts a
-         WHERE a.status IN ('accepted', 'failed') AND a.attempted_at >= ? AND a.attempted_at < ?
+         WHERE a.status IN ('accepted', 'failed', 'unknown') AND a.attempted_at >= ? AND a.attempted_at < ?
            AND a.reference_type IN ({$types}){$scope}
          GROUP BY d"
     );
@@ -341,7 +357,7 @@ function dashboard_recent_messages(?array $userIds, int $limit = 10): array {
     $st = db()->prepare(
         "SELECT a.user_id, a.reference_type, a.destination, {$content} content, a.status, a.delivery_status, a.attempted_at
          FROM ellsms_message_attempts a
-         WHERE a.status IN ('accepted', 'failed') AND a.destination IS NOT NULL AND a.reference_type IN ({$types}){$scope}
+         WHERE a.status IN ('accepted', 'failed', 'unknown') AND a.destination IS NOT NULL AND a.reference_type IN ({$types}){$scope}
          ORDER BY a.id DESC
          LIMIT {$limit}"
     );
@@ -350,8 +366,8 @@ function dashboard_recent_messages(?array $userIds, int $limit = 10): array {
         $rows[] = [
             'source' => 'direct', 'user_id' => (int)$r['user_id'], 'destination' => (string)($r['destination'] ?? ''),
             'content' => (string)($r['content'] ?? ''),
-            'status' => report_canonical_status($r['delivery_status'], $r['status'] === 'accepted' ? 'sent' : 'failed'),
-            'send_status' => $r['status'] === 'accepted' ? 'sent' : 'failed',
+            'status' => report_canonical_status($r['delivery_status'], ['accepted' => 'sent', 'unknown' => 'unknown'][$r['status']] ?? 'failed'),
+            'send_status' => ['accepted' => 'sent', 'unknown' => 'unknown'][$r['status']] ?? 'failed',
             'at' => (string)$r['attempted_at'], 'job_id' => null, 'job_title' => null,
             'reference_type' => (string)$r['reference_type'],
         ];

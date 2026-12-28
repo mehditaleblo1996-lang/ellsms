@@ -51,19 +51,22 @@ const QUEUE_MONITOR_PURGE_BUDGET_SECONDS = 8;
 const QUEUE_MONITOR_DRAIN_SETTING = 'queue_monitor_drain_job_ids';
 
 /**
- * The queues, in display order. 'purge' says whether the page offers to empty it.
+ * The queues, in display order. 'purge' says whether the page offers to empty it ('purge_note': why not).
  *
- * @return array<string,array{label:string,description:string,purge:bool}>
+ * @return array<string,array{label:string,description:string,purge:bool,purge_note?:string}>
  */
 function queue_monitor_definitions(): array {
     return [
         'bulk'      => ['label' => 'ارسال دسته‌ای و کمپین‌ها', 'description' => 'نظیربه‌نظیر، هوشمند، تدریجی، هدفمند و واردسازی تأییدشده', 'purge' => true],
         'direct'    => ['label' => 'ارسال فوری',               'description' => 'درخواست‌های ارسال تکی و چندتایی از پنل', 'purge' => true],
+        'api'       => ['label' => 'ارسال با API',              'description' => 'درخواست‌های POST /messages؛ هر درخواست تا ۱۰۰ گیرنده', 'purge' => false,
+                        'purge_note' => 'مشتری برای این درخواست‌ها پاسخ «ارسال شد» گرفته است؛ حذف آن‌ها از اینجا ممکن نیست.'],
         'schedule'  => ['label' => 'ارسال زمان‌بندی‌شده',        'description' => 'ارسال‌های یک‌باره و دوره‌ای فعال', 'purge' => true],
         'import'    => ['label' => 'واردسازی فایل',             'description' => 'فایل‌های در حال تحلیل یا منتظر تأیید کاربر', 'purge' => true],
         'webhook'   => ['label' => 'وب‌هوک مشتریان',            'description' => 'رویدادهایی که باید به آدرس مشتری ارسال شوند', 'purge' => true],
         'forward'   => ['label' => 'فوروارد پیامک به URL',      'description' => 'پیامک دریافتی و گزارش تحویل برای فوروارد', 'purge' => true],
-        'autoreply' => ['label' => 'منشی پیامک',               'description' => 'پاسخ خودکار در حال ارسال یا منتظر تلاش دوباره', 'purge' => false],
+        'autoreply' => ['label' => 'منشی پیامک',               'description' => 'پاسخ خودکار در حال ارسال یا منتظر تلاش دوباره', 'purge' => false,
+                        'purge_note' => 'ردیف این صف نشان‌دهنده‌ی «پاسخ داده شده» است؛ حذف آن باعث پاسخ دوباره می‌شود.'],
     ];
 }
 
@@ -174,6 +177,18 @@ function queue_monitor_direct(PDO $db): array {
     return queue_monitor_row((int)($q['ready'] ?? 0), (int)($q['later_count'] ?? 0), (int)($p['processing'] ?? 0), (int)($p['stale'] ?? 0), isset($q['oldest']) ? (int)$q['oldest'] : null);
 }
 
+function queue_monitor_api(PDO $db): array {
+    // KEY dispatch_ready (phase, available_at); available_at is the lease end once claimed. Finished
+    // jobs ('done', and 'review' = settled with an unknown outcome) are not waiting for anything.
+    $q = $db->query(
+        "SELECT SUM(phase = 'ready' AND available_at <= UTC_TIMESTAMP()) AS ready, SUM(phase = 'ready' AND available_at > UTC_TIMESTAMP()) AS later_count,
+                SUM(phase <> 'ready') AS processing, SUM(phase <> 'ready' AND available_at < UTC_TIMESTAMP()) AS stale,
+                TIMESTAMPDIFF(SECOND, MIN(CASE WHEN phase = 'ready' AND available_at <= UTC_TIMESTAMP() THEN available_at END), UTC_TIMESTAMP()) AS oldest
+         FROM ellsms_api_dispatch WHERE phase IN ('ready','claimed','sending','received')"
+    )->fetch() ?: [];
+    return queue_monitor_row((int)($q['ready'] ?? 0), (int)($q['later_count'] ?? 0), (int)($q['processing'] ?? 0), (int)($q['stale'] ?? 0), isset($q['oldest']) ? (int)$q['oldest'] : null);
+}
+
 function queue_monitor_schedule(PDO $db): array {
     // KEY (status, run_at); active schedules are a small set, reading next_attempt_at is fine.
     $q = $db->query(
@@ -246,6 +261,7 @@ function queue_monitor_compute(): array {
     $collectors = [
         'bulk'      => static function () use ($db, &$bulk): array { $bulk = queue_monitor_bulk($db); return $bulk['rows']; },
         'direct'    => static fn(): array => queue_monitor_direct($db),
+        'api'       => static fn(): array => queue_monitor_api($db),
         'schedule'  => static fn(): array => queue_monitor_schedule($db),
         'import'    => static fn(): array => queue_monitor_import($db),
         'webhook'   => static fn(): array => queue_monitor_retry_table($db, 'ellsms_webhook_deliveries'),

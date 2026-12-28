@@ -139,3 +139,9 @@ Test-only sender overrides (`AlertManager::setTelegramSenderForTesting()` /
 `setEmailSenderForTesting()`) exist solely so success and mixed-failure scenarios are testable
 without a real Telegram bot or working MTA in the test environment; production code never touches
 them.
+
+## Recurring alerts
+
+The same alert key can open and resolve any number of times; every occurrence keeps its own history row.
+Migration `db/migrations/2027_01_04_alert_incident_history.sql` makes this so: before it, a key could be
+resolved only once, and its second occurrence stayed open for ever without a recovery notice.

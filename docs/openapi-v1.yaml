@@ -279,8 +279,8 @@ components:
         id: { type: string, nullable: true, description: "The message's own random 15-digit id — the number the panel's send report shows for its row; accepted as {id} by /messages/{id}/state. Null for a recipient without a transport row." }
         destination: { type: string }
         state: { $ref: '#/components/schemas/RecipientState' }
-        delivered_at: { type: string, nullable: true, description: "Asia/Tehran on GET /messages/{id}/state only. Other operations keep their existing timestamps." }
-        checked_at: { type: string, nullable: true, description: "Last poll. Asia/Tehran on GET /messages/{id}/state only." }
+        delivered_at: { type: string, nullable: true, description: "Asia/Tehran on /messages/{id}/state only. Other operations keep their existing timestamps." }
+        checked_at: { type: string, nullable: true, description: "Last poll. Asia/Tehran on /messages/{id}/state only." }
 
     MessageState:
       type: object
@@ -294,7 +294,7 @@ components:
             final: { type: boolean, description: "false while queued, awaiting delivery or pending dispatch reconciliation" }
             summary: { $ref: '#/components/schemas/StateSummary' }
             recipients: { type: array, items: { $ref: '#/components/schemas/Recipient' } }
-            created_at: { type: string, description: "Y-m-d H:i:s in Asia/Tehran on GET. POST keeps the database session time." }
+            created_at: { type: string, description: "Y-m-d H:i:s in Asia/Tehran." }
 
     OtpState:
       type: object
@@ -497,13 +497,13 @@ paths:
         message to one recipient (15 digits) — recipients[].id, the number the panel's send report
         shows for any message of the organization, however it was sent. The panel's older
         references `D34` / `B12` are still accepted. A message id answers with exactly one recipient.
-        GET shows created_at, delivered_at and checked_at in Asia/Tehran (Y-m-d H:i:s). Missing times remain null.
+        Shows created_at, delivered_at and checked_at in Asia/Tehran (Y-m-d H:i:s). Missing times remain null.
       parameters: [{ name: id, in: path, required: true, description: "A send id (16 digits), a message id (15 digits), or an old panel reference (D34 / B12)", schema: { type: string } }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MessageState' } } } }
         "404": { $ref: '#/components/responses/NotFound' }
     post:
-      summary: Same state as GET with original database time. No body required (scope messages:read)
+      summary: The same answer as GET. No body required (scope messages:read)
       parameters: [{ name: id, in: path, required: true, description: The id POST /messages returned, schema: { type: string } }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MessageState' } } } }

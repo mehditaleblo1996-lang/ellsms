@@ -30,7 +30,7 @@ admins and customers on [delivery-based billing](delivery-based-billing.md)).
 | «ارسال‌شده امروز» | accepted by the provider and not reported delivered: still waiting for a report, or reported undelivered (failed / rejected / expired) | `not_delivered` |
 | «تحویل‌شده امروز» | the delivery report says delivered; also «نرخ تحویل» = delivered ÷ accepted | `delivered` |
 | «ناموفق امروز» | refused at send time (never accepted by the provider) | `send_failed` |
-| «در صف ارسال» | recipients still waiting in running bulk sends (not tried yet, so not in «کل»), plus the number of active schedules | `dashboard_queued_count()` |
+| «در صف ارسال» | recipients still waiting in running bulk sends and in the API send queue (not tried yet, so not in «کل»), plus the number of active schedules | `dashboard_queued_count()` |
 
 So «ارسال‌شده» + «تحویل‌شده» + «ناموفق» = «کل پیامک‌های امروز». A message moves from «ارسال‌شده» to
 «تحویل‌شده» when a delivered report arrives; one reported undelivered stays in «ارسال‌شده» (the operator

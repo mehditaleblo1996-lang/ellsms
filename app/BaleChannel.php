@@ -48,7 +48,8 @@ function bale_price_credits(): int {
 
 /** Blocks just long enough to stay under bale_tps messages per second (per process). */
 function bale_rate_limit(): void {
-    $tps = max(1, (int)bale_setting('bale_tps', '20'));
+    // Parallel API dispatch workers share the account's cap (cron/api-dispatch.php sets the divisor).
+    $tps = max(1, intdiv((int)bale_setting('bale_tps', '20'), max(1, (int)($GLOBALS['__bale_tps_share'] ?? 1))));
     $bucket = &$GLOBALS['__bale_bucket'];
     $now = microtime(true);
     if (!is_array($bucket)) {
