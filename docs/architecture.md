@@ -200,7 +200,7 @@ Paths are relative to `app/`.
 | Lines and recipients | `NumberDetails.php`, `NumberShop.php`, `Contacts.php`, `LineOptouts.php`, `ContentPolicy.php`, `SmsPartLimits.php` |
 | Integrations | `Api/`, `ApiKeys.php`, `Idempotency.php`, `Webhooks.php`, `NumberForwarding.php`, `RemoteDb/`, `WebEngage.php`, `MobileApi.php` |
 | Reports | `Dashboard.php`, `Reports/`, `DailyReport.php`, `BulkArchive.php` |
-| Operations | `Scheduler.php`, `HealthWatchdog.php`, `Alerting/AlertManager.php`, `QueueMonitor.php`, `Observability/`, `Backup.php`, `maintenance.php`, `Support/` |
+| Operations | `Scheduler.php`, `HealthWatchdog.php`, `LoginAlerts.php`, `Alerting/AlertManager.php`, `QueueMonitor.php`, `Observability/`, `Backup.php`, `maintenance.php`, `Support/` |
 
 ## Data and ownership
 
@@ -238,8 +238,8 @@ a minute after a push, with its own sanitized database and the mock gateway (`do
   single-recipient API traffic; requests with several recipients are far faster.
 - **`worker` runs its passes in sequence**, so a slow pass delays panel sends and auto-replies.
 - **Webhooks are delivered one at a time**, so a slow customer URL delays the others.
-- **Large files are re-read from the first row for every chunk** (`import_read_row_range()`), so
-  analysis time grows with the square of the row count.
+- **A file analysis cut off by a worker restart is not resumed**; the file has to be uploaded again
+  (`docs/large-import-architecture.md`).
 - **`app/backend.php` is over 3,000 lines** and mixes sending, schedules, auto-reply and bulk.
 
 ## Production hardening (Phase 10)

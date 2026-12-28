@@ -146,7 +146,7 @@ function csv_count_rows(string $path): array {
     }
 
     $count = 0;
-    while (fgetcsv($fh) !== false) {
+    while (fgetcsv($fh, null, ',', '"', '\\') !== false) {
         $count++;
     }
     fclose($fh);
@@ -212,22 +212,47 @@ function import_read_chunks(string $storageKey, int $chunkSize): Generator {
 }
 
 /**
- * Read a specific 1-indexed row range from the stored import file.
+ * Reads 1-indexed, inclusive row ranges of one stored import file, going forward through it once: a
+ * range that starts after the previous one continues from the open file. Reopening and re-scanning
+ * the file for every chunk made analysis time grow with the square of the row count. A range that
+ * starts earlier than the current position reopens the file.
  *
- * This is used by the import worker to process the rows belonging to one
- * chunk. The range is inclusive on both ends. Header-row skipping matches
- * import_read_chunks().
- *
- * @return list<array{mobile:?string,content:string,row_no:int}>
+ * Header-row skipping matches import_read_chunks().
  */
-function import_read_row_range(string $storageKey, int $firstRow, int $lastRow): array {
-    $path = import_storage_path($storageKey);
-    $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+final class ImportRowRangeReader
+{
+    private ?Generator $rows = null;
+    private int $nextRow = 1;
 
-    if ($ext === 'xlsx') {
-        return xlsx_read_row_range($path, $firstRow, $lastRow);
+    public function __construct(private readonly string $path) {}
+
+    /** @return list<array{mobile:?string,content:string,row_no:int,cells:array}> */
+    public function range(int $firstRow, int $lastRow): array {
+        if ($this->rows === null || $firstRow < $this->nextRow) {
+            $xlsx = strtolower(pathinfo($this->path, PATHINFO_EXTENSION)) === 'xlsx';
+            $this->rows = $xlsx ? xlsx_stream_rows($this->path) : csv_stream_rows($this->path);
+            $this->nextRow = 1;
+        }
+
+        $out = [];
+        for (; $this->nextRow <= $lastRow && $this->rows->valid(); $this->nextRow++, $this->rows->next()) {
+            if ($this->nextRow < $firstRow) {
+                continue;
+            }
+            $cells = ($this->rows->current())();
+            $mobile = normalize_msisdn(trim((string)($cells[0] ?? '')));
+            if ($this->nextRow === 1 && $mobile === null) {
+                continue; // header
+            }
+            $out[] = ['mobile' => $mobile, 'content' => trim((string)($cells[1] ?? '')), 'row_no' => $this->nextRow, 'cells' => $cells];
+        }
+        return $out;
     }
-    return csv_read_row_range($path, $firstRow, $lastRow);
+}
+
+/** One range of a stored import file. Reading several: keep one ImportRowRangeReader instead. */
+function import_read_row_range(string $storageKey, int $firstRow, int $lastRow): array {
+    return (new ImportRowRangeReader(import_storage_path($storageKey)))->range($firstRow, $lastRow);
 }
 
 /**
@@ -253,7 +278,7 @@ function import_read_header_cells(string $storageKey): array {
     if ($bom !== "\xEF\xBB\xBF") {
         rewind($fh);
     }
-    $row = fgetcsv($fh);
+    $row = fgetcsv($fh, null, ',', '"', '\\');
     fclose($fh);
     return $row === false ? [] : array_map(static fn($c): string => (string)$c, $row);
 }
@@ -296,47 +321,26 @@ function xlsx_read_header_cells(string $path): array {
     return $cells;
 }
 
-function csv_read_row_range(string $path, int $firstRow, int $lastRow): array {
+/** Every record of a CSV/TXT file, in order, as a function returning its cells. */
+function csv_stream_rows(string $path): Generator {
     $fh = fopen($path, 'r');
     if (!$fh) {
         throw new RuntimeException('باز کردن فایل ممکن نشد.');
     }
-
-    $bom = fread($fh, 3);
-    if ($bom !== "\xEF\xBB\xBF") {
-        rewind($fh);
+    try {
+        if (fread($fh, 3) !== "\xEF\xBB\xBF") {
+            rewind($fh);
+        }
+        while (($row = fgetcsv($fh, null, ',', '"', '\\')) !== false) {
+            yield static fn(): array => $row;
+        }
+    } finally {
+        fclose($fh);
     }
-
-    $rowNo = 0;
-    $headerSkipped = false;
-    $rows = [];
-
-    while (($row = fgetcsv($fh)) !== false) {
-        $rowNo++;
-        $mobile = normalize_msisdn(trim((string)($row[0] ?? '')));
-        $content = trim((string)($row[1] ?? ''));
-
-        if (!$headerSkipped && $rowNo === 1 && $mobile === null) {
-            $headerSkipped = true;
-            continue;
-        }
-        $headerSkipped = true;
-
-        if ($rowNo < $firstRow) {
-            continue;
-        }
-        if ($rowNo > $lastRow) {
-            break;
-        }
-
-        $rows[] = ['mobile' => $mobile, 'content' => $content, 'row_no' => $rowNo, 'cells' => $row];
-    }
-
-    fclose($fh);
-    return $rows;
 }
 
-function xlsx_read_row_range(string $path, int $firstRow, int $lastRow): array {
+/** Every row of an XLSX file's first sheet, in order, as a function that parses its cells on demand. */
+function xlsx_stream_rows(string $path): Generator {
     $zip = new ZipArchive();
     if ($zip->open($path) !== true) {
         throw new RuntimeException('فایل xlsx معتبر نیست.');
@@ -363,39 +367,15 @@ function xlsx_read_row_range(string $path, int $firstRow, int $lastRow): array {
 
     $reader = new XMLReader();
     $reader->xml($sheetXml);
-
-    $rowNo = 0;
-    $headerSkipped = false;
-    $rows = [];
-
-    while ($reader->read()) {
-        if ($reader->nodeType !== XMLReader::ELEMENT || $reader->name !== 'row') {
-            continue;
+    try {
+        while ($reader->read()) {
+            if ($reader->nodeType === XMLReader::ELEMENT && $reader->name === 'row') {
+                yield static fn(): array => xlsx_read_row_cells($reader, $shared);
+            }
         }
-
-        $rowNo++;
-        if ($rowNo < $firstRow) {
-            continue;
-        }
-        if ($rowNo > $lastRow) {
-            break;
-        }
-
-        $cells = xlsx_read_row_cells($reader, $shared);
-        $mobile = normalize_msisdn(trim((string)($cells[0] ?? '')));
-        $content = trim((string)($cells[1] ?? ''));
-
-        if (!$headerSkipped && $rowNo === 1 && $mobile === null) {
-            $headerSkipped = true;
-            continue;
-        }
-        $headerSkipped = true;
-
-        $rows[] = ['mobile' => $mobile, 'content' => $content, 'row_no' => $rowNo, 'cells' => $cells];
+    } finally {
+        $reader->close();
     }
-
-    $reader->close();
-    return $rows;
 }
 
 function csv_read_chunks(string $path, int $chunkSize): Generator {
@@ -414,7 +394,7 @@ function csv_read_chunks(string $path, int $chunkSize): Generator {
     $buffer = [];
     $headerSkipped = false;
 
-    while (($row = fgetcsv($fh)) !== false) {
+    while (($row = fgetcsv($fh, null, ',', '"', '\\')) !== false) {
         $rowNo++;
         $mobile = normalize_msisdn(trim((string)($row[0] ?? '')));
         $content = trim((string)($row[1] ?? ''));

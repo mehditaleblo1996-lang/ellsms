@@ -42,7 +42,7 @@ function import_fast_csv_record_count(string $storageKey): int {
     }
 
     $count = 0;
-    while (fgetcsv($fh) !== false) {
+    while (fgetcsv($fh, null, ',', '"', '\\') !== false) {
         $count++;
     }
     fclose($fh);

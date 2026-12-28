@@ -904,6 +904,7 @@ function sms_pricing_price_messages(
     $perIndex    = [];
     $groups      = [];
     $unpriced    = [];
+    $bySource    = [];
     $totalCost   = 0;
     $totalSegs   = 0;
     $fallbackUsed = false;
@@ -1009,7 +1010,11 @@ function sms_pricing_price_messages(
         // charge one row the other's price.
         $perMobile[$mobile] = $entry;
         $perIndex[$index]   = $entry;
-        Metrics::increment('sms_pricing.resolution_total', 1, ['source' => (string)$resolution['price_source']]);
+        $bySource[(string)$resolution['price_source']] = ($bySource[(string)$resolution['price_source']] ?? 0) + 1;
+    }
+    // One line per price source, not per recipient: a large file prices every row three times.
+    foreach ($bySource as $source => $count) {
+        Metrics::increment('sms_pricing.resolution_total', $count, ['source' => (string)$source]);
     }
 
     $ok = $exempt || $unpriced === [];

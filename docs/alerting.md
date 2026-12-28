@@ -111,6 +111,9 @@ only (`require_admin()`), same guard every other global-configuration page uses.
 Telegram summary on or off, choose its chat, preview yesterday's report or send it now
 ([`daily-report.md`](daily-report.md)). The report lists every open or acknowledged incident.
 
+**Sign-in alerts.** The «اعلان ورود به پنل» card switches the Telegram message for every sign-in on or off
+([`login-alerts.md`](login-alerts.md)). These are messages, not incidents.
+
 ## Metrics
 
 `app/Observability/PrometheusExporter.php` exports, all with bounded labels only (severity: 3

@@ -13,6 +13,7 @@
 require_once __DIR__ . '/../app/bootstrap.php';
 require_once __DIR__ . '/../app/Scheduler.php';
 require_once __DIR__ . '/../app/DailyReport.php';
+require_once __DIR__ . '/../app/LoginAlerts.php';
 $me = require_admin();
 $pageTitle = 'هشدارها';
 $active = 'alerts';
@@ -67,6 +68,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             audit((int)$me['id'], 'daily_report.settings', 'enabled=' . (!empty($_POST['daily_report_enabled']) ? '1' : '0') . ' chat=' . ($chat !== '' ? 'own' : 'contact'));
             flash('success', 'تنظیمات گزارش روزانه ذخیره شد.');
         }
+    }
+    // A Telegram message for every panel sign-in (app/LoginAlerts.php).
+    if ($do === 'save_login_alerts') {
+        $on = !empty($_POST['login_alerts_enabled']) ? '1' : '0';
+        set_setting('login_alerts_enabled', $on);
+        audit((int)$me['id'], 'login_alerts.settings', "enabled={$on}");
+        flash('success', $on === '1' ? 'اعلان ورود روشن شد.' : 'اعلان ورود خاموش شد.');
     }
     // Sends yesterday's report now, as a test; the scheduled one still goes out at its own time.
     if ($do === 'send_daily_report') {
@@ -205,6 +213,19 @@ require __DIR__ . '/../app/views/header.php';
     <label class="check"><input type="checkbox" name="low_credit_default_email" value="1"<?= $lowCreditDefault['email'] ? ' checked' : '' ?>> ایمیل</label>
     </div>
     <div class="form-actions"><button class="btn btn-primary">ذخیره</button></div>
+  </form>
+</div>
+
+<div class="card" id="login-alerts">
+  <h2>اعلان ورود به پنل</h2>
+  <p class="muted">هر بار کسی وارد پنل یا اپ موبایل شود، نام کاربری، IP و ساعت ورود حداکثر حدود یک دقیقه بعد به گفت‌وگوی تلگرام هشدارها فرستاده می‌شود.</p>
+  <?php if (!telegram_configured()): ?>
+    <div class="flash flash-error">ربات تلگرام تنظیم نشده است؛ توکن و شناسه‌ی گفت‌وگو را در «تنظیمات ← تماس با ما» وارد کنید.</div>
+  <?php endif; ?>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="save_login_alerts">
+    <label><input type="checkbox" name="login_alerts_enabled" value="1"<?= login_alerts_enabled() ? ' checked' : '' ?>> ارسال اعلان ورود</label>
+    <button class="btn btn-primary">ذخیره</button>
   </form>
 </div>
 

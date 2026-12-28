@@ -80,6 +80,9 @@ function scheduler_jobs(): array {
         // Scheduled price changes (app/PriceChanges.php): applies every change whose time has come.
         'price-changes' => ['title' => 'اعمال تغییرات زمان‌بندی‌شده‌ی تعرفه', 'every' => 60,
             'steps' => [['price-changes.php']], 'timeout' => 300],
+        // A short Telegram message for every panel sign-in, with its IP (app/LoginAlerts.php).
+        'login-alerts' => ['title' => 'اعلان ورود به پنل در تلگرام', 'every' => 60,
+            'steps' => [['login-alerts.php']], 'timeout' => 120],
         'backup' => ['title' => 'بکاپ روزانه‌ی پایگاه داده', 'daily' => scheduler_backup_time(),
             'steps' => [['backup.php'], ['backup-prune.php'], ['backup-offsite.php']], 'timeout' => 4 * 3600],
         'usage-reconcile' => ['title' => 'تطبیق شمارنده‌های مصرف', 'daily' => '04:10',

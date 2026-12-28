@@ -39,7 +39,7 @@ function read_csv_rows(string $path): array {
     // Strip a UTF-8 BOM if present, so column A of row 1 parses cleanly.
     $bom = fread($fh, 3);
     if ($bom !== "\xEF\xBB\xBF") rewind($fh);
-    while (($row = fgetcsv($fh)) !== false) {
+    while (($row = fgetcsv($fh, null, ',', '"', '\\')) !== false) {
         $rows[] = array_map(fn($v) => trim((string)$v), $row);
     }
     fclose($fh);
