@@ -255,12 +255,7 @@ function mobile_handle_mfa_verify(array $ctx, array $params): void {
     $code = preg_replace('/\D/', '', from_persian_digits(mobile_str($body, 'code', 20))) ?? '';
     if ($code === '') mobile_fail(422, ApiResponse::CODE_VALIDATION_FAILED, 'کد تأیید را وارد کنید.');
 
-    $verifyOk = rate_limit_hit(
-        rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_MAX', 10),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS', 900)
-    );
-    if (!$verifyOk) mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'تعداد تلاش‌ها بیش از حد مجاز بود. چند دقیقه دیگر دوباره تلاش کنید.');
+    if (!twofa_verify_take($userId, $method)) mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'تعداد تلاش‌ها بیش از حد مجاز بود. چند دقیقه دیگر دوباره تلاش کنید.');
     mobile_challenge_update((int)$challenge['id'], ['attempts' => (int)$challenge['attempts'] + 1]);
 
     $valid = $method === 'totp' ? totp_verify_user($userId, $code) : verify_2fa_code($userId, $code);

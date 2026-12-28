@@ -52,7 +52,19 @@ No table, setting or migration belongs to the page's look. It reads the registra
   (`TWOFA_RESEND_COOLDOWN`), or later when the hourly limit is reached.
 - **A limit is reached**: a grey ring shows when it opens again, for SMS requests (5 an hour,
   `RATE_LIMIT_2FA_RESEND_*`) and for entering codes (10 in 15 minutes, `RATE_LIMIT_2FA_VERIFY_*`). A request
-  refused by a limit is not counted, so pressing again does not lengthen the wait. The app shares the SMS limit.
+  refused by a limit is not counted, so pressing again does not lengthen the wait. The app shares both limits.
+
+**Setting the limits.** An admin sets both in «تنظیمات» → «محدودیت‌های ورود دومرحله‌ای» (`/settings.php#twofa-limits`):
+
+| Setting (`ellsms_settings`) | Range | Empty = |
+|---|---|---|
+| `twofa_resend_max` SMS requests | 1–50 | `RATE_LIMIT_2FA_RESEND_MAX` (5) |
+| `twofa_resend_window_minutes` | 1–1440 | `RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS` (3600) |
+| `twofa_verify_max` codes entered | 3–50 | `RATE_LIMIT_2FA_VERIFY_MAX` (10) |
+| `twofa_verify_window_minutes` | 1–1440 | `RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS` (900) |
+
+`twofa_limit()` (`app/bootstrap.php`) reads them. A change applies at once, also to a user who is locked now.
+No migration.
 
 The seconds come from the server (`twofa_code_seconds_left()`, `twofa_resend_wait()`, `twofa_verify_wait()` in
 `app/backend.php`) and the server still decides; the page only counts down. A Google Authenticator code has
