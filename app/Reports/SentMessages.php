@@ -797,7 +797,7 @@ function sent_report_cost_breakdown(array $m): array {
         }
         $group = sent_report_snapshot_group($groups, isset($m['operator_id']) ? (int)$m['operator_id'] : null, isset($m['route_id']) ? (int)$m['route_id'] : null);
         $unit = $group !== null ? (int)$group['unit_price_millicredits'] : null;
-        if (($m['status'] ?? '') === 'accepted') {
+        if (in_array($m['status'] ?? '', ['accepted', 'unknown'], true)) {
             if (isset($m['charged_credits'])) {
                 $charged = (int)$m['charged_credits'];
             } elseif (count($groups) === 1 && (int)$groups[0]['recipient_count'] === 1 && ($groups[0]['status'] ?? '') === 'settled') {
@@ -855,7 +855,7 @@ function sent_report_snapshot_group(array $groups, ?int $operatorId, ?int $route
 /**
  * Pure: what the customer reads about one message's cost.
  *
- *   $status    the row's own status (bulk: pending|processing|sent|failed|cancelled; attempt: accepted|failed)
+ *   $status    the row's own status (bulk: pending|processing|sent|failed|cancelled; attempt: queued|accepted|failed|rejected|unknown)
  *   $charged   what the ledger took for it, 0 for nothing, null when it cannot be told
  *   $refunded  what came back (ellsms_delivery_refunds), with its percentage and time
  *   $refundDue its refund is about to happen (failed report, failed messages are free)
@@ -875,7 +875,7 @@ function sent_report_cost_state(string $source, string $status, int $parts, ?int
     if ($source === 'legacy') {
         return ['note' => 'هزینه‌ی هر پیام ارسال‌شده از این مسیر جداگانه ثبت نمی‌شود؛ مجموع آن در «تاریخچه مالی» است.'] + $out;
     }
-    if (($source === 'attempt' && in_array($status, ['queued','unknown'], true)) || ($source === 'bulk' && in_array($status, ['pending', 'processing'], true))) {
+    if (($source === 'attempt' && $status === 'queued') || ($source === 'bulk' && in_array($status, ['pending', 'processing'], true))) {
         return ['state' => 'reserved', 'label' => 'رزرو شده', 'note' => 'مبلغ این پیام از اعتبار رزرو شده و پس از ارسال کسر می‌شود.'] + $out;
     }
     if ($status === 'cancelled') {
@@ -899,6 +899,10 @@ function sent_report_cost_state(string $source, string $status, int $parts, ?int
     }
     if ($refundDue) {
         return ['state' => 'refund_pending', 'label' => 'کسر شد — در صف برگشت', 'note' => 'پیام تحویل نشد؛ مبلغ آن تا چند دقیقه‌ی دیگر به اعتبار برمی‌گردد.'] + $out;
+    }
+    if ($source === 'attempt' && $status === 'unknown') {
+        return ['state' => 'charged', 'label' => 'کسر شد',
+                'note' => 'درگاه پاسخ روشنی نداد و پیام ممکن است ارسال شده باشد. اگر روشن شود که ارسال نشده، مبلغ برمی‌گردد.'] + $out;
     }
     return ['state' => 'charged', 'label' => 'کسر شد'] + $out;
 }

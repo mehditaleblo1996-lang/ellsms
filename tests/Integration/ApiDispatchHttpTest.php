@@ -91,6 +91,7 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             self::markTestSkipped('Use an empty disposable local database exclusively for this test.');
         }
         IntegrationTestCase::ensureSchemaLoaded();
+        foreach (['Dashboard','Statement','QueueMonitor','HealthWatchdog','Reports/OperatorReport'] as $file) require_once __DIR__.'/../../app/'.$file.'.php';
         self::assertSame(0,(int)db()->query('SELECT COUNT(*) FROM ellsms_api_dispatch')->fetchColumn());
         self::assertSame(0,(int)db()->query('SELECT COUNT(*) FROM user_')->fetchColumn());
         $record=tempnam(sys_get_temp_dir(),'dispatch');
@@ -148,6 +149,14 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             AND delivery_status IS NULL AND completed_at IS NULL")->fetchColumn());
         $this->assertRecipientStates($data,array_fill(0,100,'queued'));
         self::assertSame('',file_get_contents($record));
+        // The waiting queue is visible to the customer, the admin and the watchdog.
+        self::assertSame(100,dashboard_queued_count([$uid]));
+        self::assertSame(1,queue_monitor_compute()['queues']['api']['ready']);
+        $watch=array_column(health_watchdog_check_api_queue(db(),['api_queue_stale_seconds'=>-1]),null,'key');
+        self::assertFalse($watch['queue:api']['ok']);
+        self::assertStringContainsString('api-dispatch-worker',$watch['queue:api']['detail']);
+        self::assertTrue($watch['api_unknown']['ok']);
+        self::assertSame(['queued'=>100],$this->reportStatuses($uid));
         self::assertSame(2,(int)db()->query("SELECT COUNT(*) FROM ellsms_usage_reservations
             WHERE reference_type='api_dispatch' AND status='active' AND expires_at IS NULL")->fetchColumn());
         putenv('SMS_GATEWAY_TRANSPORT=0');
@@ -216,6 +225,14 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $db=db();
         self::assertSame(2,(int)$db->query("SELECT COUNT(*) FROM ellsms_message_attempts WHERE error_code='-20'")->fetchColumn());
         self::assertSame(1,(int)$db->query("SELECT COUNT(*) FROM ellsms_webhook_events WHERE event_type='message.sent'")->fetchColumn());
+        // The two refusals are failed messages in every report, and an alert for the admin.
+        self::assertSame(['failed_send'=>2,'sent'=>98],$this->reportStatuses($uid));
+        $counts=dashboard_today_counts([$uid]);
+        self::assertSame([98,2],[$counts['sent'],$counts['failed']]);
+        [$from,$to]=[gmdate('Y-m-d H:i:s',time()-3600),gmdate('Y-m-d H:i:s',time()+3600)];
+        self::assertSame(2,statement_messages($uid,$from,$to)['failed']);
+        self::assertSame(0,dashboard_queued_count([$uid]));
+        self::assertSame(1,(int)$db->query("SELECT COUNT(*) FROM ellsms_alert_incidents WHERE alert_key LIKE 'gateway_rejected:%:-20'")->fetchColumn());
         $expected=array_merge(array_fill(0,98,'sent'),['failed','failed']);
         $this->assertRecipientStates($data,$expected);
         $attempts=$db->query("SELECT id FROM ellsms_message_attempts WHERE status='accepted' ORDER BY id LIMIT 2")->fetchAll(\PDO::FETCH_COLUMN);
@@ -267,11 +284,13 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         sort($times);
         fwrite(STDOUT,"n=20 p50_ms={$times[9]} p95_ms={$times[18]}\n");
         self::assertSame(24000,wallet_balance($uid)['reserved']);
-        for ($i=0;$i<35 && wallet_balance($uid)['reserved']>0;++$i) {
-            $workers=[];
-            for ($w=0;$w<3;++$w) $workers[]=proc_open([PHP_BINARY,__DIR__.'/../../cron/api-dispatch.php'],[1=>STDERR,2=>STDERR],$pipes);
-            foreach ($workers as $proc) self::assertContains(proc_close($proc),[0,2]);
-            usleep(110000);
+        // Three parallel workers drain the one shared queue; every message leaves exactly once.
+        $supervisor=$this->supervisor();
+        try {
+            for ($i=0;$i<200 && wallet_balance($uid)['reserved']>0;++$i) usleep(50000);
+        } finally {
+            proc_terminate($supervisor,SIGTERM);
+            self::assertSame(0,proc_close($supervisor));
         }
         self::assertSame(0,wallet_balance($uid)['reserved']);
         self::assertSame(23,count(file($record)));
@@ -285,7 +304,12 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         $this->worker();
         self::assertSame('unknown',$this->request('/'.$unknown['id'].'/state')[1]['data']['state']);
         self::assertSame(24,count(file($record)));
-        self::assertSame(2400,wallet_balance($uid)['reserved']);
+        // An unknown outcome is charged at once: nothing stays reserved.
+        self::assertSame(['available'=>9856000,'reserved'=>0,'total'=>9856000],wallet_balance($uid));
+        $watch=array_column(health_watchdog_check_api_queue($db,['api_queue_stale_seconds'=>120]),null,'key');
+        self::assertTrue($watch['queue:api']['ok']);
+        self::assertFalse($watch['api_unknown']['ok']);
+        self::assertSame(2,$this->reportStatuses($uid)['unknown']);
         self::assertSame(2,(int)$db->query("SELECT COUNT(*) FROM ellsms_api_dispatch WHERE phase='review'")->fetchColumn());
         // A pair of independent PHP HTTP servers forces contention on the same INSERT.
         $parallel=$this->serve(['-t',__DIR__.'/../../public']);
@@ -305,10 +329,10 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         } while ($running);
         foreach ($handles as $h) self::assertSame(201,curl_getinfo($h,CURLINFO_HTTP_CODE));
         self::assertSame(curl_multi_getcontent($handles[0]),curl_multi_getcontent($handles[1]));
-        self::assertSame(3600,wallet_balance($uid)['reserved']);
+        self::assertSame(1200,wallet_balance($uid)['reserved']);
         $this->worker();
         self::assertSame(25,count(file($record)));
-        self::assertSame(2400,wallet_balance($uid)['reserved']);
+        self::assertSame(0,wallet_balance($uid)['reserved']);
         // New admissions revert to synchronous. Existing IDs and receipts survive rollback.
         putenv('API_ASYNC_SMS=0');
         $this->api=$this->serve(['-t',__DIR__.'/../../public']);
@@ -326,7 +350,9 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         }
         self::assertSame(26,count(file($record)));
         self::assertSame(0,wallet_balance($uid)['reserved']);
+        // The one proven unsent got its money back, once; the accepted one stays charged.
         self::assertSame(9857200,wallet_balance($uid)['total']);
+        self::assertSame(1,(int)$db->query("SELECT COUNT(*) FROM ellsms_wallet_transactions WHERE type='refund' AND reference_type='api_dispatch'")->fetchColumn());
         self::assertSame(0,(int)$db->query("SELECT COUNT(*) FROM ellsms_usage_reservations WHERE reference_type='api_dispatch' AND status='active'")->fetchColumn());
         $this->api=$this->serveAsync();
         $db->exec("CREATE TRIGGER settlement_error BEFORE INSERT ON ellsms_webhook_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture'");
@@ -399,6 +425,15 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame(1,$summary['sent']);
         self::assertSame(1,$summary['failed']);
         self::assertSame(34,count(file($record)));
+        // A number repeated in one request goes out once; in a new request it is a new message, always.
+        $db->prepare("UPDATE ellsms_sms_gateways SET protocol='http',config_version=config_version+1 WHERE id=?")->execute([$gateway]);
+        for ($i=1;$i<=3;++$i) {
+            [$status,$again]=$this->request('',['destinations'=>['09121110009','+989121110009'],'content'=>'fast']);
+            self::assertSame(201,$status);
+            self::assertSame(1,$again['data']['total_count']);
+            $this->worker();
+            self::assertSame(34+$i,count(file($record)));
+        }
         $this->assertTehranTimes($data,(int)$attempts[0],$uid,$org);
         unlink($record);
     }
@@ -412,18 +447,14 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             ->execute([$created,$data['id']]);
         $db->prepare('UPDATE ellsms_message_attempts SET attempted_at=FROM_UNIXTIME(?),delivered_at=FROM_UNIXTIME(?),delivery_checked_at=NULL WHERE id=?')
             ->execute([$created,$delivered,$attempt]);
-        $raw=$db->query("SELECT attempted_at,delivered_at FROM ellsms_message_attempts WHERE id=$attempt")->fetch();
         foreach ([$data['id'],$data['recipients'][0]['id'],'D'.$attempt] as $ref) {
             $path='/'.$ref.'/state';
-            $post=$this->request($path,[])[1]['data'];
-            self::assertSame($raw['attempted_at'],$post['created_at']);
-            self::assertSame($raw['delivered_at'],$post['recipients'][0]['delivered_at']);
             $get=$this->request($path)[1]['data'];
             $this->assertLegacyState($get);
             self::assertSame('2026-12-27 21:15:37',$get['created_at']);
             self::assertSame('2026-12-27 21:15:00',$get['recipients'][0]['delivered_at']);
             self::assertNull($get['recipients'][0]['checked_at']);
-            self::assertSame($post,$this->request($path,[])[1]['data']);
+            self::assertSame($get,$this->request($path,[])[1]['data']);
         }
         $db->prepare("INSERT INTO ellsms_bulk_jobs (user_id,organization_id,type,title,originator,status,total_rows)
             VALUES (?,?,'p2p','local time','5000700303','done',1)")->execute([$uid,$org]);
@@ -517,10 +548,23 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
         self::assertSame([$status,$response],$this->request('',$body));
         self::assertSame($bytes,$this->responseBytes);
         self::assertSame(33,count(file($record)));
-        self::assertSame($held,wallet_balance($uid));
-        $ledger=$db->prepare("SELECT COUNT(*) FROM ellsms_wallet_transactions WHERE reference_type='api_dispatch' AND reference_id=?");
+        // The gateway did accept it, and it is charged although its answer was lost.
+        self::assertSame(['available'=>$held['available'],'reserved'=>$before['reserved'],'total'=>$before['total']-1200],wallet_balance($uid));
+        $ledger=$db->prepare("SELECT COUNT(*) FROM ellsms_wallet_transactions WHERE reference_type='api_dispatch' AND reference_id=? AND idempotency_key LIKE 'commit:%'");
         $ledger->execute([$id]);
-        self::assertSame(0,(int)$ledger->fetchColumn());
+        self::assertSame(1,(int)$ledger->fetchColumn());
+    }
+
+    /** Stored status => messages, as the status and operator reports count one user's direct sends. */
+    private function reportStatuses(int $uid): array {
+        $out=[];
+        $rows=operator_report_raw_rows(gmdate('Y-m-d H:i:s',time()-3600),gmdate('Y-m-d H:i:s',time()+3600),['members'=>[$uid]],null,null,false,false);
+        foreach ($rows as $row) {
+            $status=operator_report_row_status($row);
+            $out[$status]=($out[$status] ?? 0)+(int)$row['c'];
+        }
+        ksort($out);
+        return $out;
     }
 
     private function serveAsync(): string {

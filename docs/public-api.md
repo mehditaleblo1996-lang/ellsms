@@ -272,8 +272,8 @@ In this mode, `status: "sent"` and `message: "ارسال شد"` acknowledge queu
 GET or POST /messages/{id}/state
 returns overall `sending`, recipient `queued` and `final=false` until dispatch. While dispatch is pending or ambiguous, `send_status: sent` retains the queue receipt meaning. Check `state` and `final` for the outcome. A 100-recipient job with two provider rejections
 then reports 98 sent and 2 failed. Use the unchanged request or recipient IDs. Malformed numbers are
-omitted. Repeated normalized numbers return 422. The state endpoint counts opt-outs as failed. Full business refusal at admission returns 402 invalid_request with error.resource_id,
-validation errors 422 and quota limits 429. Ambiguous sends require reconciliation and must not be resent.
+omitted. A number listed twice in one request is sent once. The same number in a new request is a new message, sent and charged every time, even with the same text; only a repeated `Idempotency-Key` / `client_message_id` is not sent again. The state endpoint counts opt-outs as failed. Full business refusal at admission returns 402 invalid_request with error.resource_id,
+validation errors 422 and quota limits 429. A send whose outcome the gateway never told (timeout, 5xx) is reported as `unknown`, charged, and never resent; if it is later proven unsent the charge is refunded.
 Bale fallback requires a definitive rejection. Without this flag, the existing synchronous response applies.
 `originator` may be omitted to use the organization's configured
 default. Response:
@@ -371,7 +371,7 @@ reads, never a scan. An
 aimed-bulk job's numbers are returned masked (`0912***4567`), here and in `GET /bulk-jobs/{id}/state`,
 as in the panel and the webhooks.
 
-**GET or POST.** Each route accepts POST with the same scope and fields. Only GET on `/messages/{id}/state` converts timestamps to Tehran time. A POST needs no body and no `Content-Type`; the bulk
+**GET or POST.** Each route accepts POST with the same scope and fields. On `/messages/{id}/state` both answer the same body, with timestamps in Tehran time. A POST needs no body and no `Content-Type`; the bulk
 route's `limit` / `after` / `state` may then be sent in a JSON body instead of the query string (the
 query string wins when both are present). It is still a read: nothing is created and no
 `Idempotency-Key` is involved.

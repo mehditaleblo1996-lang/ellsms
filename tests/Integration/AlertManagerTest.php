@@ -163,6 +163,18 @@ final class AlertManagerTest extends IntegrationTestCase
         $this->assertNotSame($id1, $id2, 'a resolved incident must not be reused -- the next occurrence is a new incident');
     }
 
+    public function testTheSameKeyCanBeResolvedAgainAndAgain(): void
+    {
+        $key = 'test_repeat_' . bin2hex(random_bytes(4));
+        for ($i = 1; $i <= 3; $i++) {
+            \AlertManager::fire($key, \AlertManager::SEVERITY_WARNING, 't', 'm');
+            \AlertManager::recover($key);
+            $st = db()->prepare("SELECT SUM(status = 'resolved') resolved, COUNT(*) total FROM ellsms_alert_incidents WHERE alert_key = ?");
+            $st->execute([$key]);
+            $this->assertEquals(['resolved' => $i, 'total' => $i], $st->fetch(\PDO::FETCH_ASSOC));
+        }
+    }
+
     public function testTelegramFailureIsLoggedAndDoesNotPreventEmailFromBeingAttempted(): void
     {
         $emailCalled = false;

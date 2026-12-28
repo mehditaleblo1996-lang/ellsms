@@ -148,7 +148,7 @@ function price_usage_profile_build(?string $toDay = null): array {
                                " . price_usage_encoding_sql($content) . " enc,
                                COUNT(*) n, SUM({$attemptParts}) p, MIN(a.destination) sample, {$charged} charged
                         FROM ellsms_message_attempts a
-                        WHERE a.attempted_at >= ? AND a.attempted_at < ? AND a.status = 'accepted'
+                        WHERE a.attempted_at >= ? AND a.attempted_at < ? AND a.status IN ('accepted','unknown')
                           AND a.destination IS NOT NULL AND a.reference_type IN ({$types})
                         GROUP BY a.user_id, sender, op, enc");
     $st->execute([$fromUtc, $toUtc]);

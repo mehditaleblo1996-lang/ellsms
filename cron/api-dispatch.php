@@ -5,7 +5,26 @@ require_once __DIR__.'/../app/backend.php';
 require_once __DIR__.'/../app/Api/Handlers/Messages.php';
 require_once __DIR__.'/../app/ApiDispatchWorker.php';
 
-// One job per process keeps request-scoped policy and routing caches fresh.
+/** Works until its few seconds are up or the supervisor closes stdin, which never interrupts a send. */
+function api_dispatch_drain(int $workers): void {
+    $idleMs = max(50, min(10000, (int)env('API_DISPATCH_IDLE_MS', '200')));
+    $heartbeat = sys_get_temp_dir().'/ellsms-api-dispatch.ready';
+    $until = microtime(true) + max(API_DISPATCH_PROCESS_SECONDS, $workers / API_DISPATCH_STARTS_PER_SECOND);
+    do {
+        $worked = api_dispatch_work();
+        touch($heartbeat);
+        if (!empty($GLOBALS['api_dispatch_restart'])) return;
+        // A due job that could not be claimed is only waiting for its organization's turn.
+        $wait = $worked ? 0 : (api_dispatch_due() ? 20 : $idleMs);
+        $read = [STDIN];
+        $write = $except = null;
+        if (stream_select($read, $write, $except, intdiv($wait, 1000), ($wait % 1000) * 1000) > 0) return;
+    } while (microtime(true) < $until);
+}
+
+// No argument: one job. --drain (the supervisor's children): job after job from the shared queue, for a
+// few seconds only, so request-scoped policy and routing caches stay fresh.
+// Exit codes: 0 worked, 2 nothing to do, 4 every concurrency slot is taken, 1 error.
 try {
     if (($argv[1] ?? "") === "--reconcile") {
         if (!api_message_is_public_id($argv[2] ?? "")) exit(1);
@@ -34,21 +53,31 @@ try {
         echo json_encode($stats, JSON_THROW_ON_ERROR), PHP_EOL;
         exit($stats['healthy'] ? 0 : 1);
     }
-    if ($argc !== 1) exit(1);
+    $drain = $argc === 2 && $argv[1] === '--drain';
+    if ($argc !== 1 && !$drain) exit(1);
     // Session locks are released on process exit, including an abrupt disconnect.
     // Use one shared ceiling even when several containers poll the same database.
-    $limit = filter_var(env('API_DISPATCH_MAX_INFLIGHT','1'), FILTER_VALIDATE_INT,
-        ['options'=>['min_range'=>1,'max_range'=>64]]);
-    if (!$limit) throw new InvalidArgumentException('Invalid dispatch concurrency');
+    $GLOBALS['api_dispatch_gateway_limits'] = gateway_limits_all() ?? [];
+    $limit = gateway_limits_pool_size($GLOBALS['api_dispatch_gateway_limits']);
+    // The supervisor has no database connection: this is how it learns the pool size set in the panel.
+    if ($drain) {
+        $file = sys_get_temp_dir().'/ellsms-api-dispatch.pool';
+        if (@file_get_contents($file) !== (string)$limit) file_put_contents($file, (string)$limit, LOCK_EX);
+    }
     $slot = db()->prepare("SELECT GET_LOCK(CONCAT('api:',LEFT(SHA2(DATABASE(),256),32),':',?),0)");
     for ($i=0; $i<$limit; ++$i) {
         $slot->execute([$i]);
         $locked = $slot->fetchColumn();
         $slot->closeCursor();
         if ($locked === null || $locked === false) throw new RuntimeException('Dispatch lock unavailable');
-        if ((int)$locked === 1) exit(api_dispatch_work() ? 0 : 2);
+        if ((int)$locked !== 1) continue;
+        $GLOBALS['__bale_tps_share'] = $limit;
+        $GLOBALS['api_dispatch_slot'] = $i;
+        if (!$drain) exit(api_dispatch_work() ? 0 : 2);
+        api_dispatch_drain($limit);
+        exit(0);
     }
-    exit(2);
+    exit($drain ? 4 : 2);
 } catch (Throwable $e) {
     Logger::error('api.dispatch.worker_error', ['class'=>get_class($e),'code'=>$e->getCode()]);
     exit(1);

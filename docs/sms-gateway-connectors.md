@@ -681,3 +681,12 @@ the whole feature untrustworthy at exactly the moment it is being verified.
 - No Redis or external cache introduced for configuration — the versioned in-process cache is enough,
   and adding an infrastructure dependency for it would be a much larger operational change than the
   problem warrants.
+
+## API queue speed (سرعت ارسال صف API)
+
+Each gateway's page has a card **«سرعت ارسال صف API»**: concurrent connections and messages per second for
+the API send queue only. It is stored in `ellsms_sms_gateway_send_limits`
+(`db/migrations/2027_01_05_gateway_send_limits.sql`), deliberately without bumping `config_version`: queued
+messages were priced for the current version and would fail. How to choose the numbers:
+[`api-async-send.fa.md`](api-async-send.fa.md) §سرعت هر درگاه. Tests: `tests/Integration/GatewayLimitsTest.php`,
+`GatewayAdminHttpTest::testAnAdminSetsTheApiQueueSpeedOfAGatewayWithoutChangingItsVersion`.

@@ -181,7 +181,7 @@ function statement_messages(int $userId, string $fromUtc, string $toUtc): array 
     $st = $db->prepare("SELECT a.status, COALESCE(a.operator_id, 0) op, COUNT(*) n, SUM({$attemptParts}) p, {$charged} amount
                         FROM ellsms_message_attempts a
                         WHERE a.user_id = ? AND a.attempted_at >= ? AND a.attempted_at < ? AND a.reference_type IN ({$types})
-                          AND a.status IN ('accepted','failed') AND a.destination IS NOT NULL{$notLogin}
+                          AND a.status IN ('accepted','failed','unknown') AND a.destination IS NOT NULL{$notLogin}
                         GROUP BY a.status, op");
     $st->execute([$userId, $fromUtc, $toUtc]);
     foreach ($st->fetchAll() as $r) {

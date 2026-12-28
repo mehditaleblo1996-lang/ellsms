@@ -222,6 +222,36 @@ final class GatewayAdminHttpTest extends TestCase
         $this->assertStringContainsString('<option value="2" selected>', $page);
     }
 
+    /** docs/api-async-send.fa.md: saving a limit must not fail the messages already waiting in the queue. */
+    public function testAnAdminSetsTheApiQueueSpeedOfAGatewayWithoutChangingItsVersion(): void
+    {
+        $session = $this->sessionFor($this->adminId);
+        $code = 'httpgw_' . bin2hex(random_bytes(3));
+        $this->request('POST', '/sms-gateways.php', $session, ['_csrf' => $this->csrfFor($session), 'do' => 'gateway_create', 'code' => $code, 'name' => 'speed']);
+        $gateway = $this->gatewayByCode($code);
+        $id = (int)$gateway['id'];
+        $this->assertSame(['connections' => null, 'per_second' => null], gateway_limits_of($id));
+        $save = fn(string $connections, string $perSecond, ?string $csrf = null) => $this->request('POST', '/sms-gateways.php', $session,
+            ['_csrf' => $csrf ?? $this->csrfFor($session), 'do' => 'send_limits_save', 'gateway_id' => $id, 'tab' => 'connector',
+             'max_connections' => $connections, 'messages_per_second' => $perSecond]);
+
+        $save('40', '1000', 'invalid');
+        $save('201', '1000');
+        $save('40', '0');
+        $save('abc', '');
+        $this->assertSame(['connections' => null, 'per_second' => null], gateway_limits_of($id), 'refused values change nothing');
+
+        $save('۴۰', '1000');
+        $this->assertEquals(['connections' => 40, 'per_second' => 1000], gateway_limits_of($id));
+        $this->assertSame($gateway['config_version'], $this->gatewayByCode($code)['config_version']);
+        $page = $this->request('GET', '/sms-gateways.php?gateway=' . $id, $session)['body'];
+        $this->assertMatchesRegularExpression('/name="max_connections"[^>]*value="40"/', $page);
+        $this->assertMatchesRegularExpression('/name="messages_per_second"[^>]*value="1000"/', $page);
+
+        $save('', '');
+        $this->assertSame(['connections' => null, 'per_second' => null], gateway_limits_of($id));
+    }
+
     public function testSeparateSystemOptOutConfirmationSwitchIsDefaultOffAndCsrfProtected(): void
     {
         $session = $this->sessionFor($this->adminId);

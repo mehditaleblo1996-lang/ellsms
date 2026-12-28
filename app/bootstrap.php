@@ -137,6 +137,7 @@ require_once __DIR__ . '/Sms/GatewayConnector.php';
 require_once __DIR__ . '/Sms/GatewayCache.php';
 require_once __DIR__ . '/Sms/GatewayTransport.php';
 require_once __DIR__ . '/Sms/GatewayStatus.php';
+require_once __DIR__ . '/Sms/GatewayLimits.php';
 require_once __DIR__ . '/Sms/GatewayReceive.php';
 require_once __DIR__ . '/Sms/GatewayCallbacks.php';
 require_once __DIR__ . '/Sms/GatewayRejectionAlert.php';

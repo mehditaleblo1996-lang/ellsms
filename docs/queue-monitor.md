@@ -9,6 +9,7 @@ background queue live and lets an admin empty one. Admin only (`require_admin()`
 |---|---|---|---|---|
 | ارسال دسته‌ای و کمپین‌ها | `ellsms_bulk_items` of `pending`/`processing` jobs | pending, due | pending, `next_attempt_at` in the future (retry-wait) | yes |
 | ارسال فوری | `ellsms_direct_send_queue` | `queued`, `available_at` passed (UTC) | `queued`, `available_at` in the future | yes |
+| ارسال با API | `ellsms_api_dispatch` (one row per `POST /messages` request, up to 100 recipients) | `ready`, `available_at` passed (UTC) | `ready`, retry in the future | **no**: the customer already got «ارسال شد» |
 | ارسال زمان‌بندی‌شده | `ellsms_schedule` | `active`, due | `active`, run time / retry in the future | yes |
 | واردسازی فایل | `ellsms_import_jobs` / `_chunks` | files being analysed | files waiting for the user's confirmation | yes |
 | وب‌هوک مشتریان | `ellsms_webhook_deliveries` | `pending`, due | `pending`, retry in the future | yes |
@@ -43,6 +44,10 @@ queue grew, ▼ it drained).
   (`(status, available_at)`, `(status, next_attempt_at)`, `(status, run_at)`, `(status, lease_expires_at)`).
 - One queue failing to read (e.g. a migration not applied yet) shows a message in its own row
   instead of breaking the page.
+
+The page warns when API requests have waited over a minute and none is being sent: the
+`api-dispatch-worker` container is stopped ([api-async-send](api-async-send.fa.md)). The watchdog sends
+the same news to Telegram.
 
 ## Emptying a queue
 

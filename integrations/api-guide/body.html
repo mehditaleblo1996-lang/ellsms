@@ -144,7 +144,7 @@ curl -X POST https://datisrayan.com/api/v1/messages \
 </table>
 <div class="call"><b class="h">رسید ثبت در صف</b>
 <p>در حالت غیرهمزمان، «ارسال شد» و <span class="c">status=sent</span> فقط پذیرش در صف را نشان می‌دهند و پذیرش درگاه یا تحویل را تضمین نمی‌کنند. تکرار همان درخواست با کلید معتبر قبلی، همان JSON اولیه را حتی با قالب قدیمی برمی‌گرداند. <span class="c">sent_count</span> تعداد پذیرفته‌شده در صف است. در رسید اولیه هر دو مقدار <span class="c">sent_by_channel</span> صفرند، چون درگاه هنوز پذیرش را تأیید نکرده است. برای ۱۰۰ مقصد مجاز ابتدا ۱۰۰ شناسه می‌گیرید. اگر درگاه بعداً ۹۸ مورد را بپذیرد و دو مورد را رد کند، استعلام ۹۸ مورد <span class="c">sent</span> و دو مورد <span class="c">failed</span> نشان می‌دهد. تنها ۹۸ مورد هزینه دارند.</p>
-<p>شماره‌های نامعتبر حذف می‌شوند. شماره تکراری در حالت صف خطای ۴۲۲ دارد. در استعلام، گیرنده‌ای که دریافت را لغو کرده با وضعیت <span class="c">failed</span> نمایش داده می‌شود. با شناسه درخواست یا هر گیرنده از <span class="c">GET /messages/{id}/state</span> استعلام بگیرید. تا وقتی <span class="c">final=false</span> است، پیام را دوباره نفرستید.</p></div>
+<p>شماره‌های نامعتبر حذف می‌شوند. شماره‌ای که در یک درخواست چند بار آمده یک بار ارسال می‌شود؛ همان شماره در درخواست جدید همیشه دوباره ارسال می‌شود. اگر درگاه پاسخ روشنی ندهد وضعیت <span class="c">unknown</span> است؛ مبلغ کسر می‌شود و اگر معلوم شود پیام نرفته، برمی‌گردد. در استعلام، گیرنده‌ای که دریافت را لغو کرده با وضعیت <span class="c">failed</span> نمایش داده می‌شود. با شناسه درخواست یا هر گیرنده از <span class="c">GET /messages/{id}/state</span> استعلام بگیرید. تا وقتی <span class="c">final=false</span> است، پیام را دوباره نفرستید.</p></div>
 
 <h3>کانال ارسال</h3>
 <table class="t">
@@ -321,7 +321,7 @@ curl https://datisrayan.com/api/v1/messages/4821730095512264/state \
   <tr><td><span class="c">recipients[].checked_at</span></td><td>آخرین باری که وضعیت از اپراتور پرسیده شد.</td></tr>
   <tr><td><span class="c">created_at</span></td><td>زمان ثبت ارسال.</td></tr>
 </table>
-<p class="note">فقط در <span class="c">GET /messages/{id}/state</span> زمان‌های ثبت، تحویل و آخرین بررسی به وقت تهران و با قالب <span class="c">Y-m-d H:i:s</span> هستند. مقدار خالی null می‌ماند. POST زمان قبلی پایگاه داده را حفظ می‌کند.</p>
+<p class="note">در <span class="c">/messages/{id}/state</span> (با <span class="c">GET</span> یا <span class="c">POST</span>) زمان‌های ثبت، تحویل و آخرین بررسی به وقت تهران و با قالب <span class="c">Y-m-d H:i:s</span> هستند. مقدار خالی null می‌ماند.</p>
 
 <h3>مقدارهای state هر گیرنده</h3>
 <table class="t">

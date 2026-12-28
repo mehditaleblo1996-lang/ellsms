@@ -90,6 +90,11 @@ function health_watchdog_config(): array {
         'network_timeout' => health_watchdog_env_int('HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS', 5, 1),
         'scheduler_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES', 10, 2),
         'queue_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_QUEUE_STALE_MINUTES', 15, 1),
+        'api_queue_stale_seconds' => health_watchdog_env_int('HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS', 120, 30),
+        // Clock check: public NTP servers (first answer wins; empty = off) and the tolerated drift.
+        'ntp_servers' => health_watchdog_env_list('HEALTH_WATCHDOG_NTP_SERVERS', 'pool.ntp.org,time.google.com,time.cloudflare.com'),
+        'clock_warn_seconds' => health_watchdog_env_int('HEALTH_WATCHDOG_CLOCK_WARN_SECONDS', 2, 1),
+        'clock_critical_seconds' => health_watchdog_env_int('HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS', 30, 1),
         // Pressure («فشار»): load average per CPU core, memory in use, MySQL's running queries, the
         // app's answer time and the public API's average time / 5xx share since the last pass.
         'load_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_LOAD_WARN_PERCENT', 90, 1),
@@ -491,6 +496,113 @@ function health_watchdog_check_workers(PDO $pdo, array $cfg): array {
                 : health_watchdog_ok($key, $label);
         } catch (Throwable $e) {
             Logger::info('health_watchdog.queue_check_skipped', ['queue' => $key, 'message' => $e->getMessage()]);
+        }
+    }
+    try {
+        $results = array_merge($results, health_watchdog_check_api_queue($pdo, $cfg));
+    } catch (Throwable $e) {
+        Logger::info('health_watchdog.queue_check_skipped', ['queue' => 'queue:api', 'message' => $e->getMessage()]);
+    }
+    return $results;
+}
+
+/**
+ * The POST /messages queue (docs/api-async-send.fa.md). The customer was already told «ارسال شد», so a
+ * queue that stops is announced within minutes; so are messages whose outcome the gateway never told.
+ */
+function health_watchdog_check_api_queue(PDO $pdo, array $cfg): array {
+    // available_at: when a waiting job became due, or when a claimed one's lease ran out.
+    $q = $pdo->query("SELECT COUNT(*) jobs, TIMESTAMPDIFF(SECOND, MIN(available_at), UTC_TIMESTAMP()) age FROM ellsms_api_dispatch
+                      WHERE phase IN ('ready','claimed','sending','received') AND available_at <= UTC_TIMESTAMP()")->fetch();
+    $age = (int)($q['age'] ?? 0);
+    if ($age > (int)$cfg['api_queue_stale_seconds']) {
+        $moving = (int)$pdo->query("SELECT EXISTS (SELECT 1 FROM ellsms_api_dispatch
+                                    WHERE phase IN ('claimed','sending') AND available_at > UTC_TIMESTAMP())")->fetchColumn() === 1;
+        $results[] = health_watchdog_fail('queue:api', 'critical', $moving ? 'صف ارسال API عقب افتاده است' : 'صف ارسال API جلو نمی‌رود',
+            (int)$q['jobs'] . ' درخواست منتظر است و قدیمی‌ترین آن‌ها ' . (int)floor($age / 60) . " دقیقه مانده؛ مشتری برای این پیام‌ها پاسخ «ارسال شد» گرفته است.\n"
+            . ($moving ? 'ورکر کار می‌کند ولی نمی‌رسد: سرعت درگاه یا کارت «سرعت ارسال صف API» در صفحه‌ی درگاه را بررسی کنید.'
+                       : 'بررسی: docker compose ps api-dispatch-worker و docker compose logs --tail=100 api-dispatch-worker'));
+    } else {
+        $results[] = health_watchdog_ok('queue:api', 'صف ارسال API');
+    }
+    $unknown = (int)$pdo->query("SELECT COUNT(*) FROM ellsms_api_dispatch
+                                 WHERE phase = 'review' AND finished_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY")->fetchColumn();
+    $results[] = $unknown > 0
+        ? health_watchdog_fail('api_unknown', 'warning', 'نتیجه‌ی بعضی پیام‌های API نامشخص است',
+            "در ۲۴ ساعت گذشته درگاه برای {$unknown} درخواست پاسخ روشنی نداد (قطعی یا خطای ۵xx). مبلغ آن‌ها از مشتری کسر شده و دوباره ارسال نمی‌شوند.\n"
+            . 'اگر درگاه تأیید کرد که پیامی ارسال نشده، با دستور تطبیق (docs/api-async-send.fa.md) مبلغ را برگردانید.')
+        : health_watchdog_ok('api_unknown', 'نتیجه‌ی پیام‌های API');
+    return $results;
+}
+
+/* ---------------------------------------------------------------- clock */
+
+/** This server's clock minus the NTP server's, in seconds; null when it did not answer (SNTP, RFC 4330). */
+function health_watchdog_ntp_offset(string $server, int $timeout): ?float {
+    [$host, $port] = array_pad(explode(':', $server, 2), 2, '123');
+    $socket = @stream_socket_client("udp://{$host}:{$port}", $errno, $error, $timeout);
+    if ($socket === false) return null;
+    try {
+        stream_set_timeout($socket, $timeout);
+        // The server echoes these 8 bytes, so a stray or forged datagram is not taken for its answer.
+        $nonce = random_bytes(8);
+        $sent = microtime(true);
+        if (@fwrite($socket, "\x23" . str_repeat("\0", 39) . $nonce) !== 48) return null;
+        $reply = (string)@fread($socket, 48);
+        $received = microtime(true);
+    } finally {
+        fclose($socket);
+    }
+    return health_watchdog_ntp_parse($reply, $nonce, $sent, $received);
+}
+
+/** Pure: the offset in one SNTP reply, or null when it is not a usable answer to $nonce. */
+function health_watchdog_ntp_parse(string $reply, string $nonce, float $sent, float $received): ?float {
+    if (strlen($reply) < 48 || substr($reply, 24, 8) !== $nonce) return null;
+    $flags = ord($reply[0]);
+    $stratum = ord($reply[1]);
+    // Mode 4 = server; leap 3 = its own clock is not synchronized; stratum 0 = «kiss of death».
+    if (($flags & 7) !== 4 || ($flags >> 6) === 3 || $stratum < 1 || $stratum > 15) return null;
+    $stamp = static function (int $at) use ($reply): float {
+        $p = unpack('Ns/Nf', $reply, $at);
+        // Seconds since 1900; a value below 2^31 belongs to the era that starts in 2036.
+        return $p['s'] + ($p['s'] < 2147483648 ? 4294967296 : 0) - 2208988800 + $p['f'] / 4294967296;
+    };
+    return (($sent - $stamp(32)) + ($received - $stamp(40))) / 2;
+}
+
+/**
+ * The server clock against a public time server, and the database's clock against this server's.
+ * Containers share the host's clock, so drift is fixed on the host: ops/time-sync.sh.
+ */
+function health_watchdog_check_clock(?PDO $pdo, array $cfg): array {
+    $results = [];
+    $judge = static function (string $key, string $title, float $offset, string $detail) use ($cfg): array {
+        $size = abs($offset);
+        if ($size < (float)$cfg['clock_warn_seconds']) return health_watchdog_ok($key, $title);
+        return health_watchdog_fail($key, $size >= (float)$cfg['clock_critical_seconds'] ? 'critical' : 'warning', $title,
+            sprintf($detail, number_format($size, 1), $offset > 0 ? 'جلو' : 'عقب'));
+    };
+    $offset = null;
+    foreach ($cfg['ntp_servers'] as $server) {
+        $offset = ($GLOBALS['__health_watchdog_ntp'] ?? 'health_watchdog_ntp_offset')($server, (int)$cfg['network_timeout']);
+        if ($offset !== null) break;
+    }
+    if ($offset !== null) {
+        $results[] = $judge('clock:server', 'ساعت سرور دقیق نیست', $offset,
+            "ساعت سرور %s ثانیه از ساعت جهانی %s است؛ زمان گزارش‌ها و ارسال‌های زمان‌بندی‌شده جابه‌جا می‌شود.\nروی خود سرور: sudo ./ops/time-sync.sh");
+    } elseif ($cfg['ntp_servers'] !== []) {
+        // Not an alert: UDP 123 is often closed. The state of an open incident is kept.
+        Logger::warning('health_watchdog.ntp_unreachable', ['servers' => implode(',', $cfg['ntp_servers'])]);
+    }
+    if ($pdo !== null) {
+        try {
+            $before = microtime(true);
+            $db = (float)$pdo->query('SELECT UNIX_TIMESTAMP(NOW(6))')->fetchColumn();
+            $results[] = $judge('clock:database', 'ساعت سرور دیتابیس با این سرور یکی نیست', $db - ($before + microtime(true)) / 2,
+                "ساعت دیتابیس %s ثانیه از این سرور %s است.\nروی سرور دیتابیس هم اجرا کنید: sudo ./ops/time-sync.sh");
+        } catch (Throwable $e) {
+            Logger::info('health_watchdog.clock_check_skipped', ['message' => $e->getMessage()]);
         }
     }
     return $results;
@@ -1046,6 +1158,9 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
     }
     if ($enabled('workers') && $pdo !== null) {
         $results = array_merge($results, health_watchdog_check_workers($pdo, $cfg));
+    }
+    if ($enabled('clock')) {
+        $results = array_merge($results, health_watchdog_check_clock($pdo, $cfg));
     }
     if ($enabled('load')) {
         $results = array_merge($results, health_watchdog_check_load($pdo, $runtime, $nodeMetrics, $appMs, time(), $cfg));

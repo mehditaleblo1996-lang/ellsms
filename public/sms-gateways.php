@@ -120,6 +120,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             }
 
+            case 'send_limits_save': {
+                // «سرعت ارسال صف API» (app/Sms/GatewayLimits.php, docs/api-async-send.fa.md).
+                $id = (int)($_POST['gateway_id'] ?? 0);
+                $st = $db->prepare('SELECT 1 FROM ellsms_sms_gateways WHERE id = ?');
+                $st->execute([$id]);
+                $r = $st->fetchColumn()
+                    ? gateway_limits_save($id, (string)($_POST['max_connections'] ?? ''), (string)($_POST['messages_per_second'] ?? ''), (int)$me['id'])
+                    : ['ok' => false, 'error' => 'درگاه پیدا نشد.'];
+                flash($r['ok'] ? 'success' : 'error', $r['ok'] ? 'سرعت ارسال ذخیره شد و تا چند ثانیه‌ی دیگر اعمال می‌شود.' : $r['error']);
+                break;
+            }
+
             case 'part_limits_save': {
                 // «تعداد کاراکتر هر پارت» (app/SmsPartLimits.php, docs/gateway-part-limits.md).
                 $id = (int)$_POST['gateway_id'];
@@ -772,6 +784,26 @@ require __DIR__ . '/../app/views/header.php';
   </form>
 </div>
 <?php endif; ?>
+
+<?php $sendLimits = gateway_limits_of($gatewayId); ?>
+<div class="card">
+  <h2>سرعت ارسال صف API</h2>
+  <?php if ($sendLimits === null): ?>
+    <p class="muted">برای فعال شدن این بخش مایگریشن <span class="ltr">db/migrations/2027_01_05_gateway_send_limits.sql</span> را اجرا کنید.</p>
+  <?php else: ?>
+  <p class="muted">
+    صف ارسال مستقیم API با چه سرعتی به این درگاه بفرستد. عددها را از سقفی که سرویس‌دهنده اعلام کرده بیشتر نگذارید.
+    هر اتصال یک کارگر روی سرور است؛ عدد بزرگ‌تر رم و پردازنده‌ی بیشتری می‌خواهد. پیام‌های منتظر در صف با تغییر این عددها از بین نمی‌روند.
+  </p>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="send_limits_save">
+    <input type="hidden" name="gateway_id" value="<?= $gatewayId ?>"><input type="hidden" name="tab" value="connector">
+    <label>اتصال هم‌زمان <input class="ltr" type="number" name="max_connections" min="1" max="<?= GATEWAY_LIMIT_MAX_CONNECTIONS ?>" value="<?= e((string)$sendLimits['connections']) ?>" placeholder="<?= gateway_limits_default_connections() ?>"></label>
+    <label>پیامک در ثانیه <input class="ltr" type="number" name="messages_per_second" min="1" max="<?= GATEWAY_LIMIT_MAX_PER_SECOND ?>" value="<?= e((string)$sendLimits['per_second']) ?>" placeholder="بدون سقف"></label>
+    <button class="btn btn-primary">ذخیره</button>
+  </form>
+  <?php endif; ?>
+</div>
 
 <div class="card">
   <h2>تعداد کاراکتر هر پارت</h2>

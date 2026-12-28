@@ -300,7 +300,7 @@ curl "https://datisrayan.com/api/v1/bulk-jobs/91/state?state=delivered" -H "Auth
 | `not_available` | برای این ارسال گزارش تحویلی وجود ندارد |
 
 - هر چند دقیقه یک بار بپرسید، نه هر ثانیه. وقتی `final` برابر `true` شد، وضعیت دیگر تغییر نمی‌کند.
-- فقط در `GET /messages/{id}/state`، زمان‌های `created_at`، `delivered_at` و `checked_at` به وقت تهران و با قالب `Y-m-d H:i:s` هستند. مقدار خالی `null` می‌ماند. POST زمان قبلی پایگاه داده را حفظ می‌کند.
+- در `/messages/{id}/state` (با GET یا POST)، زمان‌های `created_at`، `delivered_at` و `checked_at` به وقت تهران و با قالب `Y-m-d H:i:s` هستند. مقدار خالی `null` می‌ماند.
 - در ارسال انبوه `limit` بین ۱ تا ۱۰۰۰ است (پیش‌فرض ۱۰۰)؛ مقدار `next_cursor` را در `after` بگذارید تا وقتی `null` شود. `summary` همیشه کل ارسال را می‌شمارد.
 
 با SDK (نسخه‌ی ۱٫۱٫۰ به بالا) همین کار یک خط است:

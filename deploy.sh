@@ -11,8 +11,8 @@
 #   - The web container (app) serves the new files as soon as `git pull` has written them (PHP
 #     re-checks a file's timestamp every couple of seconds). It is never restarted for a code change.
 #   - The workers are long-running PHP processes that loaded the old code into memory: they are
-#     restarted when app/ or cron/ changed. The API dispatcher runs a fresh child for each
-#     job, so its supervisor only needs a code restart when its own file changed.
+#     restarted when app/ or cron/ changed. The API dispatcher replaces its children every few
+#     seconds, so its supervisor only needs a code restart when its own file changed.
 #   - An image is rebuilt only when what is baked into it changed: docker/ (Dockerfile, entrypoint,
 #     Apache config) for the PHP image, smpp-bridge/, tg-worker/ or mock/ for theirs.
 #   - The schema is applied only when db/ changed.
