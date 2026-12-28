@@ -71,7 +71,7 @@ logged-in panel keeps its own teal glass theme ([panel-ui-review.md](panel-ui-re
   `public/assets/css/login.css` (slider: `.ls` in `login-slider.css`; see [login.md](login.md)); the pages around sign-in get
   theirs from `.login-body` in `style.css`.
 - **Type:** Estedad (self-hosted, OFL) on the public and sign-in pages, with Vazirmatn as fallback;
-  headings use `clamp()` sizes. The panel still uses Vazirmatn ([font-integration.md](font-integration.md)).
+  headings use `clamp()` sizes. The home page and `/login.php` set body text in Vazirmatn and headings in Estedad 700. The panel still uses Vazirmatn ([font-integration.md](font-integration.md)).
 - **Logo:** the official DATIS logo in its own colours (`assets/img/brand/logo.svg` in the nav and on
   a white plate in the footer) — it is never recoloured.
 - **Scenes:** the SVG scenes and the AI chat were recoloured to the turquoise hue; their motion is
