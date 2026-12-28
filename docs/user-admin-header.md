@@ -24,6 +24,14 @@ list**. Its row then has one action, «فعال‌سازی دوباره» (`rest
 which gives access back — not the admin role, which is set again on the user's page. The user's page and every
 other admin action stay closed while access is revoked (`resolve_ellsms_managed_user()`).
 
+**«ریست محدودیت ورود»** (`login_limits_reset`, audited as `user.login_limits_reset`): one click, without a
+question, on the user's row in the list and on their page. It clears what the account has used of its sign-in
+limits — SMS codes asked for, codes entered (SMS and Google Authenticator), wrong passwords, and the
+current-password check — so a locked user can go on at once. While an account is locked the list's button is a
+red padlock and the page shows the chip «ورود قفل است». The limit per IP address (many wrong passwords from one
+network) belongs to no account and is not cleared, nor is the 60-second pause between two SMS codes. The limits
+themselves: [login.md](login.md). Test: `tests/Integration/LoginLimitsResetHttpTest.php`.
+
 Tests: `tests/Integration/UserDisableHttpTest.php`, `tests/Unit/AuthorizationHelpersTest.php`.
 
 ## 1. Profile card

@@ -33,6 +33,8 @@ if ($editUser['is_admin']) {
     $uhLineLtr = false;
 }
 
+$uhLocked = array_intersect_key(login_limits_reached(), array_flip(login_limit_buckets($uhId, (string)$editUser['username']))) !== [];
+
 $uhUsername = static fn(?int $id): string => $id === null ? '' : (backend_usernames_by_ids([$id])[$id] ?? '#' . $id);
 $uhSince = static function (?string $at, ?int $by) use ($uhUsername): string {
     if ($at === null) return '';
@@ -92,6 +94,7 @@ $uhSwitch = static function (array $row) use ($uhId): void { ?>
           <li><span class="badge badge-<?= $uhInactive ? 'off' : 'ok' ?>"><?= $editUser['deleted'] ? 'حذف‌شده' : ($editUser['active'] ? 'فعال' : 'غیرفعال') ?></span></li>
           <?php if ($uhSuspended): ?><li><span class="badge badge-off">تعلیق‌شده</span></li><?php endif; ?>
           <?php if ($uhExpired): ?><li><span class="badge badge-off">منقضی‌شده</span></li><?php endif; ?>
+          <?php if ($uhLocked): ?><li><span class="badge badge-off"><?= panel_icon('lock') ?> ورود قفل است</span></li><?php endif; ?>
           <li><span class="badge badge-<?= $editUser['is_admin'] ? 'admin' : 'user' ?>"><?= $editUser['is_admin'] ? 'مدیر' : 'کاربر' ?></span></li>
           <li><span class="badge badge-unknown"><?= e($uhCustomerLabel) ?></span></li>
           <?php if ($uhAccountType): ?><li><span class="badge badge-unknown"><?= e($uhAccountType) ?></span></li><?php endif; ?>
@@ -105,6 +108,13 @@ $uhSwitch = static function (array $row) use ($uhId): void { ?>
       <?php endif; ?>
       <a class="btn btn-sm" href="#account" data-jump="uh-credit"><?= panel_icon('wallet') ?> تغییر اعتبار</a>
       <a class="btn btn-sm" href="#account" data-jump="uh-password"><?= panel_icon('key') ?> رمز عبور</a>
+      <form method="post" style="display:contents">
+        <?= csrf_field() ?>
+        <input type="hidden" name="do" value="login_limits_reset">
+        <input type="hidden" name="id" value="<?= $uhId ?>">
+        <input type="hidden" name="back" value="1">
+        <button class="btn btn-sm<?= $uhLocked ? ' btn-danger' : '' ?>"><?= panel_icon('unlock') ?> ریست محدودیت ورود</button>
+      </form>
       <a class="btn btn-sm btn-ghost" href="/users.php">← بازگشت به فهرست</a>
     </div>
   </div>

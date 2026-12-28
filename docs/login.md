@@ -64,6 +64,7 @@ No table, setting or migration belongs to the page's look. It reads the registra
 | `twofa_verify_window_minutes` | 1–1440 | `RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS` (900) |
 
 `twofa_limit()` (`app/bootstrap.php`) reads them. A change applies at once, also to a user who is locked now.
+To let one locked user in: «کاربران» → «ریست محدودیت ورود» ([user-admin-header.md](user-admin-header.md)).
 No migration.
 
 The seconds come from the server (`twofa_code_seconds_left()`, `twofa_resend_wait()`, `twofa_verify_wait()` in
