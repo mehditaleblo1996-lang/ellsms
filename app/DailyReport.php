@@ -192,8 +192,9 @@ function daily_report_money(string $fromUtc, string $toUtc): array {
     $money = $counts = [];
     if ($hi >= $lo) {
         $st = $db->prepare('SELECT type, SUM(amount) total, COUNT(*) n FROM ellsms_wallet_transactions
-                            WHERE id BETWEEN ? AND ? AND created_at >= ? AND created_at < ? GROUP BY type');
-        $st->execute([$lo, $hi, $fromUtc, $toUtc]);
+                            WHERE id BETWEEN ? AND ? AND created_at >= ? AND created_at < ? AND user_id <> ? GROUP BY type');
+        // The system account's charge and spending are the platform's own, not customers' money.
+        $st->execute([$lo, $hi, $fromUtc, $toUtc, SYSTEM_ACCOUNT_ID]);
         foreach ($st->fetchAll() as $row) {
             $money[(string)$row['type']] = (int)$row['total'];
             $counts[(string)$row['type']] = (int)$row['n'];

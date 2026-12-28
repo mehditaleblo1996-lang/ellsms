@@ -146,7 +146,7 @@ if (lazy_part_begin('chart')) {
 
 if (lazy_part_begin('recent')) {
     $recent = dashboard_recent_messages($scopeUserIds, 10);
-    $usernames = is_admin() ? backend_usernames_by_ids(array_column($recent, 'user_id')) : [];
+    $usernames = is_admin() ? system_account_names(backend_usernames_by_ids(array_column($recent, 'user_id'))) : [];
     ?>
 <?= lazy_part_tab_count('recent', '(' . to_persian_digits((string)count($recent)) . ')') ?>
 <div class="card">

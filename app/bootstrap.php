@@ -123,6 +123,8 @@ require_once __DIR__ . '/Observability/PrometheusExporter.php';
 require_once __DIR__ . '/telegram.php';
 require_once __DIR__ . '/PriceQuote.php';
 require_once __DIR__ . '/NotificationCenter.php';
+// The system account (id 0): sends and pays for sign-in codes and low-credit alerts — docs/system-account.md.
+require_once __DIR__ . '/SystemAccount.php';
 require_once __DIR__ . '/LowCreditAlerts.php';
 // Delivery-based billing: refunds undelivered gateway sends for users an admin switched it on for.
 require_once __DIR__ . '/DeliveryRefunds.php';

@@ -84,8 +84,9 @@ function number_unsendable_map(bool $fresh = false): array {
             // A read failure must not stop every send on the platform; the lines stay usable.
             Logger::error('numbers.unsendable_read_failed', ['exception' => $e]);
         }
-        $system = system_default_originator();
-        if ($system !== null) unset($map[$system]);
+        foreach ([system_default_originator(), system_account_dedicated_line()] as $system) {
+            if ($system !== null) unset($map[$system]);
+        }
     }
     [$cache, $at, $day] = [$map, time(), $today];
     return $map;

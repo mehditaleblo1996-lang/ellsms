@@ -79,7 +79,7 @@ $backendRefs = [
     'ellsms_bulk_jobs.user_id'     => "SELECT COUNT(*) FROM ellsms_bulk_jobs j LEFT JOIN user_ u ON u.id = j.user_id WHERE u.id IS NULL",
     'ellsms_contacts.user_id'      => "SELECT COUNT(*) FROM ellsms_contacts c LEFT JOIN user_ u ON u.id = c.user_id WHERE u.id IS NULL",
     'ellsms_payments.user_id'      => "SELECT COUNT(*) FROM ellsms_payments p LEFT JOIN user_ u ON u.id = p.user_id WHERE u.id IS NULL",
-    'ellsms_wallet_accounts.user_id' => "SELECT COUNT(*) FROM ellsms_wallet_accounts w LEFT JOIN user_ u ON u.id = w.user_id WHERE u.id IS NULL",
+    'ellsms_wallet_accounts.user_id' => "SELECT COUNT(*) FROM ellsms_wallet_accounts w LEFT JOIN user_ u ON u.id = w.user_id WHERE u.id IS NULL AND w.user_id <> 0" /* 0 = the system account */,
     'ellsms_tickets.user_id'       => "SELECT COUNT(*) FROM ellsms_tickets t LEFT JOIN user_ u ON u.id = t.user_id WHERE u.id IS NULL",
 ];
 foreach ($backendRefs as $label => $sql) {

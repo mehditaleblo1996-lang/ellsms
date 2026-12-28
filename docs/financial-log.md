@@ -4,6 +4,8 @@
 with the balance before and after it, read from the wallet ledger (`ellsms_wallet_transactions`,
 `app/wallet.php`). Filters: user (admins), type, direction (increase/decrease), date range; a CSV
 download of the filtered list. A platform admin sees every account, anyone else only their own.
+The system account (id 0, [`system-account.md`](system-account.md)), which pays for sign-in codes («کد ورود به
+پنل») and low-credit alerts, is found by its name, «حساب سامانه», in the user filter.
 Code: `app/FinancialLog.php` (queries, labels), `public/financial-log.php` (page, CSV). No API route.
 
 The same ledger, one Jalali month at a time with opening and closing balances, totals by type,

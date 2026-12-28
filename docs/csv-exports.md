@@ -37,6 +37,9 @@ through the API, is not altered.
 
 «گزارش وضعیت‌ها» (`public/status-report.php`) writes only dates and counts the server itself produces.
 
+The «لیست پیام‌های ارسالی» download follows the open tab only for «پیامک‌های سامانه» (`system_only` in
+`app/Reports/ExportJobs.php`, [`system-account.md`](system-account.md)).
+
 **A new CSV export must call `csv_safe_row()` on every data row.**
 
 No migration, no setting.

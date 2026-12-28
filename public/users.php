@@ -103,9 +103,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('info', 'وضعیت ورود دومرحله‌ای تغییر کرد.');
         } elseif ($do === 'originator') {
             $newOriginator = normalize_originator($_POST['originator'] ?? '') ?? '';
-            if ($newOriginator !== '' && $newOriginator === system_default_originator()) {
+            if (is_system_line($newOriginator)) {
                 // The system line only carries the platform's own OTP/notification messages.
-                flash('error', 'خط پیش‌فرض سامانه فقط برای ارسال کد یکبارمصرف و پیام‌های سامانه است و به کاربر اختصاص داده نمی‌شود.');
+                flash('error', 'خط سامانه فقط برای ارسال کد یکبارمصرف و پیام‌های سامانه است و به کاربر اختصاص داده نمی‌شود.');
             } else {
                 db()->prepare('UPDATE ellsms_meta SET originator=? WHERE user_id=?')
                    ->execute([$newOriginator, $id]);

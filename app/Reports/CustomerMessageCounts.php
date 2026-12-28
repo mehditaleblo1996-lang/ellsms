@@ -367,6 +367,7 @@ function customer_counts_identities(array $userIds): array {
         $u = $users[$uid] ?? null;
         $username = $u ? (string)$u['username'] : '';
         $name = $u ? trim((string)$u['first_name'] . ' ' . (string)$u['last_name']) : '';
+        if ($uid === SYSTEM_ACCOUNT_ID) $name = SYSTEM_ACCOUNT_NAME;
         $out[$uid] = ['name' => $name !== '' ? $name : $username, 'username' => $username, 'company' => '', 'has_profile' => false];
     }
     if ($out === []) return [];

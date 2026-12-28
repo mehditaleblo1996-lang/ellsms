@@ -49,6 +49,19 @@ if (str_starts_with($path, '/http429/') || str_starts_with($path, '/http500/')) 
     return;
 }
 
+// The old backend's POST /api/messages/send, on a backend that refuses a sender id it has no user for.
+if ($path === '/legacy/api/messages/send') {
+    $decoded = json_decode((string)$body, true);
+    header('Content-Type: application/json');
+    if ((int)($decoded['sender_user_id'] ?? 0) === 0) {
+        http_response_code(422);
+        echo '{"message":"unknown sender"}';
+        return;
+    }
+    echo json_encode(array_map(static fn($d): array => ['id' => 1, 'destination' => $d, 'status' => 'sent'], (array)($decoded['destinations'] ?? [])));
+    return;
+}
+
 // A redirect target, for proving the transport never follows one (a provider bouncing a request to an
 // internal address would carry its Authorization header there). Recorded above like any other
 // request, so the test can assert that exactly ONE request happened.
