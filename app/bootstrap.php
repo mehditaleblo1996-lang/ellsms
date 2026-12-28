@@ -1296,6 +1296,11 @@ function kyc_store_upload(string $field, int $userId): ?string {
 const TWOFA_CODE_TTL_SECONDS = 180; // 3 minutes
 const TWOFA_RESEND_COOLDOWN  = 60;  // seconds between resend requests
 
+/** The line of the sign-in SMS that says how long its code is valid. */
+function login_code_validity_text(): string {
+    return 'اعتبار کد: ' . to_persian_digits((string)intdiv(TWOFA_CODE_TTL_SECONDS, 60)) . ' دقیقه';
+}
+
 /* ==========================================================================
    Mobile operator detection (for the per-operator analytics breakdown)
 

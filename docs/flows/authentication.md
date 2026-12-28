@@ -52,7 +52,8 @@
 - 2FA: wrong code → attempt counter increments, `usleep(400000)`; 5 wrong attempts → session
   cleared, forced back to `/login.php`. Expired/already-consumed code is treated as "no match."
 - 2FA resend has a 60-second cooldown (`TWOFA_RESEND_COOLDOWN`), enforced from
-  `$_SESSION['twofa_sent_at']`.
+  `$_SESSION['twofa_sent_at']`, and an hourly limit; the page counts both down, along with the
+  code's own validity ([login.md](../login.md), «Two-step sign-in countdowns»).
 
 ## Security concerns
 - **Password hashing is a known-weak placeholder** (`backend_hash_password()`, plain SHA-256, no
