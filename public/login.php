@@ -93,52 +93,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ورود — <?= e($brand['name']) ?></title>
 <link rel="icon" href="<?= e(asset_url('/assets/img/favicon.png')) ?>">
-<?php /* Vazirmatn is preloaded so the first paint is already in it, never in a fallback face. */ ?>
+<?php /* The home page's two faces are preloaded so the first paint is already in them, never in a fallback. */ ?>
 <link rel="preload" href="/assets/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/fonts/Vazirmatn-Medium.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/fonts/Vazirmatn-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/estedad/estedad-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?= e(asset_url('/assets/css/style.css')) ?>">
 <link rel="stylesheet" href="<?= e(asset_url('/assets/css/login.css')) ?>">
 <link rel="stylesheet" href="<?= e(asset_url('/assets/css/login-slider.css')) ?>">
 <script>document.documentElement.classList.add('js');</script>
 <?= brand_color_style($brand) ?>
 </head>
-<body class="auth">
-<?php /* A light sign-in card using the panel brand: the form in its start half, a slider of the
-         panel's features and a getting-started guide in its end half (hidden on narrow screens). */ ?>
-  <div class="auth-bg" aria-hidden="true">
-    <i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i>
-    <span class="auth-grid"></span>
-    <span class="auth-ring is-a"></span><span class="auth-ring is-b"></span>
-    <span class="auth-spark is-a"></span><span class="auth-spark is-b"></span><span class="auth-spark is-c"></span>
-  </div>
-
-  <div class="auth-shell">
-    <header class="auth-top rise" style="--d:0">
+<body class="auth<?= $hostBrand !== null ? ' is-reseller' : '' ?>">
+<?php /* The home page's look (docs/login.md): white bar, stone ground, graphite foot. The form stands in the
+         start half; the photo slider fills the end half (a short banner above the form on narrow screens).
+         A reseller's host has no slider: the form stands alone on a white card. */ ?>
+  <header class="auth-top">
+    <div class="auth-top-inner">
       <?php if ($hostBrand !== null): ?>
         <span class="auth-brand" aria-label="<?= e($brand['name']) ?>">
           <?php if ($brand['logo'] !== ''): ?><img class="auth-logo" src="<?= e($brand['logo']) ?>" alt="" aria-hidden="true"><?php else: ?><strong><?= e($brand['name']) ?></strong><?php endif; ?>
         </span>
-        <?php if ($brand['support_phone'] !== ''): ?><span class="auth-toplink">پشتیبانی: <span class="ltr"><?= e($brand['support_phone']) ?></span></span><?php endif; ?>
+        <?php if ($brand['support_phone'] !== ''): ?><span class="auth-support">پشتیبانی: <span class="ltr"><?= e($brand['support_phone']) ?></span></span><?php endif; ?>
       <?php else: ?>
       <a href="/landing.php" class="auth-brand" aria-label="داتیس رایان گستر ایرانیان — صفحه‌ی اصلی">
-        <img class="auth-logo" src="<?= e(asset_url('/assets/img/brand/logo-animated.svg')) ?>" alt="" aria-hidden="true">
+        <img class="auth-mark" src="<?= e(asset_url('/assets/img/brand/mark.svg')) ?>" alt="" width="64" height="41">
+        <img class="auth-logo" src="<?= e(asset_url('/assets/img/brand/logo.svg')) ?>" alt="">
       </a>
-      <a href="/landing.php" class="auth-toplink">درباره‌ی داتیس رایان گستر ایرانیان</a>
+      <nav class="auth-links" aria-label="پیوندهای سایت">
+        <a href="/landing.php">صفحه‌ی اصلی</a>
+        <a href="/guide.php">راهنمای استفاده</a>
+        <a href="/contact.php">تماس با ما</a>
+      </nav>
       <?php endif; ?>
-    </header>
+    </div>
+  </header>
 
-    <main class="auth-card rise" style="--d:1">
-      <?php if ($hostBrand === null): /* Narrow screens only (the slider is hidden there): a small graphite band with the core. */ ?>
-      <div class="auth-mhero" aria-hidden="true">
-        <span class="auth-mhero-ring"></span>
-        <span class="auth-mhero-core"><img src="<?= e(asset_url('/assets/img/brand/mark-light.svg')) ?>" alt="" width="40" height="26"></span>
-        <span class="auth-mhero-dot is-a"></span><span class="auth-mhero-dot is-b"></span><span class="auth-mhero-dot is-c"></span>
-      </div>
-      <?php endif; ?>
-      <section class="auth-form-side" aria-labelledby="authTitle">
-        <p class="auth-eyebrow"><span aria-hidden="true"></span>خوش آمدید</p>
-        <h1 class="auth-title lines" id="authTitle"><span class="line"><span data-line style="--i:0">ورود به حساب کاربری</span></span></h1>
+    <main class="auth-main">
+      <section class="auth-form-side rise" aria-labelledby="authTitle">
+        <h1 class="auth-title" id="authTitle">ورود به <em>حساب کاربری<svg viewBox="0 0 220 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 9C60 3 150 2 217 6"/></svg></em></h1>
         <p class="auth-lede"><?= $hostBrand !== null && $brand['login_note'] !== '' ? e($brand['login_note']) : 'برای مدیریت ارسال‌ها، گزارش تحویل و اعتبار حساب وارد شوید.' ?></p>
 
         <?php if ($error): ?><div class="auth-error" role="alert"><?= e($error) ?></div><?php endif; ?>
@@ -172,10 +163,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <?php if ($hostBrand === null) require __DIR__ . '/../app/views/partials/login_slider.php'; ?>
     </main>
 
-    <footer class="auth-bottom rise" style="--d:2">
+  <footer class="auth-bottom">
+    <?php if ($hostBrand === null): /* The light streaks of the home page's graphite band. */ ?>
+    <svg class="auth-streaks" viewBox="0 0 1440 110" preserveAspectRatio="none" aria-hidden="true">
+      <path class="auth-streak" d="M0 96C420 104 820 88 1440 26"/><path class="auth-streak-run" pathLength="100" d="M0 96C420 104 820 88 1440 26"/>
+    </svg>
+    <?php endif; ?>
+    <p>
       نسخه‌ی <span class="ltr"><?= e(app_version()) ?></span><?php if (app_env() !== 'production'): ?> · <span class="ltr"><?= e(strtoupper(app_env())) ?></span><?php endif; ?>
-    </footer>
-  </div>
+    </p>
+  </footer>
 <script src="<?= e(asset_url('/assets/js/login.js')) ?>"></script>
 </body>
 </html>
