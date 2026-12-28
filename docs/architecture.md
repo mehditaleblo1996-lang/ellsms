@@ -1,191 +1,246 @@
 # ELLSMS — Architecture
 
-This document describes the architecture of ELLSMS **as it exists today**. It is a factual
-snapshot, not a target design — see `PATHFINDER-2026-07-26/03-unified-proposal.md` for
-forward-looking recommendations, which are explicitly out of scope for this document.
+The architecture of ELLSMS **as it exists today**, from the outside in. It is a snapshot of the
+code, not a target design. Each feature has its own page in `docs/`; this page shows how they fit
+together. The step-by-step flows in `docs/flows/` were written earlier and are not kept in sync with
+this page.
 
-ELLSMS is a self-hosted SMS panel (PHP 8.5, no framework, no `vendor/`) that deliberately does
-**not** own its own user database or talk to an SMS gateway directly. It attaches to the Docker
-network and MySQL database of an external, pre-existing "backend" SMS platform, authenticates
-against that platform's own accounts, and sends messages by calling that platform's own REST API
-— never the underlying gateway. This single design decision (share the DB, call the backend's
-API, don't duplicate anything the backend already owns) shapes almost everything below.
+ELLSMS is a self-hosted, multi-customer SMS panel and API: one PHP 8.5 application (no framework),
+one MySQL database, and a set of background workers that run the same code with different commands.
+It shares its database with an older SMS platform (the **backend platform**), whose accounts it uses
+for login. It sends messages itself through configured gateways (HTTP or SMPP), or through the
+backend platform's API when the direct transport is switched off.
 
-## Components
+## Switches that change the picture
 
-### ELLSMS Web Application
-Plain PHP 8.2, served by Apache from `public/` (Apache document root). No MVC framework — each
-page under `public/*.php` is a self-contained controller+view that starts with `require_once
-app/bootstrap.php`, calls `require_login()`/`require_admin()`, does its own validation and SQL via
-a shared `PDO` singleton (`db()`), and renders HTML inline (shared chrome in
-`app/views/header.php`/`footer.php` for the logged-in app, `public_header.php`/`public_footer.php`
-for the public marketing site). Session-based auth with `ELLSMS_SESSION` cookie, CSRF tokens on
-every state-changing form. Runs in the `app` container (`docker-compose.yml`).
+What a server actually does depends on its `.env`. The defaults are conservative:
 
-Covers: login/2FA, send (direct, combined "new-send" panel, bulk p2p/smart, legacy URL API),
-contacts/blacklist/numbers/number-categories, schedules, auto-reply rule management, inbox/reports/
-analytics, KYC/profile/users/settings, buy-credit, tickets, and the public marketing site
-(landing/pricing/guide/slides/contact).
+| Setting | Default | Effect |
+|---|---|---|
+| `SMS_GATEWAY_TRANSPORT` | `0` | `1`: ELLSMS calls the gateways directly. `0`: every send goes to the backend platform's `POST /api/messages/send` |
+| `API_ENABLED` | `0` | the public API `/api/v1/*` |
+| `API_ASYNC_SMS` | `0` | `1`: `POST /api/v1/messages` is stored in a queue and answered at once; needs `API_DISPATCH_REPLICAS` ≥ 1 and the direct transport |
+| `BULK_WORKER_REPLICAS` | `0` | extra bulk-only workers beside `worker` |
+| `BILLING_ENABLED` | `0` | plans, subscriptions and message quotas |
 
-### ELLSMS Database Tables
-Everything ELLSMS owns lives in the same physical MySQL database as the backend platform, but is
-namespaced under an `ellsms_` prefix specifically so it can never collide with the backend's own
-schema, now or after a future migration on the backend's side. Defined in `db/ellsms_extra.sql`,
-applied idempotently (`CREATE TABLE IF NOT EXISTS`, guarded `ALTER TABLE` migrations checked
-against `information_schema`). No foreign keys point at backend-owned tables — cross-references
-(e.g. `ellsms_meta.user_id`) are plain columns, not FK constraints, since ELLSMS doesn't consider
-itself the owner of referential integrity on the other side.
-
-| Table | Purpose |
-|---|---|
-| `ellsms_meta` | Per-user ELLSMS panel access, admin flag, legacy single-originator fallback, 2FA toggle |
-| `ellsms_settings` | Key/value config (API base URL, ZarinPal, Telegram, credit pricing) — overrides `.env` |
-| `ellsms_schedule` | Scheduled & recurring send definitions |
-| `ellsms_contacts` | Per-user contact list/groups |
-| `ellsms_blacklist` | Per-user do-not-contact list |
-| `ellsms_numbers` | Sender-line pool, each assignable to one user |
-| `ellsms_number_categories` / `_items` | Admin-managed, globally shared number lists |
-| `ellsms_autoreply_rules` / `_variables` / `_log` | منشی پیامک auto-responder engine + audit trail |
-| `ellsms_2fa_codes` | SMS-based login 2FA codes |
-| `ellsms_user_kyc` | KYC profile fields + document photo filenames (files stored outside webroot) |
-| `ellsms_bulk_jobs` / `_items` | Queued bulk sends (p2p / smart / gradual) processed by the worker |
-| `ellsms_campaigns` | Saved sender+message templates |
-| `ellsms_payments` | ZarinPal purchase records (pending/paid/failed) |
-| `ellsms_slides` / `_pricing_packages` / `_guide_articles` | Public marketing site content |
-| `ellsms_tickets` / `_ticket_replies` | In-panel authenticated support tickets |
-| `ellsms_audit_log` | Cross-cutting action audit trail |
-
-### Existing Backend Database Tables
-Owned entirely by the external backend platform. ELLSMS reads and, in a small number of
-documented places, writes to these — but never creates, migrates, or renames them, and has no
-say over their schema (including indexing, which matters for `inbound_message`/
-`outbound_message` — see the STEP 1 audit for where missing indexes are suspected but can't be
-confirmed from this repo).
-
-| Table | ELLSMS's relationship to it |
-|---|---|
-| `user_` | Read for auth (username/password/active/deleted/mobile); `currentcredit` is read every request and is the one column ELLSMS writes directly outside the backend API (credit deduction on send, credit increment on paid purchase, admin credit edit) |
-| `domain`, `customer`, `role`, `access` | Referenced only indirectly (a domain must already exist for account creation; ELLSMS doesn't create/edit these) |
-| `outbound_message` | Written by the **backend API**, not ELLSMS, as the result of a send — ELLSMS reads it back for reports/analytics. One documented exception: if the backend API is unreachable, ELLSMS writes its own `status='send_failed'` fallback rows directly so the failed attempt is still visible |
-| `inbound_message` | Written by the backend platform's own `/mo` receiver — ELLSMS only ever reads it (inbox, auto-reply engine's scan cursor) |
-
-### Backend Messaging API
-An external REST API (`{API_BASE_URL}`, configured via `.env`/Settings) belonging to the backend
-platform. ELLSMS's `app/backend.php` is a thin client over it:
-- `POST /api/messages/send` — the single choke point for actually sending a message
-  (`backend_api_send()`, called by `dispatch_message()`). The API performs the real gateway call
-  and writes the resulting `outbound_message` rows; ELLSMS reads them back from the HTTP response.
-- `POST /api/users/` — account creation, so the backend's own password hashing and uniqueness
-  rules apply instead of ELLSMS guessing at them (`backend_create_account()`).
-
-### SMS Provider/Gateway
-Not directly reachable from ELLSMS at all. The backend platform's own REST API is the only thing
-that talks to the actual gateway; delivery reports and inbound (MO) messages arrive through the
-backend's own `/delivery` and `/mo` receiver endpoints, straight into the shared
-`outbound_message`/`inbound_message` tables. ELLSMS has no webhook of its own for either.
-
-### Worker
-`cron/worker.php`, running in its own `worker` container (built from the same image as `app`).
-An infinite loop, 8-second tick, three independent passes each in their own try/catch so one
-failing pass doesn't block the others:
-1. `run_due_schedules()` — dispatches due scheduled/recurring sends
-2. `run_autoreply_pass()` — scans new `inbound_message` rows, matches auto-reply rules, replies
-3. `run_bulk_send_pass()` — sends a batch of any queued bulk job (p2p / smart / gradual)
-
-Can also run once via `php cron/worker.php --once` for external cron instead of the persistent
-loop — the two invocation modes are not mutually exclusive at the code level, so running both
-against the same install at once is a latent double-processing risk (see STEP 1 audit).
-
-Phase 9 instrumented the loop and every claim path with lightweight metrics (`app/Support/Metrics.php`
-— structured log lines, no external monitoring agent) and added two on-demand operational commands,
-`make jobs-status` and `make performance-snapshot`, plus a reproducible load-test harness
-(`cron/load-test.php`) — see `docs/observability-and-performance.md`.
-
-### Payment Provider
-ZarinPal (Iranian payment gateway), v4 REST API, integrated in `app/zarinpal.php`. Unit is always
-Rial. Flow: `buy-credit.php` (or the Android app's `POST /api/mobile/v1/purchase`, both through `payment_start_online_credit_purchase()`) creates a `pending` `ellsms_payments` row and redirects to ZarinPal;
-`zarinpal-callback.php` verifies the payment and, on success, atomically flips the row to `paid`
-and credits `user_.currentcredit`. Not a component ELLSMS embeds — it's an external hosted
-checkout the user is redirected to and back from.
-
-## Architecture diagram
+## Overview
 
 ```mermaid
 flowchart TB
-    subgraph External["External services"]
-        SMSGW["SMS Provider / Gateway<br/>(not directly reachable by ELLSMS)"]
-        ZP["Payment Provider<br/>ZarinPal v4 REST API"]
-        TG["Telegram Bot API<br/>(contact-form relay only)"]
+    subgraph Outside["Outside"]
+        BROWSER["Browsers<br/>customer, reseller, admin"]
+        MOBILE["Android app"]
+        SYSTEMS["Customer systems, SDKs,<br/>WooCommerce, WebEngage"]
+        CDB["Customer's own database"]
     end
 
-    subgraph BackendPlatform["Backend SMS platform (external, pre-existing)"]
-        API["Backend Messaging API<br/>POST /api/messages/send<br/>POST /api/users/<br/>+ /mo, /delivery receivers"]
+    subgraph Web["app container (Apache + PHP)"]
+        PANEL["Panel and public site<br/>public/*.php"]
+        API["Public API /api/v1<br/>Mobile API /api/mobile/v1"]
+        CALLBACKS["Callbacks<br/>/mo, /delivery, payments, Telegram bot"]
     end
 
-    subgraph SharedDB["Shared MySQL database"]
-        direction LR
-        subgraph BackendTables["Backend-owned tables"]
-            USERTBL["user_"]
-            OUT["outbound_message"]
-            IN["inbound_message"]
-            OTHER["domain / customer / role / access"]
-        end
-        subgraph EllsmsTables["ellsms_* tables (ELLSMS-owned)"]
-            META["ellsms_meta"]
-            SCHED["ellsms_schedule"]
-            BULK["ellsms_bulk_jobs / _items"]
-            AUTOR["ellsms_autoreply_rules / _log"]
-            PAY["ellsms_payments"]
-            OTHERE["contacts / blacklist / numbers /<br/>kyc / tickets / settings / ..."]
-        end
+    CORE["Shared rules (app/)<br/>access, content policy, opt-outs,<br/>quota, pricing, wallet, gateway choice"]
+
+    subgraph Workers["Background workers"]
+        SEND["worker, bulk-worker,<br/>api-dispatch-worker, ai-worker"]
+        DATA["import, export, remote-db"]
+        NOTIFY["status, webhook, number-forward"]
+        OPS["scheduler, report-summary,<br/>provider-health-checker, health-watchdog"]
     end
 
-    subgraph ELLSMS["ELLSMS (this project)"]
-        WEB["ELLSMS Web Application<br/>(Apache + PHP, container: app)"]
-        WORKER["Worker<br/>(cron/worker.php, container: worker)"]
+    DB[("MySQL<br/>ellsms_* and the backend<br/>platform's four tables")]
+
+    subgraph Out["External services"]
+        HTTPGW["HTTP SMS gateways"]
+        SMSC["SMPP SMSCs"]
+        LEGACY["Backend platform API"]
+        OTHER["Bale, Telegram, ZarinCall,<br/>LBA, Vesal, AI providers"]
+        BANK["ZarinPal, Saman"]
     end
 
-    WEB -- "auth: SELECT user_<br/>credit read/deduct on send" --> USERTBL
-    WEB -- "reads for reports/inbox" --> OUT
-    WEB -- "reads for inbox/autoreply cursor" --> IN
-    WEB -- "CRUD, session/CSRF-gated" --> EllsmsTables
-    WEB -- "POST /api/messages/send<br/>POST /api/users/" --> API
-    WEB -- "redirect + callback" --> ZP
-    WEB -- "sendMessage (contact form)" --> TG
-
-    API -- "performs the real send,<br/>writes result rows" --> OUT
-    API -- "creates account,<br/>backend's own hashing/uniqueness" --> USERTBL
-    API --> SMSGW
-    SMSGW -. "delivery reports" .-> API
-    SMSGW -. "inbound (MO) messages" .-> API
-    API -. "writes via own receivers" .-> IN
-
-    WORKER -- "run_due_schedules()" --> SCHED
-    WORKER -- "run_bulk_send_pass()" --> BULK
-    WORKER -- "run_autoreply_pass(), reads inbound cursor" --> AUTOR
-    WORKER -- "reads inbound_message" --> IN
-    WORKER -- "every send path funnels through<br/>dispatch_message() -> backend API" --> API
-
-    ZP -- "callback: verify + credit" --> WEB
-    WEB -- "credit user_.currentcredit on paid" --> USERTBL
+    BROWSER --> PANEL
+    MOBILE --> API
+    SYSTEMS --> API
+    PANEL --> CORE
+    API --> CORE
+    CORE -->|"state, queues, ledger"| DB
+    DB -->|"claimed work"| Workers
+    CDB <-->|"rows in, statuses out"| DATA
+    SEND --> CORE
+    CORE -->|"transport = 1"| HTTPGW
+    CORE -->|"via smpp-bridge"| SMSC
+    CORE -->|"transport = 0"| LEGACY
+    CORE --> OTHER
+    PANEL <-->|"redirect and verify"| BANK
+    HTTPGW -->|"receipts, inbound"| CALLBACKS
+    CALLBACKS --> DB
+    NOTIFY -->|"poll status, pull inbound"| HTTPGW
+    NOTIFY -->|"webhooks, forwards"| SYSTEMS
 ```
 
-## Ownership summary — at a glance
+## Entrances
 
-- **ELLSMS owns:** every `ellsms_*` table, `docker/`, `app/`, `public/`, `cron/worker.php`,
-  `db/ellsms_extra.sql`. Freely modifiable, no coordination needed.
-- **Backend platform owns:** `user_`, `outbound_message`, `inbound_message`, `domain`, `customer`,
-  `role`, `access`, and the entire messaging/gateway pipeline behind its REST API. ELLSMS treats
-  these as read-mostly, with one narrow, deliberate exception: `user_.currentcredit` (the legacy
-  credit-projection compatibility write, `app/Backend/credit_projection.php` — see
-  `docs/service-boundaries.md`). Phase 8 removed the older `outbound_message` fallback-write
-  behavior this section used to describe: an unreachable backend API is now recorded only in
-  ELLSMS's own `ellsms_message_attempts` table, never fabricated into the backend-owned table (see
-  `docs/service-boundaries.md` §7, Invariant E). Every `user_`/`domain`/`inbound_message`/
-  `outbound_message` access from ELLSMS code funnels through `app/Backend/*` and is enforced by
-  `make backend-boundary-check`. Any schema change to backend-owned tables (new columns, new
-  indexes, constraints) requires coordinating with whoever operates that platform — it is out of
-  ELLSMS's control and out of this repo entirely.
+| Entrance | Code | Authentication |
+|---|---|---|
+| Panel and public site | `public/*.php`; each page validates, queries through `db()` and renders its own HTML. Menu: `app/PanelNav.php` | session cookie, CSRF token, optional second factor (SMS or TOTP) |
+| Public API `/api/v1/*` | `public/api/index.php`, `app/Api/` | API key with scopes, rate limit, optional IP allow-list |
+| Mobile API `/api/mobile/v1/*` | `public/api/mobile.php`, `app/MobileApi.php` | the app's own login tokens |
+| Legacy URL send `/sms/url_send` | `public/sms/url_send.html` | account username and password |
+| Gateway callbacks `/mo`, `/delivery` (alias `/dlr`) | `public/mo.php`, `public/delivery.php`, `app/Sms/GatewayCallbacks.php` | callback authorization, see `docs/sms-callbacks.md` |
+| Payment callbacks | `public/zarinpal-callback.php`, `public/sep-callback.php` | every payment is verified with the bank |
+| Telegram bot | `public/telegram-webhook.php` | `docs/telegram-invoice-bot.md` |
+| Customer database | `cron/remote-db-worker.php`, `app/RemoteDb/` | ELLSMS connects out to the customer's database |
+
+## How a message is sent
+
+Single sends (panel, synchronous API, schedules, auto-replies, WebEngage, mobile) end in
+`dispatch_message()` in `app/backend.php`:
+
+1. Refuse a suspended or expired account, and a reseller's support session.
+2. Refuse prohibited words (`app/ContentPolicy.php`).
+3. Reserve the organization's message quota, when billing is on.
+4. Price every recipient by operator and route (`app/Sms/Pricing.php`).
+5. Reserve the worst-case cost in the wallet and write the price snapshot.
+6. Check the line, drop opted-out recipients, and resolve each recipient's gateway.
+7. Send, and record each recipient's outcome in `ellsms_message_attempts`.
+8. Charge what was accepted, release the rest of the money and quota.
+
+A refusal before step 7 costs nothing. The API queue and the bulk pipeline have their own code for
+these steps because they work in batches, and apply the same rules.
+
+| Kind of send | Queue table | Sent by |
+|---|---|---|
+| API message, `API_ASYNC_SMS=1` | `ellsms_api_dispatch` | `api-dispatch-worker` (a supervisor and a pool of processes) |
+| API message, `API_ASYNC_SMS=0` | none | the web request |
+| Panel, immediate | `ellsms_direct_send_queue` | `worker` |
+| Bulk: p2p, smart, gradual, one-to-many, customer database | `ellsms_bulk_jobs`, `ellsms_bulk_items` | `worker` and `bulk-worker` |
+| Postal-code bulk | `ellsms_aimed_bulk_requests`, then the bulk queue | `worker` and `bulk-worker` |
+| Scheduled and recurring | `ellsms_schedule` | `worker` |
+| Auto-reply (keyword / AI) | `ellsms_autoreply_log` / `ellsms_ai_jobs` | `worker` / `ai-worker` |
+| Shared OTP | none | the web request |
+| Shared-line service | `ellsms_shared_messages` | the request, or the `shared-service` scheduler job |
+| Voice | `ellsms_voice_messages` | the request, or the `voice-worker` scheduler job |
+| Telegram | `ellsms_tg_messages` | `tg-worker`; money settled by `worker` |
+| Regional bulk (Vesal), LBA | `ellsms_regional_bulk_requests`, `ellsms_lba_requests` | the provider; polled by `worker` and the `lba-worker` job |
+
+Uploaded files are first read, validated and priced by `import-worker`; the bulk job is created only
+after the whole cost is reserved (`docs/large-import-architecture.md`).
+
+### API queue
+
+`api_dispatch_admit()` stores the message, its attempts, the money and quota reservations and the
+queue row in one transaction, then the customer gets the answer. All customers share one queue. The
+pool claims rows in turn per organization, applies the gateway's own connection and messages-per-second
+limits (`app/Sms/GatewayLimits.php`), sends, stores the receipt and settles. A send whose outcome is
+unknown stays charged, is never sent again, and waits for reconciliation. See
+`docs/api-async-send.fa.md`.
+
+### Choosing the gateway (transport = 1)
+
+The recipient's operator comes from its number prefix. If the operator has a dedicated gateway for
+this line, or for every line, it is used; otherwise the line's own gateway or route decides. A line
+pinned to a gateway that cannot send now is refused as retryable; it never moves to another gateway.
+There is no automatic failover, price comparison or health-based routing. HTTP gateways are described
+by data entered in the panel; SMPP gateways are served by `smpp-bridge` over an internal HTTP API.
+
+## After the send
+
+- **Delivery status** arrives two ways: `status-worker` polls gateways that have a status connector,
+  and gateways may push to `/delivery`. SMPP receipts come through `ellsms_smpp_events`. A final state
+  never changes (`docs/delivery-states.md`).
+- **Refunds:** `failed`, `rejected` and `expired` are refunded in full after the free-failed-messages
+  cutoff; `undelivered` stays charged. `delivery-refunds` catches what the status path missed.
+- **Notifications:** `webhook-worker` delivers signed events; `number-forward-worker` calls the URL
+  set on a line.
+- **Reports:** `report-summary-worker` maintains daily totals; `export-worker` builds files.
+
+**Inbound messages** come from `/mo`, a gateway's receive connector, SMPP, or the backend platform's
+`inbound_message`. `worker` first handles opt-out and opt-in («۱۱» / «۱۲»), then keyword rules, then
+hands the message to the AI secretary when it is on.
+
+## Containers
+
+`docker-compose.yml` defines 22 services. The PHP ones share one image. MySQL is not among them.
+
+| Service | Job | If it stops |
+|---|---|---|
+| `app` | panel, site, APIs, callbacks | nothing can be opened or accepted |
+| `worker` | schedules, panel queue, auto-reply, bulk, Telegram settlement, regional bulk polling — one after another in one loop | those queues wait |
+| `api-dispatch-worker` | API queue | accepted API messages wait |
+| `bulk-worker` | more bulk capacity | `worker` still sends bulk |
+| `ai-worker` | AI secretary answers and outreach | AI answers wait |
+| `import-worker` | reads uploaded files | uploads stay in analysis |
+| `status-worker` | polls delivery status, pulls inbound messages, applies SMPP events | statuses and refunds are late |
+| `webhook-worker`, `number-forward-worker` | calls to customers | their calls wait |
+| `remote-db-worker` | customer database sync | rows wait on the customer's side |
+| `export-worker`, `report-summary-worker` | export files, daily totals | reports are late |
+| `scheduler` | periodic jobs, one active copy (`docs/scheduler.md`) | no backups, reconciliation or voice/LBA/shared-line processing |
+| `provider-health-checker`, `health-watchdog` | gateway and infrastructure health | no alerts; the scheduler alerts on a silent watchdog |
+| `smpp-bridge` | SMPP sessions (Java) | SMPP gateways cannot send or receive |
+| `tg-worker` | customers' Telegram accounts (Python); exactly one instance | Telegram sends wait |
+| `mock-sms-gateway` | fake gateway for tests and staging | — |
+| `prometheus`, `grafana`, `node-exporter`, `cadvisor` | optional, compose profile `observability` | no charts |
+
+Queues live in MySQL. A worker claims rows with an atomic update and a lease, so several copies can run
+at once and another worker takes over when one dies (`docs/job-queue-architecture.md`).
+
+## Modules
+
+Paths are relative to `app/`.
+
+| Area | Main files |
+|---|---|
+| Sending | `backend.php`, `ApiDispatch.php`, `ApiDispatchWorker.php`, `DirectSendQueue.php`, `BulkFastWorker.php`, `QueueFairness.php`, `import*.php` |
+| Gateways | `Sms/GatewayConnector.php`, `Sms/GatewayTransport.php`, `Sms/Smpp.php`, `Sms/GatewayLimits.php`, `Sms/GatewayStatus.php`, `Sms/GatewayCallbacks.php`, `Sms/GatewayReceive.php`, `Sms/OperatorGateways.php` |
+| Other channels | `BaleChannel.php`, `TelegramUser.php`, `VoiceMessages.php`, `Lba.php`, `RegionalBulk.php`, `AimedBulk.php`, `SharedOtp.php`, `SharedService.php` |
+| AI | `Ai/` |
+| Money | `wallet.php`, `Sms/Pricing.php`, `GatewayPrices.php`, `PriceChanges.php`, `CreditPurchase.php`, `Payment/`, `zarinpal.php`, `ManualPayments.php`, `DeliveryRefunds.php`, `Billing.php`, `Entitlements.php` |
+| Customers and access | `tenant.php`, `rbac.php`, `authorization.php`, `MenuAccess.php`, `CustomerHierarchy.php`, `Reseller*.php`, `Registration.php`, `Kyc.php`, `Profile.php`, `TotpMfa.php`, `impersonation.php` |
+| Lines and recipients | `NumberDetails.php`, `NumberShop.php`, `Contacts.php`, `LineOptouts.php`, `ContentPolicy.php`, `SmsPartLimits.php` |
+| Integrations | `Api/`, `ApiKeys.php`, `Idempotency.php`, `Webhooks.php`, `NumberForwarding.php`, `RemoteDb/`, `WebEngage.php`, `MobileApi.php` |
+| Reports | `Dashboard.php`, `Reports/`, `DailyReport.php`, `BulkArchive.php` |
+| Operations | `Scheduler.php`, `HealthWatchdog.php`, `Alerting/AlertManager.php`, `QueueMonitor.php`, `Observability/`, `Backup.php`, `maintenance.php`, `Support/` |
+
+## Data and ownership
+
+- **ELLSMS owns** every `ellsms_*` table (218 are created by the files in `db/`), defined in
+  `db/ellsms_extra.sql` and `db/migrations/`. There are no foreign keys to backend-owned tables.
+- **The backend platform owns** `user_`, `domain`, `outbound_message` and `inbound_message`. ELLSMS
+  reads them and writes only `user_.currentcredit` and the user's password. Schema changes there must be
+  agreed with that platform's operator.
+- **The wallet is the balance.** `ellsms_wallet_accounts` and the append-only
+  `ellsms_wallet_transactions` are the source of truth, in Rial; `user_.currentcredit` is a copy written
+  in the same transaction (`docs/wallet-architecture.md`, `docs/rial-currency.md`).
+- Access to those four tables is meant to go only through `app/Backend/*`
+  (`docs/service-boundaries.md`). `make backend-boundary-check` currently **fails**: several report,
+  shared-service and statement files read them directly.
+- Panel settings in `ellsms_settings` override `.env` where both exist.
+
+## Payments
+
+ZarinPal (`app/zarinpal.php`) and Saman (`app/Payment/`) are hosted checkouts; transfers and card
+payments are approved by an admin (`app/ManualPayments.php`). A purchase creates a `pending`
+`ellsms_payments` row, the callback verifies it with the bank, and one conditional update to `paid`
+credits the wallet exactly once. `payments-reconcile` asks again about payments whose callback never
+came.
+
+## Deployment
+
+`main` is production, deployed by running `./deploy.sh` on the server: it pulls, applies migrations and
+rebuilds or restarts only what changed. The `staging` branch deploys itself to the staging server about
+a minute after a push, with its own sanitized database and the mock gateway (`docs/staging.md`).
+
+## Known weak points
+
+- **One MySQL** holds queues, money, reports and login; when it stops, everything stops.
+- **One customer's sends settle one after another** on that customer's wallet row, which caps
+  single-recipient API traffic; requests with several recipients are far faster.
+- **`worker` runs its passes in sequence**, so a slow pass delays panel sends and auto-replies.
+- **Webhooks are delivered one at a time**, so a slow customer URL delays the others.
+- **Large files are re-read from the first row for every chunk** (`import_read_row_range()`), so
+  analysis time grows with the square of the row count.
+- **`app/backend.php` is over 3,000 lines** and mixes sending, schedules, auto-reply and bulk.
 
 ## Production hardening (Phase 10)
 
@@ -198,9 +253,8 @@ verifier does). See `docs/phase-10-final-report.md` for the production-readiness
 ## Backup, restore & disaster recovery (Phase 11)
 
 `cron/backup.php` (`mysqldump --single-transaction`, optional gpg encryption, checksummed JSON
-manifest) backs up the **complete** shared database, not just `ellsms_*` tables — see
-`app/Backup.php`'s own docblock and `docs/backup-and-disaster-recovery.md` §1 for why a partial
-backup would be useless for this shared-database architecture. Restore
+manifest) backs up the whole shared database, not just `ellsms_*` tables; the large message
+tables are saved as structure only, without their rows (`docs/backup-and-disaster-recovery.md` §1). Restore
 (`cron/restore.php`/`cron/restore-test.php`) is safe-by-default (always creates a fresh database
 unless explicitly told to overwrite one, which additionally requires `ALLOW_DESTRUCTIVE_RESTORE=1`
 + an exact-name confirmation) and **CLI-only** — there is no web-reachable restore action anywhere
@@ -211,7 +265,7 @@ non-test-named database by default.
 
 Operator-controlled maintenance mode (`app/maintenance.php`) is a plain file flag under `storage/`
 — `app` and `worker` already bind-mount the same host directory, so toggling it takes effect in
-both containers instantly with no restart. Health/readiness and the ZarinPal payment callback stay
+both containers instantly with no restart. Health/readiness, the payment callbacks and the gateway callbacks stay
 reachable during maintenance by explicit design; every CLI operational command in this phase is
 entirely unaffected by it (checked via `PHP_SAPI !== 'cli'`), since an operator needs those tools to
 keep working DURING the exact maintenance window they exist for.
@@ -320,10 +374,10 @@ Load-bearing properties:
 
 - **No smart routing, no failover, no health/price comparison.** Route selection is explicit and
   deterministic; ambiguity is prevented by unique indexes and reported by the integrity check.
-- **Money is integer millicredits** (1 credit = 1000), rounded to whole credits once per message.
-  No float participates in a cost computation; the wallet stays credit-denominated.
+- **Money is integer.** Prices are thousandths of a Rial (columns still named `millicredits`), rounded
+  to whole Rial once per message; the wallet is in Rial. No float participates in a cost computation.
 - **Fails closed.** An unpriceable recipient refuses the send rather than being charged a guessed
-  rate — with one explicit, admin-visible, admin-disableable legacy fallback (1 credit/segment) that
+  rate — with one explicit, admin-visible, admin-disableable legacy fallback (`sms_default_price_rial` per segment) that
   exists so applying the migration to an existing install cannot cause an outage.
 - **Configuring a provider changes no transport.** This catalog is pricing metadata only; where a
   message physically goes is decided by the gateway connector on the route (below), and provider
@@ -356,11 +410,11 @@ Two properties define the design:
   test asserts 1000 sends produce exactly one compile and one decrypt.
 
 Secrets live in their own AES-256-GCM vault keyed from `SMS_GATEWAY_MASTER_KEY`, which is never
-stored in the database and therefore never in a backup. Delivery status is polled, not webhooked, and
-terminal states are never downgraded.
+stored in the database and therefore never in a backup. Delivery status is polled or pushed to
+`/delivery`, and terminal states are never downgraded.
 
 **The legacy REST client remains the default.** `SMS_GATEWAY_TRANSPORT=0` (the default) keeps every
-send on it; the migrated `legacy_rest` gateway reproduces its request byte for byte, which is
+send on it; with `1` it is not used unless the temporary migration fallback is switched on; the migrated `legacy_rest` gateway reproduces its request byte for byte, which is
 asserted against a real socket in `tests/Integration/GatewayParityTest.php`. There is deliberately no
 smart routing, cheapest-gateway selection, health-based switching, or failover.
 
