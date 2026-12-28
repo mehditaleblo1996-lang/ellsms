@@ -180,7 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $fh = fopen($path, 'w');
             foreach ($dests as $d) {
-                fputcsv($fh, [$d, $content]);
+                fputcsv($fh, [$d, $content], ',', '"', '\\');
             }
             fclose($fh);
 

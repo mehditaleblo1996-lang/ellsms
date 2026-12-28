@@ -66,6 +66,8 @@ services:
       # the whole .env); shown and test-sent from /admin/alerts here.
       DAILY_REPORT_AT: ${DAILY_REPORT_AT:-08:00}
       DAILY_REPORT_ENABLED: ${DAILY_REPORT_ENABLED:-1}
+      # Telegram message for every panel sign-in (docs/login-alerts.md), sent by the scheduler.
+      LOGIN_ALERTS: ${LOGIN_ALERTS:-1}
       SESSION_IDLE_TIMEOUT_SECONDS: ${SESSION_IDLE_TIMEOUT_SECONDS:-1800}
       SESSION_ABSOLUTE_TIMEOUT_SECONDS: ${SESSION_ABSOLUTE_TIMEOUT_SECONDS:-43200}
       RATE_LIMIT_LOGIN_MAX: ${RATE_LIMIT_LOGIN_MAX:-10}

@@ -233,7 +233,7 @@ function mobile_handle_bulk(array $ctx, array $params): void {
         $written = 0;
         foreach (mobile_bulk_rows($me, $req, $upload) as $row) {
             if ($row['mobile'] === '' || $row['content'] === '') continue;
-            fputcsv($fh, [$row['mobile'], $row['content']]);
+            fputcsv($fh, [$row['mobile'], $row['content']], ',', '"', '\\');
             $written++;
         }
         fclose($fh);

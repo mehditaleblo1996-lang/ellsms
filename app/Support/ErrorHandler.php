@@ -34,6 +34,9 @@ final class ErrorHandler
 {
     private static bool $handled = false;
 
+    /** @var array<string, true> deprecations already logged by this process, by file:line */
+    private static array $loggedDeprecations = [];
+
     public static function register(): void
     {
         $debug = function_exists('app_debug') ? app_debug() : false;
@@ -84,6 +87,16 @@ final class ErrorHandler
             E_USER_ERROR => 'critical',
             default => 'debug', // notices, deprecations, strict
         };
+
+        // A deprecated call inside a loop says nothing new the second time: once per place and process,
+        // or a large file writes one log line per row.
+        $deprecated = $errno === E_DEPRECATED || $errno === E_USER_DEPRECATED;
+        if ($deprecated && isset(self::$loggedDeprecations["{$errfile}:{$errline}"])) {
+            return !(function_exists('app_debug') && app_debug());
+        }
+        if ($deprecated) {
+            self::$loggedDeprecations["{$errfile}:{$errline}"] = true;
+        }
 
         try {
             Logger::log($level, 'app.php_error', [

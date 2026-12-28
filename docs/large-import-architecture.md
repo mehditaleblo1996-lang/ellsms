@@ -124,12 +124,13 @@ concurrently.
 
 No stage holds a whole file in memory:
 
-- **Row counting** (`csv_count_rows()`): `fgets()` line by line.
-- **Pass 1** (`import_job_analyze_pass()`): reads exactly one chunk's row range
-  (`import_read_row_range()`), processes it, writes to `ellsms_import_dedupe`, discards it, moves to
-  the next chunk.
-- **Reserve/stage's re-pricing walk**: `SELECT ... LIMIT ? OFFSET ?` over `ellsms_import_dedupe` in
-  `IMPORT_CHUNK_SIZE`-sized batches, never the whole set at once.
+- **Row counting** (`csv_count_rows()`): `fgetcsv()` record by record.
+- **Pass 1** (`import_job_analyze_pass()`): reads one chunk's rows, processes them, writes to
+  `ellsms_import_dedupe`, discards them, moves to the next chunk. One `ImportRowRangeReader` keeps the
+  file open, so the file is read once from start to end. (Until 2027-01 every chunk reopened the file
+  and scanned from row 1, so the time grew with the square of the row count.)
+- **Reserve/stage's re-pricing walk**: `IMPORT_CHUNK_SIZE`-sized batches of `ellsms_import_dedupe`,
+  each continuing after the last id of the previous one, never the whole set at once.
 - **Pass 2** (`import_process_insert_chunk()`): reads one chunk's id range from the dedupe table,
   builds a bounded insert buffer (`DB_INSERT_BATCH` rows), multi-row `INSERT`s, discards, repeats.
 
@@ -137,12 +138,29 @@ Verified directly: `test10000RowImportStaysBoundedInMemory` asserts peak-memory 
 2 KB per row across a 10,000-row import (100 analyze chunks + insert chunks at
 `IMPORT_CHUNK_SIZE=100`) — nowhere near what 10,000 resident content strings in one array would cost.
 
+## Speed and limits
+
+Measured on a 4-core test machine with a local MySQL, one two-column Persian CSV, `IMPORT_CHUNK_SIZE=5000`:
+300,000 rows are counted, analyzed, priced and queued in 36 seconds (22 s analysis, 2 s reservation, 12 s
+insert) with 80 MB of memory, and the time grows in step with the row count. Sending comes after that.
+
+What one file may hold, whichever limit it meets first:
+
+| Limit | Value | Where |
+|---|---|---|
+| Upload size | 20 MB | `upload_max_filesize` in `docker/Dockerfile`; about 200,000 rows of a 50-letter Persian text |
+| Rows | 2,000,000 | `IMPORT_MAX_ROWS`. Checked by the web page, but `docker-compose.yml` passes it only to `import-worker`, so changing `.env` alone does not raise it |
+| XLSX | 64 MB uncompressed sheet, 64 MB of texts; Excel itself stops at 1,048,576 rows | `MAX_XLSX_MEMBER_UNCOMPRESSED_BYTES`, `IMPORT_MAX_XLSX_SHARED_STRINGS_BYTES` |
+
+An analysis that is cut off (the worker is stopped or restarted in the middle of a file) is not resumed:
+the job stays «در حال بررسی فایل» and has to be cancelled and uploaded again.
+
 ## What each acceptance item maps to
 
 | Requirement | Where it's enforced | Test |
 |---|---|---|
 | Duplicates across chunks | `ellsms_import_dedupe`'s `UNIQUE(import_job_id, mobile, content_fingerprint)` + `INSERT IGNORE` | `testExactDuplicatesAcrossDifferentChunksAreDeduped` (duplicate rows placed in DIFFERENT chunks) |
-| Invalid numbers | `normalize_msisdn()` in `csv_read_row_range()`; a `null`/empty mobile is counted `invalid` | `testInvalidMobileNumbersAreCountedInvalidNotQueued` |
+| Invalid numbers | `normalize_msisdn()` in `ImportRowRangeReader::range()`; a `null`/empty mobile is counted `invalid` | `testInvalidMobileNumbersAreCountedInvalidNotQueued` |
 | Blacklist | `filter_blacklist()`, applied per chunk after within-chunk dedupe | `testBlacklistedMobilesAreExcludedAndCounted` |
 | Empty rows | a row needs BOTH a valid mobile AND non-empty content | `testEmptyRowsAreSkippedNotQueued` |
 | UTF-8 / Persian | BOM-aware CSV read, no re-encoding anywhere in the pipeline | `testPersianContentSurvivesTheWholePipelineExactly` (Persian + emoji, byte-for-byte) |

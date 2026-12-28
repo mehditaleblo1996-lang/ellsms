@@ -142,6 +142,8 @@ function import_job_analyze_pass(array $job): void {
         'duplicate' => 0, 'blacklisted' => 0, 'priced' => 0, 'unpriced' => 0,
     ];
 
+    $reader = new ImportRowRangeReader(import_storage_path((string)$job['storage_key']));
+
     while ($chunk = $chunkSt->fetch()) {
         import_claim_chunk_row($chunk['id']);
         $chunkCounters = [
@@ -149,11 +151,7 @@ function import_job_analyze_pass(array $job): void {
             'duplicate' => 0, 'blacklisted' => 0, 'priced' => 0, 'unpriced' => 0,
         ];
 
-        $rows = import_read_row_range(
-            (string)$job['storage_key'],
-            (int)$chunk['first_row'],
-            (int)$chunk['last_row']
-        );
+        $rows = $reader->range((int)$chunk['first_row'], (int)$chunk['last_row']);
 
         // Stage rows, collapsing exact mobile+content duplicates inside this chunk.
         $candidates = [];
@@ -312,10 +310,12 @@ function import_job_reserve_and_stage(array $job): void {
     // Re-price the full dedupe set at the analysis instant to get the exact total cost.
     $totalCost = 0;
     $batchSize = import_chunk_size();
-    $offset = 0;
+    $lastId = 0; // continue after the last row read: OFFSET would re-read every earlier row each time
+    // The index is named because the statistics are stale right after the rows were loaded, and the
+    // unique key MySQL may pick instead has to sort the whole job for every batch.
+    $rows = $db->prepare('SELECT id, mobile, content, segments FROM ellsms_import_dedupe FORCE INDEX (idx_import_job) WHERE import_job_id = ? AND id > ? ORDER BY id LIMIT ?');
     do {
-        $rows = $db->prepare('SELECT mobile, content, segments FROM ellsms_import_dedupe WHERE import_job_id = ? ORDER BY id LIMIT ? OFFSET ?');
-        $rows->execute([$jobId, $batchSize, $offset]);
+        $rows->execute([$jobId, $lastId, $batchSize]);
         $batch = $rows->fetchAll();
         if ($batch === []) {
             break;
@@ -330,7 +330,7 @@ function import_job_reserve_and_stage(array $job): void {
             (int)$job['user_id']
         );
         $totalCost += (int)$priced['total_cost'];
-        $offset += $batchSize;
+        $lastId = (int)$batch[array_key_last($batch)]['id'];
     } while (count($batch) === $batchSize);
 
     // Reserve outside the main transaction: both wallet and quota reservations are independently

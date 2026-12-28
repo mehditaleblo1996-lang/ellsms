@@ -129,6 +129,31 @@ final class ImportReaderTest extends TestCase
         $this->assertSame('inline', $chunks[1][0]['content']);
     }
 
+    /** One reader going forward gives the same rows as a fresh read of each range, header and gaps included. */
+    public function testARangeReaderContinuesWhereThePreviousRangeEnded(): void
+    {
+        $csv = "\xEF\xBB\xBFموبایل,متن\n";
+        $sheet = '<row><c r="A1" t="inlineStr"><is><t>mobile</t></is></c></row>';
+        for ($i = 2; $i <= 23; $i++) {
+            $mobile = $i === 9 ? 'bad' : sprintf('0912%07d', $i);
+            $csv .= "{$mobile},\"متن {$i}\nخط دوم\"\n";
+            $sheet .= "<row><c r=\"A{$i}\" t=\"inlineStr\"><is><t>{$mobile}</t></is></c><c r=\"B{$i}\" t=\"inlineStr\"><is><t>متن {$i}</t></is></c></row>";
+        }
+        $xlsx = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' . $sheet . '</sheetData></worksheet>';
+
+        foreach ([$this->makeCsv($csv), $this->makeXlsx($xlsx)] as $path) {
+            $reader = new \ImportRowRangeReader($path);
+            $seen = [];
+            foreach ([[1, 5], [6, 10], [14, 20], [21, 40], [3, 4]] as [$first, $last]) {
+                $rows = $reader->range($first, $last);
+                $this->assertEquals((new \ImportRowRangeReader($path))->range($first, $last), $rows, "{$first}-{$last}");
+                $seen[] = array_column($rows, 'row_no');
+            }
+            $this->assertSame([range(2, 5), range(6, 10), range(14, 20), range(21, 23), [3, 4]], $seen);
+            $this->assertNull($reader->range(9, 9)[0]['mobile'], 'an invalid number is returned, to be counted');
+        }
+    }
+
     public function testCountRowsStreamsCsvWithoutMaterializing(): void
     {
         $path = $this->makeCsv("09120000001,Hello\n09120000002,World");

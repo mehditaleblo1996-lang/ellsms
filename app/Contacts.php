@@ -218,7 +218,7 @@ function contacts_file_rows(string $path, string $ext): Generator {
         if (fread($fh, 3) !== "\xEF\xBB\xBF") rewind($fh);
         $rowNo = 0;
         try {
-            while (($row = fgetcsv($fh)) !== false) {
+            while (($row = fgetcsv($fh, null, ',', '"', '\\')) !== false) {
                 yield ++$rowNo => array_map(static fn($v): string => trim((string)$v), $row);
             }
         } finally {

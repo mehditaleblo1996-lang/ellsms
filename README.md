@@ -420,7 +420,7 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 | `.env` — API send queue | `API_ASYNC_SMS` (0; 1 = `POST /messages` goes through the queue), `API_DISPATCH_REPLICAS` (0; 1 starts the worker container, before turning the queue on), `API_DISPATCH_MAX_INFLIGHT` (8; connections of a gateway without its own setting in the panel), `API_DISPATCH_JOBS_PER_SECOND` (1000 requests per organization), `API_DISPATCH_IDLE_MS` (200), `API_DISPATCH_LAG_SECONDS` (300, container health) — `docs/api-async-send.fa.md` |
 | `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
-| Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the default low-credit limit of customers (`low_credit_default_*`) |
+| Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the Telegram message for every sign-in (`login_alerts_enabled`, default `LOGIN_ALERTS`); the default low-credit limit of customers (`low_credit_default_*`) |
 | Panel → Users | Grant/revoke panel access, admin flag, per-user sender line, credit (writes to the shared `user_.currentcredit`) |
 
 All sensitive/runtime configuration is read from environment variables (`.env`, wired into each
@@ -539,6 +539,14 @@ scheduler jobs, new customers, and every open alert. Switch it off, pick its cha
 با ما» chat), preview it or send it now on **هشدارها** (`/admin/alerts`). A failed send is retried at
 the next run; each day is sent once. No migration, no API route. See
 [`docs/daily-report.md`](docs/daily-report.md).
+
+## Sign-in alerts (اعلان ورود به پنل)
+
+Every sign-in to the panel or the Android app sends a short Telegram message to the admin alert chat with
+the username, IP and time, up to about a minute later (scheduler job `login-alerts`). On by default;
+switch it off on **هشدارها** (`/admin/alerts`) or with `LOGIN_ALERTS=0`. Behind a proxy, set
+`TRUSTED_PROXY_IPS` or the IP shown is the proxy's. No migration, no API route. See
+[`docs/login-alerts.md`](docs/login-alerts.md).
 
 ## Telegram messages and deploy notices (پیام‌های تلگرام و اعلان دیپلوی)
 
@@ -1017,6 +1025,7 @@ updated in the same change** — see `CLAUDE.md`.
 [api-traffic-and-pressure](docs/api-traffic-and-pressure.md) ·
 [gateway-rejection-alerts](docs/gateway-rejection-alerts.md) ·
 [daily-report](docs/daily-report.md) ·
+[login-alerts](docs/login-alerts.md) ·
 [observability-and-performance](docs/observability-and-performance.md) ·
 [observability-cardinality](docs/observability-cardinality.md) ·
 [observability-dod-checklist](docs/observability-dod-checklist.md) ·
