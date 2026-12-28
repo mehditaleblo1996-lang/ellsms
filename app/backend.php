@@ -1511,6 +1511,51 @@ function twofa_verify_take(int $userId, string $method): bool {
 }
 
 /**
+ * Every sign-in limit counted for one account, as bucket prefix => [count, window seconds]: asking for SMS
+ * codes, entering SMS / app codes, the current-password check, and wrong passwords on the sign-in page
+ * (counted by username). The per-IP sign-in limit belongs to no account and is not here.
+ */
+function login_limit_kinds(): array {
+    return [
+        '2fa_resend:user:'     => twofa_limit('resend'),
+        '2fa_verify:user:'     => twofa_limit('verify'),
+        'totp_verify:user:'    => twofa_limit('verify'),
+        'password_check:user:' => [rate_limit_config('RATE_LIMIT_PASSWORD_CHECK_MAX', 5), rate_limit_config('RATE_LIMIT_PASSWORD_CHECK_WINDOW_SECONDS', 900)],
+        'login:username:'      => [rate_limit_config('RATE_LIMIT_LOGIN_MAX', 10), rate_limit_config('RATE_LIMIT_LOGIN_WINDOW_SECONDS', 900)],
+    ];
+}
+
+/** @return list<string> the account's buckets, in the order of login_limit_kinds() */
+function login_limit_buckets(int $userId, string $username): array {
+    return array_map(
+        static fn(string $prefix): string => $prefix . ($prefix === 'login:username:' ? mb_strtolower($username) : (string)$userId),
+        array_keys(login_limit_kinds())
+    );
+}
+
+/** Buckets that are at their limit right now, as bucket => true; one query per kind however many users there are. */
+function login_limits_reached(): array {
+    $reached = [];
+    try {
+        foreach (login_limit_kinds() as $prefix => [$max, $window]) {
+            $st = db()->prepare('SELECT bucket FROM ellsms_rate_limits WHERE bucket LIKE ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)
+                                 GROUP BY bucket HAVING COUNT(*) >= ?');
+            $st->execute([addcslashes($prefix, '_%') . '%', $window, $max]);
+            foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $bucket) $reached[(string)$bucket] = true;
+        }
+    } catch (Throwable $e) {
+        Logger::error('rate_limit.check_failed', ['bucket' => 'login_limits', 'exception' => $e]);
+    }
+    return $reached;
+}
+
+/** Forgets what the account has used of its sign-in limits, so it can sign in at once. */
+function login_limits_reset(int $userId, string $username): void {
+    $buckets = login_limit_buckets($userId, $username);
+    db()->prepare('DELETE FROM ellsms_rate_limits WHERE bucket IN (' . implode(',', array_fill(0, count($buckets), '?')) . ')')->execute($buckets);
+}
+
+/**
  * Verify a submitted 2FA code for $userId against the single active
  * (unconsumed, not superseded, unexpired) challenge for that user. Marks
  * it consumed on success (replay-proof — a consumed row can never match

@@ -381,7 +381,7 @@ suspended, role, customer type, 2FA), quick actions («ورود به پنل مش
 facts (credit, sent messages, mobile/email with copy, sender line, last login, account expiry) — followed by
 **«تنظیمات و دسترسی‌ها»**: admin role, 2FA, «مشتری ویژه», «ارسال خودکار نظیر به نظیر» and «لغو۱۱» as
 switches that save on change. In the accounts list a user disabled with «لغو دسترسی» stays visible as
-«غیرفعال» and is enabled again with «فعال‌سازی دوباره»; a suspended one shows «معلق». Admin-only; no migration of its own, no API route. See
+«غیرفعال» and is enabled again with «فعال‌سازی دوباره»; a suspended one shows «معلق». «ریست محدودیت ورود» lets a user locked out by too many codes or wrong passwords in again with one click. Admin-only; no migration of its own, no API route. See
 [`docs/user-admin-header.md`](docs/user-admin-header.md).
 
 ## Login model
