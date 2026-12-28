@@ -118,6 +118,43 @@ final class TwoFactorTimersHttpTest extends TestCase
         $this->assertSame(0, rate_limit_wait($bucket, 5, 5), 'only one hit is inside a 5-second window');
     }
 
+    public function testAnAdminSetsTheLimitsAndTheyApplyToALockedUserAtOnce(): void
+    {
+        $keys = ['twofa_resend_max', 'twofa_resend_window_minutes', 'twofa_verify_max', 'twofa_verify_window_minutes'];
+        $before = array_combine($keys, array_map(static fn(string $k): string => setting_fresh($k, '') ?? '', $keys));
+        $admin = $this->sessionFor($this->commitUser('twofat_', true));
+        $save = function (array $values) use ($admin): string {
+            preg_match('/name="_csrf" value="([^"]+)"/', $this->request('GET', '/settings.php', $admin)['body'], $csrf);
+            $this->request('POST', '/settings.php', $admin, ['_csrf' => $csrf[1], 'do' => 'twofa_limits'] + $values);
+            return $this->request('GET', '/settings.php', $admin)['body'];
+        };
+        try {
+            $this->code(100);
+            $this->hits('2fa_resend', 5, 300);
+            $session = $this->pending(80);
+            $wait = fn(): int => $this->seconds('/data-otp-wait="(\d+)"/', $this->request('GET', '/verify-2fa.php', $session)['body']);
+            $this->assertEqualsWithDelta(3300, $wait(), 5);
+
+            $save(['twofa_resend_max' => '', 'twofa_resend_window_minutes' => '۱۰', 'twofa_verify_max' => '', 'twofa_verify_window_minutes' => '']);
+            $this->assertEqualsWithDelta(300, $wait(), 5, 'a shorter window shortens a wait that has begun');
+
+            $body = $save(['twofa_resend_max' => '6', 'twofa_resend_window_minutes' => '10', 'twofa_verify_max' => '4', 'twofa_verify_window_minutes' => '5']);
+            $this->assertStringContainsString('ذخیره شد', $body);
+            $this->assertStringNotContainsString('data-otp-wait', $this->request('GET', '/verify-2fa.php', $session)['body']);
+            $this->hits('2fa_verify', 4, 60);
+            $this->assertStringContainsString('data-total="300"', $this->request('GET', '/verify-2fa.php', $session)['body']);
+
+            foreach ([['twofa_resend_max' => '0'], ['twofa_verify_max' => '1000'], ['twofa_resend_window_minutes' => '1441'], ['twofa_verify_window_minutes' => 'x']] as $bad) {
+                $this->assertStringContainsString('خارج از بازه', $save($bad));
+                $this->assertSame('6', setting_fresh('twofa_resend_max', ''));
+            }
+            $customer = $this->sessionFor($this->userId);
+            $this->assertStringNotContainsString('twofa_resend_max', $this->request('GET', '/settings.php', $customer)['body']);
+        } finally {
+            foreach ($before as $key => $value) set_setting($key, $value);
+        }
+    }
+
     public function testTheSmsStatesTheRealValidity(): void
     {
         $this->assertSame('اعتبار کد: ۳ دقیقه', login_code_validity_text());

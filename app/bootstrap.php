@@ -1296,6 +1296,30 @@ function kyc_store_upload(string $field, int $userId): ?string {
 const TWOFA_CODE_TTL_SECONDS = 180; // 3 minutes
 const TWOFA_RESEND_COOLDOWN  = 60;  // seconds between resend requests
 
+/**
+ * The two sign-in limits an admin may set in «تنظیمات» («محدودیت‌های ورود دومرحله‌ای»): asking for an SMS code
+ * and entering a code. Left empty there, the server's environment (or its default) applies.
+ * kind => [environment prefix, default count, default seconds, lowest count, highest count].
+ */
+const TWOFA_LIMITS = [
+    'resend' => ['RATE_LIMIT_2FA_RESEND', 5, 3600, 1, 50],
+    'verify' => ['RATE_LIMIT_2FA_VERIFY', 10, 900, 3, 50],
+];
+const TWOFA_LIMIT_MAX_MINUTES = 1440;
+
+/** [count, window in seconds] of a sign-in limit. $withSetting false = what applies when the admin sets nothing. */
+function twofa_limit(string $kind, bool $withSetting = true): array {
+    [$env, $count, $seconds, $low, $high] = TWOFA_LIMITS[$kind];
+    $limit = [rate_limit_config($env . '_MAX', $count), rate_limit_config($env . '_WINDOW_SECONDS', $seconds)];
+    if ($withSetting) {
+        $ownCount = (int)setting("twofa_{$kind}_max", '0');
+        $ownMinutes = (int)setting("twofa_{$kind}_window_minutes", '0');
+        if ($ownCount >= $low && $ownCount <= $high) $limit[0] = $ownCount;
+        if ($ownMinutes >= 1 && $ownMinutes <= TWOFA_LIMIT_MAX_MINUTES) $limit[1] = $ownMinutes * 60;
+    }
+    return $limit;
+}
+
 /** The line of the sign-in SMS that says how long its code is valid. */
 function login_code_validity_text(): string {
     return 'اعتبار کد: ' . to_persian_digits((string)intdiv(TWOFA_CODE_TTL_SECONDS, 60)) . ' دقیقه';

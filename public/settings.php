@@ -35,6 +35,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('success', 'تنظیمات ثبت‌نام ذخیره شد.');
     }
 
+    if ($do === 'twofa_limits') {
+        // Empty = the server's default. Anything out of range changes nothing at all.
+        $values = [];
+        $invalid = false;
+        foreach (TWOFA_LIMITS as $kind => [, , , $low, $high]) {
+            foreach (["twofa_{$kind}_max" => [$low, $high], "twofa_{$kind}_window_minutes" => [1, TWOFA_LIMIT_MAX_MINUTES]] as $key => [$min, $max]) {
+                $raw = trim(from_persian_digits((string)($_POST[$key] ?? '')));
+                $values[$key] = $raw === '' ? '' : (string)(int)$raw;
+                $invalid = $invalid || ($raw !== '' && (!ctype_digit($raw) || (int)$raw < $min || (int)$raw > $max));
+            }
+        }
+        if ($invalid) {
+            flash('error', 'محدودیت‌های ورود ذخیره نشد: یکی از عددها خارج از بازه‌ی مجاز است.');
+        } else {
+            foreach ($values as $key => $value) set_setting($key, $value);
+            audit((int)$me['id'], 'settings.twofa_limits_update', urldecode(http_build_query($values, '', ' ')));
+            flash('success', 'محدودیت‌های ورود دومرحله‌ای ذخیره شد.');
+        }
+    }
+
     if ($do === 'onboarding') {
         $enabled = !empty($_POST['onboarding_enabled']) ? '1' : '0';
         $videoUrl = trim((string)($_POST['onboarding_video_url'] ?? ''));
@@ -203,6 +223,28 @@ require __DIR__ . '/../app/views/header.php';
     </label>
     <button class="btn btn-primary">ذخیره تنظیمات ثبت‌نام</button>
     <a class="btn btn-ghost" href="/registration-requests.php">مشاهده درخواست‌ها</a>
+  </form>
+</div>
+
+<div class="card" id="twofa-limits">
+  <h2>محدودیت‌های ورود دومرحله‌ای</h2>
+  <p class="hint">کاربری که از حد بگذرد تا پایان مدت صبر می‌کند و تایمر صفحه‌ی ورود زمان باقی‌مانده را نشان می‌دهد. تغییر بلافاصله اعمال می‌شود، حتی برای کسانی که الان قفل‌اند. خانه‌ی خالی یعنی پیش‌فرض سرور.</p>
+  <form method="post">
+    <?= csrf_field() ?>
+    <input type="hidden" name="do" value="twofa_limits">
+    <?php foreach (['resend' => ['درخواست کد پیامکی', 'درخواست'], 'verify' => ['وارد کردن کد', 'تلاش']] as $kind => [$title, $unit]):
+      [$defaultMax, $defaultSeconds] = twofa_limit($kind, false); ?>
+      <h3><?= e($title) ?></h3>
+      <div class="form-row">
+        <label>حداکثر تعداد (<?= e($unit) ?>)
+          <input type="number" name="twofa_<?= $kind ?>_max" min="<?= TWOFA_LIMITS[$kind][3] ?>" max="<?= TWOFA_LIMITS[$kind][4] ?>" class="ltr" value="<?= e(setting_fresh("twofa_{$kind}_max", '') ?? '') ?>" placeholder="<?= $defaultMax ?>">
+        </label>
+        <label>در مدت (دقیقه)
+          <input type="number" name="twofa_<?= $kind ?>_window_minutes" min="1" max="<?= TWOFA_LIMIT_MAX_MINUTES ?>" class="ltr" value="<?= e(setting_fresh("twofa_{$kind}_window_minutes", '') ?? '') ?>" placeholder="<?= max(1, (int)round($defaultSeconds / 60)) ?>">
+        </label>
+      </div>
+    <?php endforeach; ?>
+    <button class="btn btn-primary" type="submit">ذخیره</button>
   </form>
 </div>
 
