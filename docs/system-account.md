@@ -76,13 +76,15 @@ Customers never see these messages ([status-report.md](status-report.md), «Mess
 The account is left out of the money section of the daily report and of the price-change usage profile: its
 charge and spending are not customers' money.
 
-## Old backend transport
+## What the gateway sees
 
-With `SMS_GATEWAY_TRANSPORT=0` the request to the backend carries `sender_user_id = 0`. A backend that
-refuses it does not block signing in: the code is sent again under the user's own id, free of charge. An
-alert SMS is then not sent. With the gateway transport none of this applies.
+Some gateways, and the old backend API (`SMS_GATEWAY_TRANSPORT=0`), take a `sender_user_id` and may refuse an
+id they have no user for. The request therefore carries the id of the user the message is about (the one
+signing in, or the organization's owner), as it did before this account existed (`provider_sender_id`).
+Everything ELLSMS records — message, ledger, report — is under id 0. On the old backend its own
+`outbound_message` row is under that user; the tab finds sign-in codes there by their text.
 
 ## Tests
 
-`tests/Integration/SharedOtpTest.php` (sending, charging, no credit, the old backend),
+`tests/Integration/SharedOtpTest.php` (sending, charging, no credit, the sender id a gateway sees),
 `SystemAccountHttpTest.php` (the page, the line rule), `PlatformMessagesHttpTest.php` (the tab, the export).

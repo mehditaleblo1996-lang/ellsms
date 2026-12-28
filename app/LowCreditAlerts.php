@@ -300,13 +300,13 @@ function low_credit_alert_claim_level(PDO $db, int $organizationId, int $level):
 /**
  * Sends the alert from the system account (app/SystemAccount.php): its line, its credit. The customer pays
  * nothing and it does not count in its plan quota. While the system account cannot pay, no SMS goes out
- * (the panel notice and the email still do). $owner is unused, kept for the $sendSms signature.
+ * (the panel notice and the email still do). $owner is only named to the gateway as the sender id.
  */
 function low_credit_alert_send_sms(string $mobile, string $text, ?array $owner, int $organizationId): bool {
     // Random, not derived from the alert count: the count restarts after a top-up, and a repeated
     // reference would be taken for a replay and never sent. low_credit_alert_claim() is what stops doubles.
     $ref = $organizationId . ':' . bin2hex(random_bytes(6));
-    [$ok, $info] = system_account_send('alert', $mobile, $text, 'transactional', 'low_credit_alert', $ref);
+    [$ok, $info] = system_account_send('alert', $mobile, $text, 'transactional', 'low_credit_alert', $ref, (int)($owner['id'] ?? 0));
     if (!$ok) {
         Logger::warning('low_credit_alert.sms_failed', ['organization_id' => $organizationId, 'reason' => $info]);
     }
