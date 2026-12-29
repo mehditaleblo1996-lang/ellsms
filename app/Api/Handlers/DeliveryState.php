@@ -435,13 +435,21 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
     if ($source !== 'attempt' && $source !== 'bulk') return null;
     if ($source === 'attempt') {
         // The rows the panel's report lists (sent_report_find()): accepted or refused, with a recipient.
-        $st = $db->prepare("SELECT id, organization_id, user_id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at" . api_message_state_time_columns() . "
-                              FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed','queued','unknown','rejected')" . customer_visible_attempt_sql(''));
-        $st->execute([$rowId]);
+        $sql = "SELECT id, organization_id, user_id, destination, status, delivery_status, delivered_at, delivery_checked_at, attempted_at" . api_message_state_time_columns() . "%s
+                  FROM ellsms_message_attempts WHERE id = ? AND status IN ('accepted','failed','queued','unknown','rejected')";
+        try {
+            // Everything in one query; it fails only where a migration is missing, and then the checks run one by one.
+            $st = $db->prepare(sprintf($sql, ", EXISTS (SELECT 1 FROM ellsms_hidden_messages h WHERE h.source = 'attempt' AND h.message_id = ellsms_message_attempts.id) AS hidden")
+                . " AND reference_type <> 'line_optout' AND (send_channel IS NULL OR send_channel NOT IN " . admin_only_send_channels_sql() . ')');
+            $st->execute([$rowId]);
+        } catch (PDOException) {
+            $st = $db->prepare(sprintf($sql, '') . customer_visible_attempt_sql(''));
+            $st->execute([$rowId]);
+        }
         $row = $st->fetch();
         if (!$row || (string)($row['destination'] ?? '') === ''
                 || !api_state_row_in_organization($organizationId, $row['organization_id'], (int)$row['user_id'])
-                || hidden_messages_is_hidden('attempt', $rowId)) {
+                || (isset($row['hidden']) ? (bool)$row['hidden'] : hidden_messages_is_hidden('attempt', $rowId))) {
             return null;
         }
         $destination = normalize_msisdn((string)$row['destination']) ?? (string)$row['destination'];
@@ -466,8 +474,39 @@ function api_panel_ref_state(int $organizationId, string $source, int $rowId, ?s
     return api_panel_ref_state_body($shownId ?? 'B' . $rowId, (string)$row['status'], $destination, $state, $row, $row['created_at']);
 }
 
+/** api_message_find() for the state route: a public id's row and the message id key in one query. */
+function api_message_state_find(string $id, int $organizationId): ?array {
+    if (api_message_is_public_id($id)) {
+        try {
+            $st = db()->prepare('SELECT m.*, UNIX_TIMESTAMP(m.created_at) AS created_epoch,
+                                        (SELECT svalue FROM ellsms_settings WHERE skey = ?) AS message_id_key
+                                   FROM ellsms_api_messages m WHERE m.public_id = ? AND m.organization_id = ?');
+            $st->execute([MESSAGE_ID_KEY_SETTING, $id, $organizationId]);
+            $row = $st->fetch();
+            if ($row) {
+                message_id_key($row['message_id_key'] !== null ? (string)$row['message_id_key'] : null);
+                return $row;
+            }
+        } catch (PDOException) {
+            // public_id is not migrated yet
+        }
+    }
+    return api_message_find($id, $organizationId, true);
+}
+
 /** The transport rows linked to one API message (app/ApiMessageIds.php); empty when it has none. */
 function api_message_state_linked_rows(int $apiMessageId): array {
+    try {
+        $st = db()->prepare("SELECT a.id, a.destination, a.status, a.delivery_status, a.delivered_at, a.delivery_checked_at, a.attempted_at,
+                                    UNIX_TIMESTAMP(a.attempted_at) AS created_epoch, UNIX_TIMESTAMP(a.delivered_at) AS delivered_epoch,
+                                    UNIX_TIMESTAMP(a.delivery_checked_at) AS checked_epoch
+                               FROM ellsms_api_message_attempts l JOIN ellsms_message_attempts a ON a.id = l.attempt_id
+                              WHERE l.api_message_id = ?");
+        $st->execute([$apiMessageId]);
+        return $st->fetchAll();
+    } catch (PDOException) {
+        // The link table is not migrated yet: the lookup below finds that out and answers "none".
+    }
     $ids = api_message_attempt_ids($apiMessageId);
     if ($ids === []) return [];
     $in = implode(',', array_fill(0, count($ids), '?'));
@@ -537,7 +576,7 @@ function api_handle_messages_state(array $ctx): void {
         return;
     }
     // By the random public id, or — for a send from before public ids — by its row id (app/ApiMessageIds.php).
-    $message = api_message_find((string)$id, (int)$principal['organization_id'], true);
+    $message = api_message_state_find((string)$id, (int)$principal['organization_id']);
     if (!$message) {
         // Identical to "doesn't exist" for another organization's id, as GET /messages/{id}.
         ApiResponse::error(404, ApiResponse::CODE_NOT_FOUND, 'Message not found.');

@@ -31,6 +31,9 @@
 
 declare(strict_types=1);
 
+/** last_used_at / last_used_ip_hash are rewritten at most this often per key. */
+const API_KEY_TOUCH_SECONDS = 60;
+
 const API_KEY_PREFIX_BYTES = 6;   // 12 hex chars
 const API_KEY_SECRET_BYTES = 32;  // 256 bits
 
@@ -204,7 +207,9 @@ function api_key_authenticate(string $rawAuthorizationValue): ?array {
         return null;
     }
 
-    $st = db()->prepare('SELECT * FROM ellsms_api_keys WHERE key_prefix = ?');
+    $st = db()->prepare('SELECT k.*, o.status AS organization_status, TIMESTAMPDIFF(SECOND, k.last_used_at, NOW()) AS last_used_age
+                           FROM ellsms_api_keys k LEFT JOIN ellsms_organizations o ON o.id = k.organization_id
+                          WHERE k.key_prefix = ?');
     $st->execute([$parsed['prefix']]);
     $row = $st->fetch();
     if (!$row) {
@@ -228,16 +233,19 @@ function api_key_authenticate(string $rawAuthorizationValue): ?array {
     }
 
     $organizationId = (int)$row['organization_id'];
-    $orgStatus = organization_status($organizationId);
+    $orgStatus = $row['organization_status'];
     if ($orgStatus === null || $orgStatus === 'disabled') {
         return null;
     }
 
     // Best-effort bookkeeping — never let a failure here (e.g. a read-only replica momentarily
-    // rejecting a write) block an otherwise-valid authentication.
+    // rejecting a write) block an otherwise-valid authentication. Once a minute is enough: written on
+    // every request, this one row made all concurrent requests of a key wait for each other.
     try {
-        db()->prepare('UPDATE ellsms_api_keys SET last_used_at = NOW(), last_used_ip_hash = ? WHERE id = ?')
-            ->execute([hash('sha256', client_ip()), $row['id']]);
+        if ($row['last_used_age'] === null || (int)$row['last_used_age'] >= API_KEY_TOUCH_SECONDS) {
+            db()->prepare('UPDATE ellsms_api_keys SET last_used_at = NOW(), last_used_ip_hash = ? WHERE id = ?')
+                ->execute([hash('sha256', client_ip()), $row['id']]);
+        }
     } catch (Throwable $e) {
         Logger::warning('api_key.last_used_update_failed', ['api_key_id' => $row['id'], 'exception' => $e]);
     }

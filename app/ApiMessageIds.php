@@ -232,10 +232,13 @@ const MESSAGE_ID_KEY_SETTING = 'message_id_key';
  * is created here on first use — but never inside a database transaction: a key written in a
  * transaction that later rolls back would be gone while this process had already made ids with it.
  * In that case there is simply no id yet (callers fall back to the old reference).
+ *
+ * $known: the setting's value when the caller has just read it with another query.
  */
-function message_id_key(): ?string {
+function message_id_key(?string $known = null): ?string {
     static $key = null;
     if ($key !== null) return $key;
+    if ($known !== null && strlen($known) === 64 && ctype_xdigit($known)) return $key = hex2bin($known);
     try {
         $hex = setting_fresh(MESSAGE_ID_KEY_SETTING);
         if ($hex === null) {

@@ -36,7 +36,7 @@
         maintenance-on maintenance-off maintenance-status \
         release-preflight release-plan release-apply \
         api-keys-status webhooks-status webhook-retry-failed \
-        webhook-prune-dry-run webhook-prune webhook-worker-once number-forward-worker-once ai-worker-once idempotency-prune-dry-run idempotency-prune \
+        smpp-backlog smpp-backlog-start smpp-backlog-run smpp-backlog-drop webhook-prune-dry-run webhook-prune webhook-worker-once number-forward-worker-once ai-worker-once idempotency-prune-dry-run idempotency-prune \
         billing-backfill billing-backfill-dry-run billing-plans subscription-integrity-check \
         subscription-lifecycle subscription-lifecycle-dry-run usage-status usage-reconcile usage-reconcile-apply \
         sms-pricing-integrity-check sms-pricing-status sms-pricing-status-json sms-price-simulate \
@@ -160,6 +160,7 @@ help:
 	@echo "  make webhooks-status      read-only: webhook delivery queue depth + disabled endpoints"
 	@echo "  make webhook-retry-failed ID=<delivery_id>  MUTATION: requeue one failed/dead_letter delivery"
 	@echo "                            (same event identity -- never mints a new event, see STEP 54)"
+	@echo "  make smpp-backlog         read-only: state of the old SMPP receipts; -start, -run MINUTES=600, -drop clear them (docs/smpp-gateway.md)"
 	@echo "  make webhook-prune-dry-run  read-only: reports which delivery/event rows retention would delete"
 	@echo "  make webhook-prune        MUTATION: deletes them (dead_letter rows kept unless DEAD_LETTER=1)"
 	@echo "  make webhook-worker-once  run one webhook-delivery pass in a throwaway container"
@@ -850,6 +851,18 @@ webhook-retry-failed:
 # Read-only. Reports which terminal delivery rows (and now-orphaned event rows) retention would
 # delete -- deletes nothing. dead_letter rows are excluded unless DEAD_LETTER=1 (STEP 55: preserve
 # unresolved dead-letter items long enough for operations).
+smpp-backlog:
+	docker compose run --rm worker php cron/smpp-events-backlog.php
+
+smpp-backlog-start:
+	docker compose run --rm worker php cron/smpp-events-backlog.php --start
+
+smpp-backlog-run:
+	docker compose run --rm worker php cron/smpp-events-backlog.php --run --minutes=$(or $(MINUTES),60)
+
+smpp-backlog-drop:
+	docker compose run --rm worker php cron/smpp-events-backlog.php --drop
+
 webhook-prune-dry-run:
 	docker compose run --rm worker php cron/webhook-prune.php --dry-run $(if $(DEAD_LETTER),--include-dead-letter)
 
