@@ -1,7 +1,8 @@
 <?php
 /**
- * Telegram user-account service — platform admin: switch, prices, default limits, per-customer
- * activation and limits, the worker's health, every connected account, and recent sends.
+ * Telegram user-account service — platform admin: switch, default limits, per-customer activation and
+ * limits, the worker's health, every connected account, and recent sends. Prices are edited on
+ * /telegram-tariffs.php; saving here never touches them.
  */
 require_once __DIR__ . '/../app/bootstrap.php';
 $me = require_admin();
@@ -29,7 +30,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'settings') {
         set_setting('tg_enabled', !empty($_POST['tg_enabled']) ? '1' : '0');
         foreach ([
-            'tg_price_text' => [0, null], 'tg_price_media' => [0, null], 'tg_price_check' => [0, null],
             'tg_default_max_accounts' => [1, 50], 'tg_default_daily_send' => [1, 100000], 'tg_default_daily_check' => [1, 100000],
             'tg_default_interval' => [3, 3600], 'tg_promo_warn_threshold' => [1, 100000],
         ] as $key => [$min, $max]) {
@@ -48,15 +48,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('/telegram-admin.php');
         }
         db()->prepare('INSERT INTO ellsms_tg_user_settings
-                         (user_id, enabled, max_accounts, daily_send_limit, daily_check_limit, min_interval_seconds, price_text, price_media, price_check, note, updated_by, updated_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                         (user_id, enabled, max_accounts, daily_send_limit, daily_check_limit, min_interval_seconds, note, updated_by, updated_at)
+                       VALUES (?,?,?,?,?,?,?,?,?)
                        ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), max_accounts = VALUES(max_accounts), daily_send_limit = VALUES(daily_send_limit),
-                         daily_check_limit = VALUES(daily_check_limit), min_interval_seconds = VALUES(min_interval_seconds), price_text = VALUES(price_text),
-                         price_media = VALUES(price_media), price_check = VALUES(price_check), note = VALUES(note), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)')
+                         daily_check_limit = VALUES(daily_check_limit), min_interval_seconds = VALUES(min_interval_seconds),
+                         note = VALUES(note), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)')
             ->execute([
                 $targetId, !empty($_POST['enabled']) ? 1 : 0,
                 $intField('max_accounts', 1, 50), $intField('daily_send_limit', 1, 100000), $intField('daily_check_limit', 1, 100000),
-                $intField('min_interval_seconds', 3, 3600), $intField('price_text'), $intField('price_media'), $intField('price_check'),
+                $intField('min_interval_seconds', 3, 3600),
                 mb_substr(trim((string)($_POST['note'] ?? '')), 0, 255) ?: null, (int)$me['id'], tg_now(),
             ]);
         audit((int)$me['id'], 'telegram.user_settings', 'user=' . $targetId . ' enabled=' . (!empty($_POST['enabled']) ? 1 : 0));
@@ -145,11 +145,7 @@ require __DIR__ . '/../app/views/header.php';
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="settings">
     <p><label><input type="checkbox" name="tg_enabled" value="1"<?= tg_setting('tg_enabled', '0') === '1' ? ' checked' : '' ?>> سرویس فعال باشد</label></p>
-    <div class="toolbar">
-      <label>هزینه‌ی پیام متنی (ریال) <input type="number" min="0" name="tg_price_text" class="ltr" value="<?= $defaults['price_text'] ?>"></label>
-      <label>هزینه‌ی پیام با تصویر/فایل (ریال) <input type="number" min="0" name="tg_price_media" class="ltr" value="<?= $defaults['price_media'] ?>"></label>
-      <label>هزینه‌ی بررسی هر شماره (ریال) <input type="number" min="0" name="tg_price_check" class="ltr" value="<?= $defaults['price_check'] ?>"></label>
-    </div>
+    <p class="hint">تعرفه‌ی فعلی (ریال): پیام متنی <b><?= to_persian_digits(number_format($defaults['price_text'])) ?></b> · با تصویر/فایل <b><?= to_persian_digits(number_format($defaults['price_media'])) ?></b> · بررسی هر شماره <b><?= to_persian_digits(number_format($defaults['price_check'])) ?></b> — <a href="/telegram-tariffs.php">تغییر در «تعرفه‌ی تلگرام»</a></p>
     <div class="toolbar">
       <label>پیش‌فرض تعداد اکانت <input type="number" min="1" max="50" name="tg_default_max_accounts" class="ltr" value="<?= $defaults['max_accounts'] ?>"></label>
       <label>پیش‌فرض ارسال روزانه‌ی هر اکانت <input type="number" min="1" name="tg_default_daily_send" class="ltr" value="<?= $defaults['daily_send_limit'] ?>"></label>
@@ -172,11 +168,11 @@ require __DIR__ . '/../app/views/header.php';
       <label>نام کاربری یا شناسه <input type="text" name="user_ref" class="ltr" required value="<?= e($editUsername) ?>"></label>
       <label><input type="checkbox" name="enabled" value="1"<?= ($editRow === null || (int)$editRow['enabled'] === 1) ? ' checked' : '' ?>> سرویس برای این کاربر فعال باشد</label>
     </div>
-    <p class="hint">هر فیلد خالی یعنی «همان پیش‌فرض بالا».</p>
+    <p class="hint">هر فیلد خالی یعنی «همان پیش‌فرض بالا». قیمت اختصاصی هر کاربر در <a href="/telegram-tariffs.php<?= $editUserId > 0 ? '?user=' . $editUserId : '' ?>#users">تعرفه‌ی تلگرام</a> تعیین می‌شود.</p>
     <div class="toolbar">
       <?php foreach ([
           'max_accounts' => 'تعداد اکانت', 'daily_send_limit' => 'ارسال روزانه‌ی هر اکانت', 'daily_check_limit' => 'بررسی روزانه‌ی هر اکانت',
-          'min_interval_seconds' => 'فاصله‌ی بین پیام‌ها (ثانیه)', 'price_text' => 'هزینه‌ی پیام متنی', 'price_media' => 'هزینه‌ی پیام با فایل', 'price_check' => 'هزینه‌ی بررسی',
+          'min_interval_seconds' => 'فاصله‌ی بین پیام‌ها (ثانیه)',
       ] as $field => $label): ?>
         <label><?= e($label) ?> <input type="number" min="0" name="<?= $field ?>" class="ltr" style="width:110px" value="<?= $editRow !== null && $editRow[$field] !== null ? (int)$editRow[$field] : '' ?>"></label>
       <?php endforeach; ?>
@@ -247,6 +243,7 @@ require __DIR__ . '/../app/views/header.php';
 
 <div class="card" style="margin-top:18px">
   <h2>آخرین ارسال‌ها</h2>
+  <p class="hint"><a href="/telegram-report.php">گزارش کامل همه‌ی پیام‌ها</a></p>
   <div class="table-wrap">
   <table>
     <tr><th>#</th><th>کاربر</th><th>نوع</th><th>منبع</th><th>گیرندگان</th><th>ارسال‌شده</th><th>وضعیت</th><th>زمان</th></tr>

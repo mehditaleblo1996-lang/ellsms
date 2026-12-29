@@ -6,7 +6,14 @@ Customers connect **their own Telegram accounts** to the panel, then use them to
 - **send messages**: OTP codes, notifications or (with a warning) promotions, as text and/or one photo or file (`/telegram/send`),
 - **follow delivery**: every message goes queued → sent → **read**, or failed with a reason. Reports can be downloaded as CSV, and the same states are exposed through the public API and webhooks.
 
-Platform admins switch the service on, set prices and limits, and choose which customers may use it (`/admin/telegram`); customers connect accounts on `/telegram/accounts`.
+| Page | Who | What |
+|---|---|---|
+| `/telegram/accounts` «اکانت‌های تلگرام» | customer | connect and disconnect accounts |
+| `/telegram/send` «ارسال با تلگرام» | customer | new send, and one send's messages |
+| `/telegram/check` «بررسی شماره‌ها در تلگرام» | customer | which numbers have Telegram |
+| `/telegram/report` «گزارش تلگرام» | customer, admin | every message of every send ([Report](#report-گزارش-تلگرام)) |
+| `/admin/telegram` «سرویس تلگرام» | admin | switch, limits, which customers may use it, accounts, health |
+| `/admin/telegram/tariffs` «تعرفه‌ی تلگرام» | admin | prices ([Tariff](#tariff-تعرفه‌ی-تلگرام)) |
 
 ## Architecture
 
@@ -26,6 +33,34 @@ Platform admins switch the service on, set prices and limits, and choose which c
 - Schema: `db/migrations/2026_11_01_telegram_user_service.sql`.
 - Money uses the same pattern as Bale. When a campaign or lookup is created, `price × units` is reserved in the wallet (`telegram_campaign` / `telegram_lookup` reservations). `tg_settle_pass()` commits the price of each unit that succeeded: a message that was sent or read, or a number that was checked (found or not found). When the job finishes or is cancelled, the rest is released. Failed, cancelled or interrupted units cost nothing. Platform admins pay nothing.
 - One API call (`POST /api/v1/telegram/messages`) creates a campaign with one recipient, so the API and the panel share one code path.
+
+## Report («گزارش تلگرام»)
+
+`/telegram/report` (`public/telegram-report.php`, queries in `app/TelegramReport.php`) lists the messages of all sends, from the panel and the API:
+
+- **Filters:** days (the last 30 by default, by the time the message was created, Tehran time), status, kind, source, and the recipient's number (whole or part of it).
+- **Totals:** messages, sent, read, failed, waiting, cancelled and cost. «ارسال‌شده» includes the read ones. The number checks done in the same days and their cost are shown next to them; only the days and the customer filter apply to those.
+- **Per day** table, the messages themselves (100 a page, each linked to its send), and a **CSV** of everything the filters match.
+- **Scope:** a customer sees only their own messages. An admin sees everyone's, can filter by customer (username or id), and gets a per-customer table (the 100 with the most messages).
+
+The page opens with the «ارسال با تلگرام» menu (`telegram_send` in `app/MenuAccess.php`): closing that menu for a user closes the report too.
+
+## Tariff («تعرفه‌ی تلگرام»)
+
+Three prices in rials, edited only on `/admin/telegram/tariffs` (`public/telegram-tariffs.php`):
+
+| Price | Default | Setting |
+|---|---|---|
+| text message | 10 | `tg_price_text` |
+| message with a photo or file | 20 | `tg_price_media` |
+| number check | 10 | `tg_price_check` |
+
+- **A customer's own tariff** (`ellsms_tg_user_settings.price_*`) overrides each price separately; a blank field means the default. «بازگشت به پیش‌فرض» clears all three. Zero means free.
+- Saving a tariff never changes the customer's switch or limits. A tariff can be set before the service is switched on for that customer.
+- **A change affects new sends and checks only.** Each campaign and check keeps the price it was created with (`price_each`).
+- Changes are written to the activity log (`telegram.tariff.default`, `telegram.tariff.user`).
+
+Neither page needs a new migration, job or setting.
 
 ## Security
 
@@ -73,8 +108,8 @@ Read receipts are tracked for 48 hours after sending (`TG_READ_WINDOW_HOURS`).
    TELEGRAM_PROXY=socks5://user:pass@host:1080
    ```
 2. Deploy. `./deploy.sh` applies the migration, builds `tg-worker` and starts it. Run only one instance.
-3. Open **مدیریت › سرویس تلگرام** (`/admin/telegram`). The status card should show the worker online and both keys set. Then switch the service on (it is **off** by default — until it is on, every page and the API answer «سرویس تلگرام خاموش است»), check the prices (defaults: text 10, media 20, check 10 rial) and the default limits.
-4. Under «فعال‌سازی برای کاربر», enable the service for each customer, optionally with their own limits and prices.
+3. Open **مدیریت › سرویس تلگرام** (`/admin/telegram`). The status card should show the worker online and both keys set. Then switch the service on (it is **off** by default — until it is on, every page and the API answer «سرویس تلگرام خاموش است») and check the default limits. Check the prices on «تعرفه‌ی تلگرام» (`/admin/telegram/tariffs`; defaults: text 10, media 20, check 10 rial).
+4. Under «فعال‌سازی برای کاربر», enable the service for each customer, optionally with their own limits. Give them their own prices on «تعرفه‌ی تلگرام».
 5. The customer connects an account under **تلگرام › اکانت‌های تلگرام** (phone → login code in their Telegram app → 2FA password if they have one).
 
 ## Troubleshooting
@@ -93,10 +128,15 @@ Read receipts are tracked for 48 hours after sending (`TG_READ_WINDOW_HOURS`).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/v1/telegram/accounts` | The caller's accounts, today's usage, and prices |
+| GET | `/api/v1/telegram/tariff` | The caller's own prices: `{price_text, price_media, price_check, unit}` |
+| GET | `/api/v1/telegram/report` | Totals, number checks and a per-day list. Query: `from`, `to` (Gregorian `YYYY-MM-DD`, Tehran days; the last 30 by default, at most 366), `status`, `kind`, `source`, `phone` |
+| GET | `/api/v1/telegram/messages` | The caller's messages, newest first. Same filters (no default range), plus `limit` (50, at most 200) and `after` (`meta.next_cursor` of the previous page) |
 | POST | `/api/v1/telegram/messages` | `{"to": "0912…", "text": "…", "kind": "otp"\|"notify"\|"promo", "account_id"?: n, "client_message_id"?: "…", "acknowledge_block_risk"?: true}` → **202** with the message, which starts as `queued` |
 | GET | `/api/v1/telegram/messages/{id}` | `status`: queued, sending, sent, read, failed, cancelled; `error_code` when failed |
 | POST | `/api/v1/telegram/lookups` | `{"phones": ["0912…", …]}` (≤ 5000) → 202 `{id, max_cost}` |
 | GET | `/api/v1/telegram/lookups/{id}` | progress + `results[]` with `has_telegram` true / false / null (not checked yet) |
+
+A key sees its own account's messages only, also when that account is a platform admin's. Prices can be read through the API but set only on the admin page.
 
 Webhook events (subscribe on `/webhooks.php`), each emitted once per message:
 
@@ -112,7 +152,7 @@ Error codes: `not_on_telegram`, `privacy_restricted`, `blocked`, `deactivated`, 
 
 ## Tests
 
-- `tests/Integration/TelegramUserServiceTest.php` (PHPUnit integration suite) covers the panel side: access, reservation and charging, acknowledgement, stuck/OTP rules, cancel, lookups, login limits, password sealing, and webhooks.
+- `tests/Integration/TelegramUserServiceTest.php` (PHPUnit integration suite) covers the panel side: access, reservation and charging, acknowledgement, stuck/OTP rules, cancel, lookups, login limits, password sealing, webhooks, the report (filters, scope, days, number checks), the tariff and their API routes.
 - `tg-worker/tests/test_worker.py` (`cd tg-worker && python -m unittest discover -s tests`) covers the worker side: crypto compatibility with PHP, error classification, and against a real database with a fake Telegram client: sending, the daily cap, OTP priority, flood handling, read sweep, and lookups with cache. Set `TG_TEST_DB_HOST` (and `_NAME/_USER/_PASS`) to the integration-test database.
 
 ## AI secretary on Telegram

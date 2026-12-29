@@ -65,7 +65,7 @@ function tg_setting_int(string $key, int $default): int {
     return ($v !== null && is_numeric($v)) ? max(0, (int)$v) : $default;
 }
 
-/** Defaults an admin can change on /telegram-admin.php; a customer's own row overrides each one. */
+/** Defaults an admin can change on /telegram-admin.php (prices: /telegram-tariffs.php); a customer's own row overrides each one. */
 function tg_defaults(): array {
     return [
         'max_accounts'         => tg_setting_int('tg_default_max_accounts', 1),
