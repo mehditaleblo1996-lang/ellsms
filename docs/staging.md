@@ -67,15 +67,22 @@ Optional: `PROD_SSH=root@PRODUCTION_SERVER ops/staging/stage.sh files-sync` copi
 
 ### 3. Reverse proxy
 
-The app listens on port 8080 of the staging server, e.g. nginx:
+The two web containers listen on ports 8080 and 8081 of the staging server, e.g. nginx (`STAGE_SERVER_IP`
+is the server's own address, not `127.0.0.1`: `docs/zero-downtime-deploy.md`):
 
 ```nginx
+upstream ellsms_stage {
+    server STAGE_SERVER_IP:8080 max_fails=1 fail_timeout=10s;
+    server STAGE_SERVER_IP:8081 backup max_fails=0;
+}
 server {
     server_name stage.ellsms.ravixops.com;
     # listen 443 ssl; + certificate, as for production
     client_max_body_size 128m;
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://ellsms_stage;
+        proxy_connect_timeout 2s;
+        proxy_next_upstream error timeout;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -104,6 +111,9 @@ git checkout main && git merge staging && git push origin main
 and the image is rebuilt only when `docker/` changed. `./deploy.sh --full` forces the old
 rebuild-everything behaviour; `./deploy.sh --plan` shows what would be done. The first run after
 this script arrived is a full one (it has no record of the previous deploy yet).
+
+The stack has a second web container on `APP2_PORT` (8081); set another port in the staging `.env` if that
+one is taken (`docs/zero-downtime-deploy.md`).
 
 Staging's deploys are reported to the same Telegram chat as production's, marked «استیجینگ», with
 nothing to set; its alerts and tickets are not (`docs/telegram-messages.md`).

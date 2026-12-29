@@ -88,7 +88,7 @@ function health_watchdog_config(): array {
         'disk_paths' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_DISK_PATHS', 'app=/var/www/html,server=/hostfs')),
         'node_exporters' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_NODE_EXPORTERS', '')),
         'tcp_targets' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_TCP_TARGETS', '')),
-        'http_targets' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_HTTP_TARGETS', 'app=http://app/health,smpp-bridge=http://smpp-bridge:8090/health')),
+        'http_targets' => health_watchdog_named_list((string)env('HEALTH_WATCHDOG_HTTP_TARGETS', 'app=http://app/health,app2=http://app2/health,smpp-bridge=http://smpp-bridge:8090/health')),
         'network_timeout' => health_watchdog_env_int('HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS', 5, 1),
         'scheduler_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES', 10, 2),
         'queue_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_QUEUE_STALE_MINUTES', 15, 1),
@@ -450,9 +450,10 @@ function health_watchdog_check_http_targets(array $cfg, ?int &$appMs = null): ar
             || ($r['status'] === 503 && is_array($json = json_decode($r['body'], true)) && isset($json['checks']));
         $results[] = $alive
             ? health_watchdog_ok("http:{$name}", "سرویس «{$name}»")
-            : health_watchdog_fail("http:{$name}", 'critical', "سرویس «{$name}» پاسخ نمی‌دهد",
+            : health_watchdog_fail("http:{$name}", $name === 'app2' ? 'warning' : 'critical', "سرویس «{$name}» پاسخ نمی‌دهد",
                 "{$url} → " . ($r['status'] === 0 ? health_watchdog_short_error($r['error']) : "HTTP {$r['status']}")
-                . ($name === 'app' ? "\nپنل و API مشتری‌ها احتمالاً از دسترس خارج است." : ''));
+                . ($name === 'app' ? "\nپنل و API مشتری‌ها احتمالاً از دسترس خارج است." : '')
+                . ($name === 'app2' ? "\nکانتینر دوم وب است؛ سایت با app کار می‌کند، ولی تا درست نشود دیپلوی و خرابی app قطعی دارد." : ''));
     }
     return $results;
 }

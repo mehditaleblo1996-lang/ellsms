@@ -7,7 +7,7 @@ x-logging: &default-logging
     max-file: "5"
 
 services:
-  app:
+  app: &app_override
     logging: *default-logging
     environment:
       MFA_MASTER_KEY: ${MFA_MASTER_KEY:-}
@@ -22,6 +22,9 @@ services:
       AUDIT_MONGO_URI: "mongodb://${AUDIT_MONGO_USERNAME:-ellsms_audit}:${AUDIT_MONGO_PASSWORD:?set AUDIT_MONGO_PASSWORD in .env}@mongo:27017/${AUDIT_MONGO_DATABASE:-ellsms_audit}?authSource=admin"
     depends_on:
       - mongo
+
+  # The second web container needs exactly the same settings.
+  app2: *app_override
 
   worker:
     logging: *default-logging

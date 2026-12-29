@@ -173,7 +173,7 @@ health probing never ran in a `docker compose up` deployment before this fix.
 ### Deploy
 
 9. Checkout the release tag: `git fetch --tags && git checkout ellsms-prod-ready-2026-08-25`
-10. Build/update containers: `docker compose build && docker compose up -d app`
+10. Build/update containers: `docker compose build && docker compose up -d app`, then `docker compose up -d app2` once `app` answers `/health` (docs/zero-downtime-deploy.md)
 11. Apply migrations using the project-standard command: `make db-integrity-check` (preflight) then
     `make db-migrations-apply` — never auto-applied on container startup, this remains an explicit
     step
