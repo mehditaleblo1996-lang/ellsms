@@ -32,6 +32,18 @@ function mobile_change_mask(string $mobile): string {
     return substr($local, 0, 4) . '***' . substr($local, -4);
 }
 
+/**
+ * Records who changed what: ellsms_audit_log, and «لاگ فعالیت‌ها» (/logs.php), whose row carries the actor's
+ * name, IP and time by itself.
+ */
+function contact_change_log(string $action, int $actorId, int $userId, string $old, string $new): void {
+    audit($actorId, $action, ($actorId !== $userId || str_starts_with($action, 'user.') ? "#{$userId} " : '') . $old . ' -> ' . $new);
+    if (function_exists('audit_mongo_event')) {
+        // Not 'old'/'new': audit_redact_key() blanks every key containing 'new'.
+        audit_mongo_event($action, ['request' => ['target_user_id' => $userId, 'before' => $old, 'after' => $new]], true);
+    }
+}
+
 /** Writes the number and cancels sign-in codes already sent to the previous one. */
 function account_mobile_set(int $userId, string $mobile): void {
     backend_update_user_mobile($userId, $mobile);
@@ -128,7 +140,7 @@ function mobile_change_confirm(int $userId, string $code): array {
         Logger::error('account.mobile_change_failed', ['user_id' => $userId, 'exception' => $e]);
         return [false, 'ذخیره‌ی شماره ممکن نشد؛ با پشتیبانی تماس بگیرید.'];
     }
-    audit($userId, 'mobile.change', $pending['old'] . ' -> ' . $pending['new']);
+    contact_change_log('mobile.change', $userId, $userId, $pending['old'], $pending['new']);
     Logger::info('account.mobile_changed', ['user_id' => $userId]);
     return [true, 'شماره موبایل حساب به ' . mobile_change_mask($pending['new']) . ' تغییر کرد.'];
 }
@@ -149,7 +161,29 @@ function mobile_change_by_admin(int $adminId, int $userId, string $newRaw): arra
         Logger::error('account.mobile_change_failed', ['user_id' => $userId, 'actor_id' => $adminId, 'exception' => $e]);
         return [false, 'ذخیره‌ی شماره در سامانه‌ی مرکزی ممکن نشد.'];
     }
-    audit($adminId, 'user.mobile_change', "#{$userId} {$old} -> {$new}");
+    contact_change_log('user.mobile_change', $adminId, $userId, $old, $new);
     Logger::info('user.mobile_changed', ['actor_id' => $adminId, 'target_id' => $userId]);
     return [true, 'شماره موبایل حساب تغییر کرد.'];
+}
+
+/**
+ * A platform admin sets $userId's e-mail address. The caller has already checked who may.
+ *
+ * @return array{0:bool,1:string} [ok, message for the admin]
+ */
+function email_change_by_admin(int $adminId, int $userId, string $newRaw): array {
+    $new = trim($newRaw);
+    if (strlen($new) > 190 || filter_var($new, FILTER_VALIDATE_EMAIL) === false) return [false, 'ایمیل معتبر نیست. نمونه: name@example.com'];
+    $old = (string)(backend_find_user_by_id($userId)['email'] ?? '');
+    if ($new === $old) return [false, 'این ایمیل همین حالا ایمیل این حساب است.'];
+    try {
+        backend_update_user_email($userId, $new);
+    } catch (PDOException $e) {
+        if ((string)$e->getCode() === '23000') return [false, 'این ایمیل برای حساب دیگری ثبت شده است.'];
+        Logger::error('account.email_change_failed', ['user_id' => $userId, 'actor_id' => $adminId, 'exception' => $e]);
+        return [false, 'ذخیره‌ی ایمیل در سامانه‌ی مرکزی ممکن نشد.'];
+    }
+    contact_change_log('user.email_change', $adminId, $userId, $old, $new);
+    Logger::info('user.email_changed', ['actor_id' => $adminId, 'target_id' => $userId]);
+    return [true, 'ایمیل حساب تغییر کرد.'];
 }

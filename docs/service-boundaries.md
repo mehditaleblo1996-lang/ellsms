@@ -17,13 +17,13 @@ history and validation evidence.
 
 | Table | Written by | Read by ELLSMS through |
 |---|---|---|
-| `user_` | the backend platform (account creation, password, active/deleted state) — **and** ELLSMS: password and mobile (§3), and its legacy compatibility write (§4) | `app/Backend/identity.php` |
+| `user_` | the backend platform (account creation, password, active/deleted state) — **and** ELLSMS: password, mobile and email (§3), and its legacy compatibility write (§4) | `app/Backend/identity.php` |
 | `domain` | the backend platform | `app/Backend/identity.php` (`backend_list_domains()` — the only read anywhere) |
 | `outbound_message` | the backend platform's `/api/messages/send` endpoint only | `app/Backend/messages.php` |
 | `inbound_message` | the backend platform's own `/mo` (inbound SMS) and delivery-report endpoints only | `app/Backend/messages.php` |
 
 ELLSMS never writes `outbound_message` or `inbound_message` at all (see §7, Invariant E). The one
-exceptions across all four tables are on `user_`: `password` and `mobile` (§3) and `currentcredit` (§4).
+exceptions across all four tables are on `user_`: `password`, `mobile` and `email` (§3) and `currentcredit` (§4).
 
 ## 2. Approved boundary exceptions
 
@@ -57,6 +57,7 @@ behavior.
 | `backend_find_user_login_state_by_id()` | `verify-2fa.php` |
 | `backend_user_password_hash()` / `backend_update_user_password()` | `profile.php` (self-service), `users.php` (admin reset) — the only two places `user_.password` is ever written from ELLSMS |
 | `backend_update_user_mobile()` | `account_mobile_set()` in `app/MobileChange.php` ([change-mobile.md](change-mobile.md)) — the only place `user_.mobile` is written from ELLSMS |
+| `backend_update_user_email()` | `email_change_by_admin()` in `app/MobileChange.php` — the only place `user_.email` is written from ELLSMS |
 | `backend_find_user_id_by_username()` | `organizations.php` (add member), `users.php` (grant access) |
 | `backend_usernames_by_ids()` / `backend_users_by_ids()` | every admin-table/report/list page that displays a username next to an ELLSMS-owned row (tickets, schedules, autoreply rules, bulk jobs, number assignment, organization membership, reports) |
 | `backend_list_users_summary()` | reports.php's admin filter dropdown |

@@ -34,6 +34,9 @@ $eventFa = static function (string $event): string {
         'auth.login_failed' => 'ورود ناموفق',
         'auth.logout' => 'خروج',
         'account.password_change_attempt' => 'تغییر رمز عبور',
+        'mobile.change' => 'تغییر شماره موبایل توسط کاربر',
+        'user.mobile_change' => 'تغییر موبایل کاربر توسط مدیر',
+        'user.email_change' => 'تغییر ایمیل کاربر توسط مدیر',
         default => $event,
     };
 };
