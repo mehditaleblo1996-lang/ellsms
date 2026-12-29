@@ -154,6 +154,8 @@ docker compose up -d --no-deps --build api-monitor-collector api-monitor-reader
 
 ## ۵. هشدار اختیاری
 
+هشدار تلگرامِ «کند بودن API برای یک مشتری» جداست، با روشن‌بودن همین overlay خودکار کار می‌کند و به cron نیاز ندارد: [customer-latency-alerts](customer-latency-alerts.md).
+
 پیش‌فرض خاموش است. پس از تأیید مدیر و تنظیم مقصد هشدار استیج، در env استیج `API_MONITOR_ALERTS_ENABLED=1` و آستانه‌های `API_MONITOR_ALERT_MIN_REQUESTS=100` و `API_MONITOR_ALERT_ERROR_PERCENT=10` را تنظیم کنید؛ app را recreate کنید. سپس فقط در همان سرور با cron هر دقیقه `cd /opt/ellsms-stage && docker compose exec -T app php cron/api-monitor-alerts.php` اجرا شود. هشدارهای قطع ارتباط پایدار، نسبت 429 و 5xx از سیستم incident داخلی استفاده می‌کنند؛ داده خام، IP و کلید ارسال نمی‌شود. فعال‌سازی ارسال واقعی نیاز به تصمیم جداگانه مدیر دارد. هیچ پیام واقعی در تست این ماژول ارسال نمی‌شود.
 
 ## نتایج تست ایزوله (داده کاملاً مصنوعی)

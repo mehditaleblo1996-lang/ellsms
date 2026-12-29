@@ -142,11 +142,11 @@ docker compose config --quiet
 ```
 هنگامی که آماده فعال‌سازی هستید (app نیز recreate می‌شود؛ در زمان مناسب اجرا کنید):
 ```bash
-docker compose up -d --build app api-monitor-db api-monitor-reader api-monitor-collector
+docker compose up -d --build app health-watchdog api-monitor-db api-monitor-reader api-monitor-collector
 docker compose ps api-monitor-db api-monitor-reader api-monitor-collector app
 docker compose logs --tail=30 api-monitor-collector
 ```
-به پنل مدیر `/admin/api-monitor` بروید. از همین لحظه می‌خواند، لاگ قبلی بارگیری نمی‌شود. هر رکورد تکمیل HTTP است، نه تعداد پیامک یا تحویل. صفر تنها در ثانیه پوشش معتبر معنی دارد؛ قطع اتصال مقدار نامعلوم است. هشدارها پیش‌فرض خاموش‌اند.
+به پنل مدیر `/admin/api-monitor` بروید. از همین لحظه می‌خواند، لاگ قبلی بارگیری نمی‌شود. هر رکورد تکمیل HTTP است، نه تعداد پیامک یا تحویل. صفر تنها در ثانیه پوشش معتبر معنی دارد؛ قطع اتصال مقدار نامعلوم است. هشدارهای 429 و 5xx پیش‌فرض خاموش‌اند؛ هشدار تلگرامِ کندی API برای هر مشتری با روشن‌شدن همین overlay فعال می‌شود ([customer-latency-alerts](customer-latency-alerts.md)).
 
 توقف جمع‌آوری بدون پاک کردن تاریخچه: `docker compose stop api-monitor-collector`. برای غیرفعال‌کردن پنل، overlay اختیاری و پروفایل مرتبط را از env بردارید و app را طبق رویه جاری recreate کنید. هرگز `down -v` نزنید.
 

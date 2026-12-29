@@ -35,6 +35,7 @@ final class DeployScriptTest extends TestCase
         file_put_contents($this->dir . '/bin/docker', "#!/usr/bin/env bash\n"
             . "echo \"\$*\" >> '{$this->log}'\n"
             . "if [ \"\$*\" = 'compose ps --status running --services' ]; then cat '{$this->dir}/running' 2>/dev/null; fi\n"
+            . "if [ \"\$*\" = 'compose config --services' ]; then cat '{$this->dir}/services' 2>/dev/null; exit 0; fi\n"
             // Web containers: `compose up -d X` gives X a new id when `recreate` exists; X answers /health unless unhealthy_X exists.
             . "case \"\$*\" in 'compose ps -q '*) echo \"\${@: -1}\"; exit 0 ;; 'inspect '*) cat '{$this->dir}/id_'\"\${@: -1}\" 2>/dev/null; exit 0 ;; esac\n"
             . "case \"\$*\" in *127.0.0.1/health*) [ ! -f '{$this->dir}/unhealthy_'\$4 ]; exit ;; esac\n"
@@ -235,6 +236,15 @@ final class DeployScriptTest extends TestCase
         [, $calls] = $this->deploy();
         $this->assertContains('compose build smpp-bridge', $calls);
         $this->assertSame([], preg_grep('/restart|build app|db-migrate/', $calls), implode("\n", $calls));
+
+        // The API monitor is an optional overlay: without it there is no such service to build.
+        $this->push(['ops/api-monitor/reader.py']);
+        [, $calls] = $this->deploy();
+        $this->assertSame([], preg_grep('/^compose build/', $calls), implode("\n", $calls));
+        file_put_contents($this->dir . '/services', "app\napi-monitor-reader\napi-monitor-collector\n");
+        $this->push(['ops/api-monitor/reader.py']);
+        [, $calls] = $this->deploy();
+        $this->assertContains('compose build api-monitor-reader api-monitor-collector', $calls);
     }
 
     /** Position of the one call that starts with $prefix. */
