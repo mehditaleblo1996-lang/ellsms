@@ -1,4 +1,4 @@
-# Changing an account's mobile number («تغییر شماره موبایل»)
+# Changing an account's mobile number and e-mail («تغییر شماره موبایل»)
 
 An account's mobile is where its sign-in codes (two-step sign-in) go, and its low-credit and subscription
 alerts unless «موبایل اعلان» is set. A platform admin's number also gets new sign-up notices when
@@ -37,18 +37,23 @@ admin corrects it as below.
 The waiting request is kept in the user's session only. The SMS is sent and paid for by the system account
 ([system-account.md](system-account.md)), and is sent even when that account has no credit.
 
-## By a platform admin — «کاربران» ← the user ← «حساب و اعتبار» (`/users.php?edit=<id>`)
+## By a platform admin — «کاربران» ← the user (`/users.php?edit=<id>`)
 
-Card «تغییر شماره موبایل» (quick action «تغییر موبایل»; POST `do=mobile`): saved at once, **without a code**,
-for any account including the admin's own. This is the way out for someone who lost their SIM card.
+The pencil beside **«موبایل»** and **«ایمیل»** in the profile card opens a small form over the page and saves in
+place, without reloading it (POST `do=mobile` / `do=email` with `value`; `ajax=1` answers JSON). Saved at once,
+**without a code**, for any account including the admin's own. This is the way out for someone who lost their
+SIM card. An e-mail address the central platform already has for another account is refused if its `email`
+column is unique. Users cannot change their e-mail themselves.
 
 ## Both
 
 - Sign-in codes already sent to the previous number stop working.
-- Audited with the old and new number: `mobile.change` (user), `user.mobile_change` (admin).
+- **Who changed it** is recorded with the old and new value, in `ellsms_audit_log` and in «لاگ فعالیت‌ها»
+  (`/logs.php`: who, IP, time; `before` and `after` under «جزئیات درخواست»): `mobile.change` (user),
+  `user.mobile_change` and `user.email_change` (admin). Filter by «نوع رویداد» to list them.
 - Two accounts may have the same number, as before.
 - `user_` belongs to the central platform: anything else that reads `user_.mobile` sees the new number too, and
-  the panel's database user needs `UPDATE` on it (it already updates `password` and `currentcredit` there).
+  the panel's database user needs `UPDATE` on it and on `email` (it already updates `password` and `currentcredit` there).
 - In «گزارش ارسال» ← «پیامک‌های سامانه», the customer filter matches by the **current** number, so codes and
   alerts sent to the previous number are found there only without the filter.
 

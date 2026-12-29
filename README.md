@@ -384,12 +384,13 @@ switches that save on change. In the accounts list a user disabled with «لغو
 «غیرفعال» and is enabled again with «فعال‌سازی دوباره»; a suspended one shows «معلق». «ریست محدودیت ورود» lets a user locked out by too many codes or wrong passwords in again with one click. Admin-only; no migration of its own, no API route. See
 [`docs/user-admin-header.md`](docs/user-admin-header.md).
 
-## Changing a mobile number (تغییر شماره موبایل)
+## Changing a mobile number or e-mail (تغییر شماره موبایل)
 
 Once an admin switches it on in «تنظیمات» ← «تغییر شماره موبایل» (setting `mobile_change_enabled`, off by
 default), every user, admin or not, changes their own number on «حساب کاربری» ← «امنیت» (`/profile.php#security`) with a
-code texted to the **current** number. A platform admin sets any account's number on `/users.php?edit=<id>`
-without a code, whatever the setting. No migration or API route. See [`docs/change-mobile.md`](docs/change-mobile.md).
+code texted to the **current** number. A platform admin edits any account's number and e-mail
+in place on `/users.php?edit=<id>` (pencil beside the value) without a code, whatever the setting; «لاگ فعالیت‌ها» shows who
+changed what. No migration or API route. See [`docs/change-mobile.md`](docs/change-mobile.md).
 
 ## Login model
 

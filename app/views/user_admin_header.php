@@ -108,7 +108,6 @@ $uhSwitch = static function (array $row) use ($uhId): void { ?>
       <?php endif; ?>
       <a class="btn btn-sm" href="#account" data-jump="uh-credit"><?= panel_icon('wallet') ?> تغییر اعتبار</a>
       <a class="btn btn-sm" href="#account" data-jump="uh-password"><?= panel_icon('key') ?> رمز عبور</a>
-      <a class="btn btn-sm" href="#account" data-jump="uh-mobile"><?= panel_icon('phone') ?> تغییر موبایل</a>
       <form method="post" style="display:contents">
         <?= csrf_field() ?>
         <input type="hidden" name="do" value="login_limits_reset">
@@ -135,24 +134,29 @@ $uhSwitch = static function (array $row) use ($uhId): void { ?>
       <dt><?= panel_icon('send') ?> پیامک ارسال‌شده</dt>
       <dd><span class="num"><?= to_persian_digits(number_format($editSentCount)) ?></span></dd>
     </div>
-    <div class="uh-fact">
-      <dt><?= panel_icon('phone') ?> موبایل</dt>
+    <?php foreach (['mobile' => ['phone', 'موبایل', 'msisdn', 'tel', 20], 'email' => ['message', 'ایمیل', 'uh-ellipsis', 'email', 190]] as $uhField => [$uhIcon, $uhLabel, $uhClass, $uhInputMode, $uhMax]):
+      $uhValue = (string)($editUser[$uhField] ?? ''); ?>
+    <div class="uh-fact" data-contact>
+      <dt><?= panel_icon($uhIcon) ?> <?= $uhLabel ?> <button type="button" class="uh-copy" data-contact-edit aria-expanded="false" aria-label="ویرایش <?= $uhLabel ?>" data-tip="ویرایش"><?= panel_icon('edit') ?></button></dt>
       <dd class="uh-copyable">
-        <?php if ((string)$editUser['mobile'] !== ''): ?>
-          <span class="ltr msisdn"><?= e((string)$editUser['mobile']) ?></span>
-          <button type="button" class="uh-copy" data-copy="<?= e((string)$editUser['mobile']) ?>" aria-label="کپی موبایل" data-tip="کپی"><?= panel_icon('copy') ?></button>
-        <?php else: ?><span class="muted">ثبت نشده</span><?php endif; ?>
+        <span class="ltr <?= $uhClass ?>" data-contact-value title="<?= e($uhValue) ?>"<?= $uhValue === '' ? ' hidden' : '' ?>><?= e($uhValue) ?></span>
+        <span class="muted" data-contact-empty<?= $uhValue !== '' ? ' hidden' : '' ?>>ثبت نشده</span>
+        <button type="button" class="uh-copy" data-copy="<?= e($uhValue) ?>" aria-label="کپی <?= $uhLabel ?>" data-tip="کپی"<?= $uhValue === '' ? ' hidden' : '' ?>><?= panel_icon('copy') ?></button>
       </dd>
+      <form method="post" class="uh-edit" hidden>
+        <?= csrf_field() ?>
+        <input type="hidden" name="do" value="<?= $uhField ?>">
+        <input type="hidden" name="id" value="<?= $uhId ?>">
+        <input type="hidden" name="back" value="1">
+        <input type="text" name="value" class="ltr" inputmode="<?= $uhInputMode ?>" maxlength="<?= $uhMax ?>" value="<?= e($uhValue) ?>" aria-label="<?= $uhLabel ?> جدید" autocomplete="off" spellcheck="false" required>
+        <p class="uh-edit-error" role="alert" hidden></p>
+        <div class="uh-edit-actions">
+          <button class="btn btn-primary btn-sm"><?= panel_icon('check') ?> ذخیره</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-contact-cancel>انصراف</button>
+        </div>
+      </form>
     </div>
-    <div class="uh-fact">
-      <dt><?= panel_icon('message') ?> ایمیل</dt>
-      <dd class="uh-copyable">
-        <?php if ((string)($editUser['email'] ?? '') !== ''): ?>
-          <span class="ltr uh-ellipsis" title="<?= e((string)$editUser['email']) ?>"><?= e((string)$editUser['email']) ?></span>
-          <button type="button" class="uh-copy" data-copy="<?= e((string)$editUser['email']) ?>" aria-label="کپی ایمیل" data-tip="کپی"><?= panel_icon('copy') ?></button>
-        <?php else: ?><span class="muted">ثبت نشده</span><?php endif; ?>
-      </dd>
-    </div>
+    <?php endforeach; ?>
     <div class="uh-fact">
       <dt><?= panel_icon('link') ?> خط ارسال</dt>
       <dd>
