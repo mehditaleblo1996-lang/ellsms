@@ -27,6 +27,7 @@ require_once __DIR__ . '/../../app/backend.php';
 require_once __DIR__ . '/../../app/Api/Response.php';
 require_once __DIR__ . '/../../app/Api/Request.php';
 require_once __DIR__ . '/../../app/Api/Auth.php';
+require_once __DIR__ . '/../../app/Api/CounterBuffer.php';
 require_once __DIR__ . '/../../app/Api/RateLimit.php';
 require_once __DIR__ . '/../../app/Api/Router.php';
 require_once __DIR__ . '/../../app/Api/Handlers/Meta.php';
@@ -150,13 +151,22 @@ if (!$route['matched']) {
 // branch) is counted exactly once, regardless of which `exit` statement actually runs -- rather
 // than hand-instrumenting each of those branches individually and risking one being missed.
 $metricRoute = is_string($route['handler']) ? $route['handler'] : 'closure';
-register_shutdown_function(static function () use ($metricRoute, $metricMethod, $startedAt): void {
+// The delivery state routes are polled far more than anything else (docs/public-api.md «Speed»): one
+// round trip per query instead of two, and their counters go through a buffer.
+$isStateRoute = in_array($route['handler'], API_DELIVERY_STATE_HANDLERS, true);
+if ($isStateRoute) db()->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
+register_shutdown_function(static function () use ($metricRoute, $metricMethod, $startedAt, $isStateRoute): void {
     $statusCode = http_response_code();
     $statusBucket = is_int($statusCode) ? ((int)($statusCode / 100) . 'xx') : 'unknown';
     $durationMs = (microtime(true) - $startedAt) * 1000;
     Metrics::increment('api.request', 1, ['route' => $metricRoute, 'method' => $metricMethod, 'status' => $statusBucket]);
     Metrics::timing('api.request.duration', $durationMs, ['route' => $metricRoute]);
-    api_request_metric_record($metricRoute, $metricMethod, $statusBucket, $durationMs);
+    if ($isStateRoute) {
+        $label = "{$metricRoute}|{$metricMethod}|{$statusBucket}";
+        api_counters_add(['requests' => [$label => 1], 'duration_ms' => [$label => (int)round($durationMs)]]);
+    } else {
+        api_request_metric_record($metricRoute, $metricMethod, $statusBucket, $durationMs);
+    }
 });
 
 // Basic auth (API key as the password) only where the caller cannot send a Bearer token.
@@ -165,7 +175,7 @@ require_once __DIR__ . '/../../app/Observability/ApiMonitor.php';
 if ($principal !== null) api_monitor_emit_principal($principal);
 $authFailureCategory = $principal === null ? (ApiAuth::authorizationHeader() === null ? 'no_credentials' : 'invalid_credentials') : null;
 
-$rateLimit = api_rate_limit_check($principal);
+$rateLimit = api_rate_limit_check($principal, $isStateRoute);
 if (!$rateLimit['ok']) {
     header('Retry-After: ' . $rateLimit['retry_after']);
     Logger::warning('api.rate_limited', ['path' => $path, 'method' => $method, 'api_key_id' => $principal['api_key_id'] ?? null]);

@@ -48,13 +48,18 @@ function api_traffic_record(int $apiKeyId, int $organizationId, string $minuteAt
  * Fails open like rate_limit_hit(): a counting error (e.g. migration 2026_12_27_api_traffic.sql not
  * applied yet) must not stop customers' sends.
  */
-function api_rate_limit_alert_mode(array $principal): array {
+function api_rate_limit_alert_mode(array $principal, bool $buffered = false): array {
     $organizationId = (int)$principal['organization_id'];
     $now = time();
     $minuteAt = date('Y-m-d H:i:00', $now);
     try {
-        $keyCount = api_traffic_record((int)$principal['api_key_id'], $organizationId, $minuteAt);
         $planLimit = organization_limit($organizationId, Limits::API_REQUESTS_PER_MINUTE);
+        // Nothing depends on the exact count without a plan limit, so a state request only adds to the buffer.
+        if ($buffered && $planLimit === null) {
+            api_counters_add(['traffic' => [$minuteAt . '|' . (int)$principal['api_key_id'] . '|0|' . $organizationId => 1]]);
+            return ['ok' => true];
+        }
+        $keyCount = api_traffic_record((int)$principal['api_key_id'], $organizationId, $minuteAt);
         if ($planLimit === null) {
             return ['ok' => true];
         }
@@ -97,10 +102,11 @@ function api_effective_rate_limit(?array $principal): int {
 /**
  * Returns ['ok'=>true] or ['ok'=>false,'retry_after'=>int]. $principal is null for a request that
  * hasn't authenticated yet (or failed to) — such a request is only ever IP-limited.
+ * $buffered: count through app/Api/CounterBuffer.php where no limit depends on the count.
  */
-function api_rate_limit_check(?array $principal): array {
+function api_rate_limit_check(?array $principal, bool $buffered = false): array {
     if ($principal !== null && !api_rate_limit_enforced()) {
-        return api_rate_limit_alert_mode($principal);
+        return api_rate_limit_alert_mode($principal, $buffered);
     }
 
     $ipBucket = rate_limit_bucket('api', 'ip', client_ip());
