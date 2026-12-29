@@ -386,9 +386,10 @@ switches that save on change. In the accounts list a user disabled with «لغو
 
 ## Changing a mobile number (تغییر شماره موبایل)
 
-Every user, admin or not, changes their own number on «حساب کاربری» ← «امنیت» (`/profile.php#security`) with a
+Once an admin switches it on in «تنظیمات» ← «تغییر شماره موبایل» (setting `mobile_change_enabled`, off by
+default), every user, admin or not, changes their own number on «حساب کاربری» ← «امنیت» (`/profile.php#security`) with a
 code texted to the **current** number. A platform admin sets any account's number on `/users.php?edit=<id>`
-without a code. No migration, setting or API route. See [`docs/change-mobile.md`](docs/change-mobile.md).
+without a code, whatever the setting. No migration or API route. See [`docs/change-mobile.md`](docs/change-mobile.md).
 
 ## Login model
 
