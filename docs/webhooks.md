@@ -260,6 +260,12 @@ webhook deliveries, never a scheduled send. Uses the same atomic claim/lease pat
 job queue (bulk items) — safe to run multiple instances concurrently, and recovers automatically
 from a crashed worker's abandoned lease.
 
+Each pass sends up to `WEBHOOK_WORKER_BATCH_SIZE` deliveries (default 20) one after another, then sleeps
+`WORKER_POLL_INTERVAL_SECONDS` (8). The default is therefore at most about 200,000 deliveries a day; 200 is
+about 600,000 when customer endpoints answer in 100 ms. Do not go far above that: a pass that outlives its
+claim (`WEBHOOK_TIMEOUT_SECONDS` + 30 s) lets a second process, such as `make webhook-worker-once`, claim and
+send the same rows again.
+
 ## Plan enforcement (Phase 13)
 
 Where billing is enabled, webhooks are a plan-gated capability:
@@ -285,5 +291,6 @@ over-limit state explicitly. See `docs/plans-and-entitlements.md`.
 | `WEBHOOK_TIMEOUT_SECONDS` | `10` | Per-attempt HTTP timeout |
 | `WEBHOOK_MAX_ATTEMPTS` | `8` | Attempts before dead-lettering a retryable failure |
 | `WEBHOOK_MAX_RESPONSE_BYTES` | `4096` | Cap on captured response bytes (floor 256) |
+| `WEBHOOK_WORKER_BATCH_SIZE` | `20` | Deliveries per worker pass |
 | `WEBHOOK_DELIVERY_RETENTION_DAYS` | `30` | Terminal delivery row retention |
 | `WEBHOOK_EVENT_RETENTION_DAYS` | `90` | Orphaned event row retention |

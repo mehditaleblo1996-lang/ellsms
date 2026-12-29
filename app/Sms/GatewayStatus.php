@@ -79,6 +79,36 @@ function gateway_status_batch_size(): int {
 }
 
 /**
+ * The gateways a polling pass can ask, and the oldest send time any of them still asks about (null when one
+ * of them has no age limit). Null when no active gateway has status polling.
+ *
+ * @return array{gateways:list<int>, since:?string}|null
+ */
+function gateway_status_poll_scope(): ?array {
+    $rows = db()->query(
+        "SELECT sc.gateway_id, sc.poll_max_age_seconds, DATE_SUB(NOW(), INTERVAL sc.poll_max_age_seconds SECOND) AS since
+         FROM ellsms_sms_gateway_status_connectors sc
+         JOIN ellsms_sms_gateways g ON g.id = sc.gateway_id AND g.status = 'active' AND g.status_enabled = 1"
+    )->fetchAll();
+    if ($rows === []) {
+        return null;
+    }
+    $unlimited = in_array(0, array_map(static fn(array $r): int => (int)$r['poll_max_age_seconds'], $rows), true);
+    return [
+        'gateways' => array_map(static fn(array $r): int => (int)$r['gateway_id'], $rows),
+        'since'    => $unlimited ? null : (string)min(array_column($rows, 'since')),
+    ];
+}
+
+/** gateway_status_poll_scope() as an index-friendly condition on one source table. */
+function gateway_status_scope_sql(array $scope, string $alias, string $sentAtColumn): string {
+    return "{$alias}.gateway_id IN (" . implode(',', $scope['gateways']) . ")
+               AND ({$alias}.delivery_status IS NULL OR {$alias}.delivery_status IN (" . GATEWAY_PENDING_STORED_SQL . "))"
+        . ($scope['since'] !== null ? "
+               AND {$alias}.{$sentAtColumn} >= '{$scope['since']}'" : '');
+}
+
+/**
  * One polling pass: claims due rows, groups them by gateway, and asks each gateway about its own.
  *
  * Grouping by gateway is what keeps the compiled-connector cache effective — a pass over 100 rows
@@ -114,53 +144,72 @@ function gateway_status_poll_pass(?string $notCheckedSince = null): array {
     $bulkSince = $notCheckedSince !== null ? 'AND (bi.delivery_checked_at IS NULL OR bi.delivery_checked_at < ?)' : '';
     $attemptSince = $notCheckedSince !== null ? 'AND (ma.delivery_checked_at IS NULL OR ma.delivery_checked_at < ?)' : '';
 
+    // Speed at volume (2027_01_08_delivery_status_indexes.sql): what the index needs is written into the SQL as
+    // constants — the gateways worth asking, the non-final states as an IN list (NOT IN cannot use an index)
+    // and the oldest send time any of those gateways still asks about. Each source picks its own first
+    // $limit ids from the index alone and only those rows are read. Without this a pass read every message
+    // ever sent: 30 s or more with 10 million rows. The per-gateway rules stay exact; the scope only narrows
+    // what they are applied to. The index hint is ignored, not an error, before the migration has run.
+    $scope = gateway_status_poll_scope();
+    if ($scope === null) {
+        return $stats;
+    }
+    $bulkScope = gateway_status_scope_sql($scope, 'bi', 'created_at');
+    $attemptScope = gateway_status_scope_sql($scope, 'ma', 'attempted_at');
+
     $due = $db->prepare(
         "SELECT source, id, gateway_id, provider_message_id, destination, delivery_status,
                 delivery_attempts, created_at, delivery_checked_at, route_id, operator_id, sender
          FROM (
              SELECT 'bulk_item' AS source, bi.id, bi.gateway_id, bi.provider_message_id,
                     bi.mobile AS destination, bi.delivery_status, bi.delivery_attempts,
-                    bi.created_at, bi.delivery_checked_at, bi.route_id, bi.operator_id,
-                    bj.originator AS sender,
-                    COALESCE(bi.delivery_checked_at, bi.created_at) AS due_reference
-             FROM ellsms_bulk_items bi
+                    bi.created_at AS created_at, bi.delivery_checked_at, bi.route_id, bi.operator_id,
+                    bj.originator AS sender, picked.due_reference
+             FROM (
+                 SELECT /*+ INDEX(bi idx_bulk_items_status_poll) */ bi.id, COALESCE(bi.delivery_checked_at, bi.created_at) AS due_reference
+                 FROM ellsms_bulk_items bi
+                 JOIN ellsms_sms_gateway_status_connectors sc ON sc.gateway_id = bi.gateway_id
+                 WHERE bi.status = 'sent'
+                   AND {$bulkScope}
+                   AND bi.provider_message_id IS NOT NULL
+                   AND (sc.poll_max_attempts = 0 OR bi.delivery_attempts < sc.poll_max_attempts)
+                   AND (sc.poll_max_age_seconds = 0
+                        OR TIMESTAMPDIFF(SECOND, bi.created_at, NOW()) <= sc.poll_max_age_seconds)
+                   AND TIMESTAMPDIFF(SECOND, COALESCE(bi.delivery_checked_at, bi.created_at), NOW())
+                        >= {$bulkGap}
+                   {$bulkSince}
+                 ORDER BY due_reference ASC, bi.id ASC
+                 LIMIT {$limit}
+             ) AS picked
+             JOIN ellsms_bulk_items bi ON bi.id = picked.id
              JOIN ellsms_bulk_jobs bj ON bj.id = bi.job_id
-             JOIN ellsms_sms_gateway_status_connectors sc ON sc.gateway_id = bi.gateway_id
-             JOIN ellsms_sms_gateways g ON g.id = sc.gateway_id AND g.status = 'active' AND g.status_enabled = 1
-             WHERE bi.status = 'sent'
-               AND bi.gateway_id IS NOT NULL
-               AND bi.provider_message_id IS NOT NULL
-               AND (bi.delivery_status IS NULL OR bi.delivery_status NOT IN (" . GATEWAY_TERMINAL_STORED_SQL . "))
-               AND (sc.poll_max_attempts = 0 OR bi.delivery_attempts < sc.poll_max_attempts)
-               AND (sc.poll_max_age_seconds = 0
-                    OR TIMESTAMPDIFF(SECOND, bi.created_at, NOW()) <= sc.poll_max_age_seconds)
-               AND TIMESTAMPDIFF(SECOND, COALESCE(bi.delivery_checked_at, bi.created_at), NOW())
-                    >= {$bulkGap}
-               {$bulkSince}
 
              UNION ALL
 
              SELECT 'attempt' AS source, ma.id, ma.gateway_id, ma.provider_message_id,
-                    ma.destination, ma.delivery_status, ma.delivery_attempts,
+                    ma.destination AS destination, ma.delivery_status, ma.delivery_attempts,
                     ma.attempted_at AS created_at, ma.delivery_checked_at, ma.route_id, ma.operator_id,
-                    '' AS sender,
-                    COALESCE(ma.delivery_checked_at, ma.attempted_at) AS due_reference
-             FROM ellsms_message_attempts ma
-             JOIN ellsms_sms_gateway_status_connectors sc ON sc.gateway_id = ma.gateway_id
-             JOIN ellsms_sms_gateways g ON g.id = sc.gateway_id AND g.status = 'active' AND g.status_enabled = 1
-             WHERE ma.status = 'accepted'
-               AND ma.gateway_id IS NOT NULL
-               AND ma.provider_message_id IS NOT NULL
-               AND (ma.delivery_status IS NULL OR ma.delivery_status NOT IN (" . GATEWAY_TERMINAL_STORED_SQL . "))
-               AND (sc.poll_max_attempts = 0 OR ma.delivery_attempts < sc.poll_max_attempts)
-               AND (sc.poll_max_age_seconds = 0
-                    OR TIMESTAMPDIFF(SECOND, ma.attempted_at, NOW()) <= sc.poll_max_age_seconds)
-               AND TIMESTAMPDIFF(SECOND, COALESCE(ma.delivery_checked_at, ma.attempted_at), NOW())
-                    >= {$attemptGap}
-               {$attemptSince}
+                    '' AS sender, picked.due_reference
+             FROM (
+                 SELECT /*+ INDEX(ma idx_attempt_status_poll) */ ma.id, COALESCE(ma.delivery_checked_at, ma.attempted_at) AS due_reference
+                 FROM ellsms_message_attempts ma
+                 JOIN ellsms_sms_gateway_status_connectors sc ON sc.gateway_id = ma.gateway_id
+                 WHERE ma.status = 'accepted'
+                   AND {$attemptScope}
+                   AND ma.provider_message_id IS NOT NULL
+                   AND (sc.poll_max_attempts = 0 OR ma.delivery_attempts < sc.poll_max_attempts)
+                   AND (sc.poll_max_age_seconds = 0
+                        OR TIMESTAMPDIFF(SECOND, ma.attempted_at, NOW()) <= sc.poll_max_age_seconds)
+                   AND TIMESTAMPDIFF(SECOND, COALESCE(ma.delivery_checked_at, ma.attempted_at), NOW())
+                        >= {$attemptGap}
+                   {$attemptSince}
+                 ORDER BY due_reference ASC, ma.id ASC
+                 LIMIT {$limit}
+             ) AS picked
+             JOIN ellsms_message_attempts ma ON ma.id = picked.id
          ) AS eligible
          ORDER BY due_reference ASC, source ASC, id ASC
-         LIMIT " . $limit
+         LIMIT {$limit}"
     );
     $due->execute($notCheckedSince !== null ? [$notCheckedSince, $notCheckedSince] : []);
     $rows = $due->fetchAll();
