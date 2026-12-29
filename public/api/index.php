@@ -263,6 +263,7 @@ $ctx = [
     'raw'       => $bodyResult['raw'],
 ];
 
+if ($isStateRoute) ob_start();
 try {
     ($route['handler'])($ctx);
 } catch (Throwable $t) {
@@ -273,6 +274,14 @@ try {
     if (!headers_sent()) {
         ApiResponse::error(500, ApiResponse::CODE_INTERNAL_ERROR, 'An unexpected error occurred. Reference the request id if you contact support.');
     }
+}
+
+// A polled answer goes out before the audit record and the counters are written: with its length known,
+// the client has it complete and does not wait for them.
+if ($isStateRoute) {
+    if (!headers_sent()) header('Content-Length: ' . ob_get_length());
+    ob_end_flush();
+    flush();
 }
 
 // Metric recording for this request happens in the register_shutdown_function() registered right

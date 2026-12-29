@@ -478,6 +478,13 @@ before). Measured the same way, 1 ms added between the web server and the databa
   collected in a local file and written every 5 seconds (`app/Api/CounterBuffer.php`). With a limit on the
   organization's plan, or `API_RATE_LIMIT_MODE=enforce`, each request is counted in the database at once.
 - A key's `last_used_at` is written at most once a minute.
+- The answer of the three state routes is sent, with its `Content-Length`, before the MongoDB audit record and
+  the counters are written, so the client does not wait for them. The audit indexes are requested once an
+  hour per web container instead of on every request (`app/Support/AuditMongo.php`).
+- API, SMS callback and health requests start no PHP session (`AUDIT_SESSIONLESS_SCRIPTS`). Each used to leave
+  a session file behind, and PHP's cleanup of that directory (one request in 100) held up the request it ran in.
+- `cron/perf-state-api.php` measures a running server with the newest messages of one API key. It only reads;
+  `docker compose exec -T -e ELLSMS_API_KEY app php cron/perf-state-api.php` (options at the top of the file).
 - `tests/Integration/ApiStateSpeedTest.php` fails when a request goes over this budget.
 
 **How the rows are found.** Read-only. A `/messages` send made since
