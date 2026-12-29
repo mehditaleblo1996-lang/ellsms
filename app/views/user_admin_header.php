@@ -108,6 +108,7 @@ $uhSwitch = static function (array $row) use ($uhId): void { ?>
       <?php endif; ?>
       <a class="btn btn-sm" href="#account" data-jump="uh-credit"><?= panel_icon('wallet') ?> تغییر اعتبار</a>
       <a class="btn btn-sm" href="#account" data-jump="uh-password"><?= panel_icon('key') ?> رمز عبور</a>
+      <a class="btn btn-sm" href="#account" data-jump="uh-mobile"><?= panel_icon('phone') ?> تغییر موبایل</a>
       <form method="post" style="display:contents">
         <?= csrf_field() ?>
         <input type="hidden" name="do" value="login_limits_reset">

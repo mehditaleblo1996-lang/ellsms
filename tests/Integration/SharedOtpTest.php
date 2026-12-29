@@ -441,6 +441,27 @@ final class SharedOtpTest extends IntegrationTestCase
         $this->assertSame([0, 'login'], [(int)$row['user_id'], $row['send_channel']]);
     }
 
+    public function testAMobileChangeCodeGoesToTheCurrentNumberAndSavesTheNewOne(): void
+    {
+        $this->fundSystemAccount(1000000);
+        db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['989121230090', $this->userId]);
+        [$ok, $info] = mobile_change_start($this->userId, '09121230091', '09121230091');
+        $this->assertTrue($ok, $info);
+
+        $sent = json_decode($this->recorded('/vesal/otp-gw-a')[0]['body'], true);
+        $this->assertSame(['989121230090'], $sent['destinations']);
+        $this->assertSame(1, preg_match('/: (\d{6})\n/', $sent['contents'][0], $code));
+        $this->assertStringContainsString('09121230091', $sent['contents'][0]);
+        $this->assertSame(100000, wallet_balance($this->userId)['available'], 'the system account pays');
+
+        $this->assertFalse(mobile_change_start($this->userId, '09121230091', '09121230091')[0], 'one code a minute');
+        $this->assertCount(1, $this->recorded('/vesal/otp-gw-a'));
+
+        $this->assertTrue(mobile_change_confirm($this->userId, $code[1])[0]);
+        $this->assertSame('989121230091', backend_find_user_login_state_by_id($this->userId)['mobile']);
+        $_SESSION = [];
+    }
+
     public function testAnEmptySystemAccountNeverBlocksASignInCode(): void
     {
         $this->fundSystemAccount(0);

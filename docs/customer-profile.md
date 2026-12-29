@@ -61,7 +61,8 @@ places.
 
 | Field | Authoritative source | Editable from ELLSMS? |
 |---|---|---|
-| username, first/last name, email, mobile | **backend `user_`** (via Phase 8 adapters) | No — rendered read-only, labelled as central-system data |
+| username, first/last name, email | **backend `user_`** (via Phase 8 adapters) | No — rendered read-only, labelled as central-system data |
+| mobile | **backend `user_`** (via Phase 8 adapters) | User (code to the current number) and platform admin — only through [change-mobile.md](change-mobile.md); read-only in the profile forms |
 | `currentcredit` / balance | wallet ledger (`app/wallet.php`) | Only through wallet operations |
 | `panel_access`, `is_admin`, `originator`, `twofa_enabled` | `ellsms_meta` | Platform admin only |
 | father's name, national code, birth certificate no., birth date, gender, personal address | `ellsms_user_profiles` | User, and platform admin |
