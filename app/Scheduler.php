@@ -91,6 +91,9 @@ function scheduler_jobs(): array {
             'steps' => [['idempotency-prune.php']], 'timeout' => 1800],
         'webhook-prune' => ['title' => 'پاک‌سازی تحویل‌های وب‌هوک', 'daily' => '04:30',
             'steps' => [['webhook-prune.php']], 'timeout' => 1800],
+        // Processed SMPP receipts (app/Sms/Smpp.php): most belong to other users of a shared SMSC account.
+        'smpp-events-prune' => ['title' => 'پاک‌سازی رسیدهای SMPP پردازش‌شده', 'every' => 3600,
+            'steps' => [['smpp-events-prune.php']], 'timeout' => 1200],
         'db-cleanup' => ['title' => 'پاک‌سازی داده‌های موقت', 'daily' => '04:40',
             'steps' => [['db-cleanup.php', '--apply']], 'timeout' => 1800],
         // Exits 1 when user_.currentcredit was changed outside the wallet: that alert is the signal

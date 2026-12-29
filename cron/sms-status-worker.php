@@ -135,7 +135,10 @@ do {
     // #46 — delivery receipts and received messages from SMPP gateways (written by smpp-bridge to
     // ellsms_smpp_events). Same monotonic status rules and inbound store as the HTTP paths above.
     try {
-        $smppStats = Metrics::time('gateway.smpp_events.pass', fn() => smpp_events_process_pass());
+        $smppStats = Metrics::time('gateway.smpp_events.pass', fn() => smpp_events_drain(
+            $once ? 0.0 : (float)$pollIntervalSeconds,
+            function () use (&$shuttingDown): bool { return $shuttingDown; }
+        ));
         if ($smppStats['processed'] + $smppStats['retry'] > 0) {
             Logger::info('gateway.smpp_events.pass_completed', $smppStats);
         }
