@@ -50,7 +50,7 @@ function menu_catalog(): array {
         'bale'          => ['پیام‌رسان بله',         '💬', '/bale-messages.php', ['bale-messages.php']],
         // Telegram user-account service (app/TelegramUser.php).
         'telegram'       => ['اکانت‌های تلگرام',       '✈', '/telegram-accounts.php', ['telegram-accounts.php']],
-        'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php']],
+        'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php', 'telegram-report.php']],
         'telegram_check' => ['بررسی شماره‌ها در تلگرام', '✈', '/telegram-check.php',    ['telegram-check.php']],
         'voice'         => ['پیام صوتی',            '🔊', '/voice.php',         ['voice.php']],
         'voice_files'   => ['فایل‌های صوتی',         '🎙', '/voice-files.php',   ['voice-files.php']],
@@ -82,7 +82,7 @@ function menu_groups(): array {
         'general'      => ['عمومی',            ['dashboard', 'notifications', 'onboarding', 'guide']],
         'send'         => ['ارسال پیامک',       ['new_send', 'send', 'p2p', 'smart', 'shared_service', 'regional_bulk', 'lba', 'aimed_bulk', 'schedules', 'autoreply', 'ai_secretary']],
         'voice'        => ['پیام صوتی',         ['voice', 'voice_files']],
-        'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check']],
+        'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check', 'telegram_report']],
         'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report', 'bale']],
         'contacts'     => ['مخاطبین',           ['contacts', 'blacklist', 'line_optouts']],
         'finance'      => ['مالی',              ['my_tariff', 'buy_credit', 'my_numbers', 'reseller_packages', 'invoices', 'financial_log', 'statement', 'billing']],

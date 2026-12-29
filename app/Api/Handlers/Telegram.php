@@ -3,6 +3,9 @@
  * ELLSMS public API — the Telegram user-account service (app/TelegramUser.php, docs/telegram-user-service.md).
  *
  *   GET  /api/v1/telegram/accounts        telegram:read  the caller's connected accounts and today's usage
+ *   GET  /api/v1/telegram/tariff          telegram:read  the caller's prices
+ *   GET  /api/v1/telegram/report          telegram:read  totals, per day, over a range of days
+ *   GET  /api/v1/telegram/messages        telegram:read  the caller's messages, filtered and paged
  *   POST /api/v1/telegram/messages        telegram:send  queue one message (OTP / notification) to one number
  *   GET  /api/v1/telegram/messages/{id}   telegram:read  one message's state: queued, sending, sent, read, failed
  *   POST /api/v1/telegram/lookups         telegram:send  check which numbers have Telegram
@@ -61,6 +64,91 @@ function api_handle_telegram_accounts(array $ctx): void {
         ];
     }
     ApiResponse::success(200, $out, ['price_text' => $config['price_text'], 'price_media' => $config['price_media'], 'price_check' => $config['price_check'], 'unit' => SMS_PRICING_CURRENCY]);
+}
+
+/** The caller's own prices; setting them is an admin page (/admin/telegram/tariffs), never the API. */
+function api_handle_telegram_tariff(array $ctx): void {
+    $user = api_telegram_user($ctx['principal']);
+    if ($user === null) return;
+    $config = tg_user_config($user);
+    ApiResponse::success(200, [
+        'price_text'  => $config['price_text'],
+        'price_media' => $config['price_media'],
+        'price_check' => $config['price_check'],
+        'unit'        => SMS_PRICING_CURRENCY,
+    ]);
+}
+
+/**
+ * The report filters of a query string, validated: from / to are Gregorian Y-m-d days (Asia/Tehran).
+ * Null when invalid (the 422 is already sent).
+ */
+function api_telegram_report_filters(array $query): ?array {
+    $filters = [];
+    $fields = [];
+    foreach (['from', 'to'] as $key) {
+        $value = $query[$key] ?? '';
+        if ($value === '') continue;
+        $day = is_string($value) ? DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
+        if ($day === false || $day->format('Y-m-d') !== $value) $fields[$key] = ['must_be_a_date: YYYY-MM-DD'];
+        else $filters[$key] = $value;
+    }
+    foreach (['status' => TG_MESSAGE_STATUSES, 'kind' => array_keys(TG_KINDS), 'source' => array_keys(TG_SOURCES)] as $key => $allowed) {
+        $value = $query[$key] ?? '';
+        if ($value === '') continue;
+        if (!in_array($value, $allowed, true)) $fields[$key] = ['must_be_one_of: ' . implode(', ', $allowed)];
+        else $filters[$key] = $value;
+    }
+    $to = $query['phone'] ?? '';
+    if ($to !== '') {
+        if (!is_string($to) || tg_normalize_phone($to) === null) $fields['phone'] = ['must_be_a_mobile_number'];
+        else $filters['phone'] = $to;
+    }
+    if (!$fields && isset($filters['from'], $filters['to']) && $filters['from'] > $filters['to']) $fields['to'] = ['must_not_be_before_from'];
+    if ($fields) {
+        ApiResponse::validationFailed($fields);
+        return null;
+    }
+    return $filters;
+}
+
+function api_handle_telegram_messages_list(array $ctx): void {
+    $filters = api_telegram_report_filters($ctx['query']);
+    if ($filters === null) return;
+    $user = api_telegram_user($ctx['principal']);
+    if ($user === null) return;
+    $limit = $ctx['query']['limit'] ?? '';
+    $limit = is_string($limit) && ctype_digit($limit) ? max(1, min(200, (int)$limit)) : 50;
+    $after = $ctx['query']['after'] ?? '';
+    $after = is_string($after) && ctype_digit($after) ? (int)$after : 0;
+    // The key sees its own account's messages only, also when that account is a platform admin's.
+    $rows = tg_report_messages(['id' => $user['id'], 'role' => 'user'], $filters, $limit + 1, 0, $after);
+    $hasMore = count($rows) > $limit;
+    $rows = array_slice($rows, 0, $limit);
+    ApiResponse::success(200, array_map(
+        static fn(array $r): array => tg_message_public($r) + ['kind' => (string)$r['kind'], 'source' => (string)$r['source']], $rows
+    ), ['next_cursor' => $hasMore ? (string)end($rows)['id'] : null, 'limit' => $limit]);
+}
+
+function api_handle_telegram_report(array $ctx): void {
+    $filters = api_telegram_report_filters($ctx['query']);
+    if ($filters === null) return;
+    $filters['to'] ??= max(date('Y-m-d'), $filters['from'] ?? '');
+    $filters['from'] ??= date('Y-m-d', strtotime($filters['to'] . ' -29 day'));
+    if (strtotime($filters['from'] . ' +366 day') <= strtotime($filters['to'])) {
+        ApiResponse::validationFailed(['from' => ['at_most_366_days']]);
+        return;
+    }
+    $user = api_telegram_user($ctx['principal']);
+    if ($user === null) return;
+    $own = ['id' => $user['id'], 'role' => 'user'];
+    ApiResponse::success(200, [
+        'from'     => $filters['from'],
+        'to'       => $filters['to'],
+        'messages' => tg_report_summary($own, $filters),
+        'lookups'  => tg_report_lookups($own, $filters),
+        'days'     => tg_report_by_day($own, $filters),
+    ], ['unit' => SMS_PRICING_CURRENCY]);
 }
 
 function api_handle_telegram_send(array $ctx): void {
