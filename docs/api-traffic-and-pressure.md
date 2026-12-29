@@ -40,6 +40,8 @@ one customer's wrong password can block the others here.
 
 ## The count
 
+The delivery state routes write their counts every 5 seconds, not per request (`docs/public-api.md` «Speed»).
+
 `ellsms_api_traffic` has one row per key and minute (`user_id` 0), and one per user and minute for
 `/sms/url_send.html` (`api_key_id` 0), incremented by each authenticated request. Kept 7
 days (the watchdog prunes it, so does `make db-cleanup-apply`), not included in backups. Who sent how
