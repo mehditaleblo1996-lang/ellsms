@@ -19,6 +19,7 @@ final class MobileChangeTest extends IntegrationTestCase
     {
         parent::setUp();
         $_SESSION = [];
+        set_setting('mobile_change_enabled', '1');
         $this->userId = $this->makeUser();
         db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute([self::OLD, $this->userId]);
     }

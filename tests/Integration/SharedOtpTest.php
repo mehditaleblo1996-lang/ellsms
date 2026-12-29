@@ -445,6 +445,7 @@ final class SharedOtpTest extends IntegrationTestCase
     {
         $this->fundSystemAccount(1000000);
         db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['989121230090', $this->userId]);
+        set_setting('mobile_change_enabled', '1');
         [$ok, $info] = mobile_change_start($this->userId, '09121230091', '09121230091');
         $this->assertTrue($ok, $info);
 

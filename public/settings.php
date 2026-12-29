@@ -55,6 +55,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($do === 'mobile_change') {
+        $enabled = !empty($_POST['mobile_change_enabled']) ? '1' : '0';
+        set_setting('mobile_change_enabled', $enabled);
+        audit((int)$me['id'], 'settings.mobile_change_update', 'enabled=' . $enabled);
+        flash('success', $enabled === '1' ? 'تغییر شماره موبایل توسط کاربران فعال شد.' : 'تغییر شماره موبایل توسط کاربران غیرفعال شد.');
+    }
+
     if ($do === 'onboarding') {
         $enabled = !empty($_POST['onboarding_enabled']) ? '1' : '0';
         $videoUrl = trim((string)($_POST['onboarding_video_url'] ?? ''));
@@ -245,6 +252,20 @@ require __DIR__ . '/../app/views/header.php';
       </div>
     <?php endforeach; ?>
     <button class="btn btn-primary" type="submit">ذخیره</button>
+  </form>
+</div>
+
+<div class="card" id="mobile-change">
+  <h2>تغییر شماره موبایل</h2>
+  <p class="hint">اگر فعال باشد، هر کاربر از «حساب کاربری» ← «امنیت» با کدی که به شماره‌ی فعلی‌اش پیامک می‌شود شماره‌ی خود را عوض می‌کند. مدیر در هر دو حالت می‌تواند شماره‌ی هر حساب را از صفحه‌ی «کاربران» عوض کند.</p>
+  <form method="post">
+    <?= csrf_field() ?>
+    <input type="hidden" name="do" value="mobile_change">
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+      <input type="checkbox" name="mobile_change_enabled" value="1" <?= mobile_change_self_enabled() ? 'checked' : '' ?> style="width:auto;margin:0">
+      کاربران بتوانند شماره موبایل خود را عوض کنند
+    </label>
+    <button class="btn btn-primary">ذخیره</button>
   </form>
 </div>
 
