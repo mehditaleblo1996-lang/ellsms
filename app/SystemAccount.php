@@ -37,14 +37,78 @@ function system_account_channels_sql(): string {
 
 /**
  * One customer's codes and alerts among ellsms_message_attempts (alias $a), as [condition, params]: the
- * ones sent before the system account are recorded under the customer itself, the system account's are
- * known by the customer's mobile.
+ * ones sent before the system account are recorded under the customer itself, the system account's by
+ * ellsms_system_message_users, and those sent before that table by the customer's mobile.
  *
  * @return array{0:string,1:list<int|string>}
  */
 function system_account_customer_sql(string $a, int $userId): array {
     $mobile = normalize_msisdn((string)(backend_find_user_by_id($userId)['mobile'] ?? '')) ?? '';
-    return ["({$a}.user_id = ? OR ({$a}.user_id = " . SYSTEM_ACCOUNT_ID . " AND {$a}.destination = ?))", [$userId, $mobile]];
+    if (!system_message_users_available()) {
+        return ["({$a}.user_id = ? OR ({$a}.user_id = " . SYSTEM_ACCOUNT_ID . " AND {$a}.destination = ?))", [$userId, $mobile]];
+    }
+    $for = "SELECT 1 FROM ellsms_system_message_users su WHERE su.attempt_id = {$a}.id";
+    return ["({$a}.user_id = ? OR ({$a}.user_id = " . SYSTEM_ACCOUNT_ID . " AND (EXISTS ({$for} AND su.user_id = ?)
+             OR ({$a}.destination = ? AND NOT EXISTS ({$for})))))", [$userId, $userId, $mobile]];
+}
+
+/** Whether 2027_01_09_system_message_users.sql has been applied. Cached per process. */
+function system_message_users_available(): bool {
+    static $available = null;
+    if ($available === null) {
+        try {
+            db()->query('SELECT 1 FROM ellsms_system_message_users LIMIT 0');
+            $available = true;
+        } catch (PDOException) {
+            $available = false;
+        }
+    }
+    return $available;
+}
+
+/** Records that the system account's messages $attemptIds were for user $userId. Never throws. */
+function system_message_users_record(array $attemptIds, int $userId): void {
+    if ($attemptIds === [] || $userId <= 0 || !system_message_users_available()) return;
+    try {
+        $st = db()->prepare('INSERT IGNORE INTO ellsms_system_message_users (attempt_id, user_id) VALUES (?, ?)');
+        foreach ($attemptIds as $attemptId) $st->execute([(int)$attemptId, $userId]);
+    } catch (Throwable $t) {
+        Logger::warning('system_account.message_user_failed', ['user_id' => $userId, 'exception' => $t->getMessage()]);
+    }
+}
+
+/**
+ * Who the system account's messages among $rows (ellsms_message_attempts: id, user_id, destination) were
+ * for. One sent before that was recorded is matched by mobile number, which several accounts may share.
+ *
+ * @return array<int, array<int,string>> attempt id => [user id => username]
+ */
+function system_message_users(array $rows): array {
+    $rows = array_filter($rows, static fn(array $r): bool => (int)$r['user_id'] === SYSTEM_ACCOUNT_ID);
+    if ($rows === []) return [];
+    $ids = array_values(array_unique(array_map(static fn(array $r): int => (int)$r['id'], $rows)));
+    $recorded = [];
+    if (system_message_users_available()) {
+        $st = db()->prepare('SELECT attempt_id, user_id FROM ellsms_system_message_users WHERE attempt_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $st->execute($ids);
+        $recorded = array_map('intval', $st->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+    $names = backend_usernames_by_ids($recorded);
+    $byMobile = backend_usernames_by_mobiles(array_map(static fn(array $r): string => (string)($r['destination'] ?? ''),
+        array_filter($rows, static fn(array $r): bool => !isset($recorded[(int)$r['id']]))));
+    $out = [];
+    foreach ($rows as $r) {
+        $id = (int)$r['id'];
+        $out[$id] = isset($recorded[$id])
+            ? [$recorded[$id] => $names[$recorded[$id]] ?? '#' . $recorded[$id]]
+            : ($byMobile[normalize_msisdn((string)($r['destination'] ?? '')) ?? ''] ?? []);
+    }
+    return $out;
+}
+
+/** Pure: «برای ali» for one message's users, '' when nobody is known. */
+function system_message_users_text(array $users): string {
+    return $users === [] ? '' : 'برای ' . implode(' / ', $users);
 }
 
 /** $names (user id => username) with the system account's own username added. */
@@ -124,8 +188,9 @@ function system_account_price(string $line, string $number, string $text, string
 /**
  * Sends one of the platform's own messages from the system account's line and charges its wallet.
  *
- * $forUserId: the user the message is about. Only the request to the gateway / old backend carries it, as
- * sender_user_id: those may refuse an id they have no user for (0). Everything recorded here is under id 0.
+ * $forUserId: the user the message is about. The request to the gateway / old backend carries it as
+ * sender_user_id, since those may refuse an id they have no user for (0), and ellsms_system_message_users
+ * keeps it for the reports. The message and its cost are recorded under id 0.
  *
  * $mustSend: send free of charge when the account cannot pay (a sign-in code). $refId must be unique
  * per message — a repeated one is taken for a replay and never sent.
@@ -142,11 +207,22 @@ function system_account_send(string $channel, string $mobile, string $text, stri
         return [false, 'خط ارسال پیش‌فرض تنظیم نشده — از مدیر بخواهید آن را در تنظیمات مشخص کند.'];
     }
     // The platform admin role is what exempts a send from pricing and the credit check (dispatch_message()).
-    $send = static fn(bool $free, string $ref): array => send_context_with(['channel' => $channel], static fn(): array =>
-        shared_otp_with_line($line, static fn(): array => dispatch_message(
-            ['id' => SYSTEM_ACCOUNT_ID, 'role' => $free ? 'admin' : 'user', 'credit' => 0, 'originator' => '',
-             'provider_sender_id' => $forUserId],
-            $line, [$number], $text, null, $refType, $ref, $messageType)));
+    $send = static function (bool $free, string $ref) use ($channel, $line, $number, $text, $refType, $messageType, $forUserId): array {
+        // The rows this writes, accepted or refused; an API send's own capture around it goes on untouched.
+        $capture = &api_message_attempts_capture_state();
+        $outer = $capture['ids'];
+        api_message_attempts_capture_begin();
+        try {
+            return send_context_with(['channel' => $channel], static fn(): array =>
+                shared_otp_with_line($line, static fn(): array => dispatch_message(
+                    ['id' => SYSTEM_ACCOUNT_ID, 'role' => $free ? 'admin' : 'user', 'credit' => 0, 'originator' => '',
+                     'provider_sender_id' => $forUserId],
+                    $line, [$number], $text, null, $refType, $ref, $messageType)));
+        } finally {
+            system_message_users_record(api_message_attempts_capture_end(), $forUserId);
+            $capture['ids'] = $outer;
+        }
+    };
 
     $price = system_account_price($line, $number, $text, $messageType);
     $canPay = static fn(): bool => $price !== null && wallet_balance(SYSTEM_ACCOUNT_ID)['available'] >= $price;

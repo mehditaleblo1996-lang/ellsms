@@ -670,7 +670,10 @@ function sent_report_decorate(array $rows): array {
     $operators = sent_report_operator_names(array_column($rows, 'operator_id'));
     $types = sent_report_types();
     $statuses = sent_report_statuses();
+    $systemFor = system_message_users(array_filter($rows, static fn(array $r): bool => $r['source'] === 'attempt'));
     foreach ($rows as &$row) {
+        // Who a message of the system account was for: [user id => username].
+        $row['for_users'] = $row['source'] === 'attempt' ? $systemFor[(int)$row['id']] ?? [] : [];
         $user = $users[(int)$row['user_id']] ?? null;
         $row['username'] = $user ? (string)$user['username'] : ((int)$row['user_id'] === SYSTEM_ACCOUNT_ID ? SYSTEM_ACCOUNT_USERNAME : '#' . $row['user_id']);
         $row['vip'] = vip_is((int)$row['user_id']); // shown to admins only (public/reports-v2.php)

@@ -602,7 +602,7 @@ function mobile_sent_row(array $r, bool $isAdmin): array {
         'source' => (string)$r['source'],
         'originator' => shared_line_mask((string)($r['originator'] ?? ''), $isAdmin),
         'destination' => (string)$r['destination_display'],
-        'username' => (string)$r['username'],
+        'username' => trim($r['username'] . ($isAdmin ? ' ' . system_message_users_text($r['for_users']) : '')),
         'operator' => (string)$r['operator_name'],
         'content' => (string)($r['content'] ?? ''),
         'parts' => (int)$r['parts'],

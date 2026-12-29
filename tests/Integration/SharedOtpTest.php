@@ -495,7 +495,14 @@ final class SharedOtpTest extends IntegrationTestCase
         low_credit_alerts_run();
         $sent = $this->recorded('/vesal/otp-gw-a');
         $this->assertSame([$this->userId, $this->userId], array_map(static fn(array $r): int => (int)json_decode($r['body'], true)['sender_user_id'], $sent));
-        $this->assertSame(0, (int)db()->query("SELECT user_id FROM ellsms_message_attempts WHERE destination = '989121230080'")->fetchColumn());
+        $st = db()->query("SELECT id, user_id, destination FROM ellsms_message_attempts WHERE destination IN ('989121230080', '989121230077') ORDER BY id");
+        $rows = $st->fetchAll();
+        $this->assertSame([0, 0], array_map(static fn(array $r): int => (int)$r['user_id'], $rows));
+        $name = backend_usernames_by_ids([$this->userId])[$this->userId];
+        foreach ($rows as $row) {
+            // The code went to a number that is not the user's: only the record can tell.
+            $this->assertSame([$this->userId => $name], system_message_users([$row])[(int)$row['id']]);
+        }
 
         putenv('SMS_GATEWAY_TRANSPORT=0');
         putenv('API_BASE_URL=' . self::$baseUrl . '/legacy');
