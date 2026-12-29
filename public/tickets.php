@@ -83,7 +83,7 @@ if ($ticketId) {
         <?php foreach ($replies as $r): ?>
           <div class="ticket-msg<?= $r['is_admin_reply'] ? ' is-admin' : '' ?>">
             <div class="ticket-msg-meta">
-              <?= e(ticket_reply_author($ticket, $r)) ?><?= e(ticket_reply_role_label($ticket, $r)) ?> — <?= jdate($r['created_at']) ?>
+              <?= e(ticket_reply_author($ticket, $r)) ?><?= e(ticket_reply_role_label($ticket, $r)) ?> — <?= jdate_from_utc($r['created_at']) ?>
             </div>
             <div><?= nl2br(e($r['body'])) ?></div>
           </div>
@@ -165,7 +165,7 @@ if ($ticketId) {
             <?php if (is_admin()): ?><td><?= e($t['username']) ?></td><?php endif; ?>
             <td><a href="/tickets.php?id=<?= $t['id'] ?>"><?= e($t['subject']) ?></a></td>
             <td><span class="badge badge-<?= e($t['status']) ?>"><?= e($statusFa[$t['status']] ?? $t['status']) ?></span></td>
-            <td class="num"><?= jdate($t['updated_at']) ?></td>
+            <td class="num"><?= jdate_from_utc($t['updated_at']) ?></td>
           </tr>
         <?php endforeach; ?>
         <?php if (!$tickets): ?><tr><td colspan="<?= is_admin() ? 5 : 4 ?>" class="empty-cell"><?= panel_empty_state('هیچ تیکتی یافت نشد', 'سؤال یا مشکلی دارید؟ از فرم «ثبت تیکت جدید» برای پشتیبانی بنویسید.', null, 'help') ?></td></tr><?php endif; ?>

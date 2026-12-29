@@ -63,7 +63,7 @@ if ($ticketId) {
       <div class="ticket-thread">
         <?php foreach ($replies as $r): ?>
           <div class="ticket-msg<?= $r['is_admin_reply'] ? ' is-admin' : '' ?>">
-            <div class="ticket-msg-meta"><?= e(ticket_reply_author($ticket, $r)) ?><?= e(ticket_reply_role_label($ticket, $r)) ?> — <?= jdate($r['created_at']) ?></div>
+            <div class="ticket-msg-meta"><?= e(ticket_reply_author($ticket, $r)) ?><?= e(ticket_reply_role_label($ticket, $r)) ?> — <?= jdate_from_utc($r['created_at']) ?></div>
             <div><?= nl2br(e($r['body'])) ?></div>
           </div>
         <?php endforeach; ?>
@@ -121,7 +121,7 @@ if ($ticketId) {
               <td class="ltr"><?= e((string)$t['username']) ?></td>
               <td><a href="/reseller/tickets?id=<?= (int)$t['id'] ?>"><?= e($t['subject']) ?></a></td>
               <td><span class="badge badge-<?= e($t['status']) ?>"><?= e($statusFa[$t['status']] ?? $t['status']) ?></span></td>
-              <td class="num"><?= jdate($t['updated_at']) ?></td>
+              <td class="num"><?= jdate_from_utc($t['updated_at']) ?></td>
             </tr>
           <?php endforeach; ?>
           <?php if (!$tickets): ?><tr><td colspan="5" class="empty">تیکتی پیدا نشد.</td></tr><?php endif; ?>

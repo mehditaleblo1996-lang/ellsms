@@ -4,6 +4,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 2) . '/app/tickets.php';
+require_once dirname(__DIR__, 2) . '/app/MobileApi.php';
 
 /** Whose name a ticket reply shows: a platform admin's is always «واحد پشتیبانی». */
 final class TicketReplyAuthorTest extends TestCase
@@ -26,5 +27,12 @@ final class TicketReplyAuthorTest extends TestCase
         $reseller = ['user_id' => 7, 'is_admin_reply' => 1, 'username' => 'reseller'];
         self::assertSame('reseller', ticket_reply_author($ticket, $reseller));
         self::assertSame(' (پشتیبانی نماینده)', ticket_reply_role_label($ticket, $reseller));
+    }
+
+    /** Ticket times are stored in UTC: 21:30 is 01:00 of the next day in Tehran. */
+    public function testTheMobileTicketTimeIsTehranTime(): void
+    {
+        $ticket = ['id' => 1, 'subject' => 's', 'status' => 'open', 'updated_at' => '2026-12-22 21:30:00'];
+        self::assertSame('۱۴۰۵/۱۰/۰۲ - ۰۱:۰۰', mobile_ticket_payload($ticket)['updated_at']);
     }
 }

@@ -152,7 +152,7 @@ as on the page.
 | `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` | `/contacts.php` | Search by name or number (`0912…` finds `98912…`), group filter, plan contact limit. |
 | `GET /wallet?page=` | `/financial-log.php` | Balance and the user's own ledger, 30 a page. |
 | `GET /notifications?before_id=`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | `/notifications.php` | |
-| `GET/POST /tickets`, `GET /tickets/{id}`, `POST /tickets/{id}/reply`, `POST /tickets/{id}/status` | `/tickets.php` | Status changes: platform admins only. A platform admin's reply has `username` «واحد پشتیبانی», never the admin's own. |
+| `GET/POST /tickets`, `GET /tickets/{id}`, `POST /tickets/{id}/reply`, `POST /tickets/{id}/status` | `/tickets.php` | Status changes: platform admins only. A platform admin's reply has `username` «واحد پشتیبانی», never the admin's own. `updated_at` and each reply's `at` are Jalali, Tehran time. |
 | `GET /admin/overview`, `GET /admin/alerts`, `GET /admin/users?q=&page=` | admin pages | Platform admins only (403 otherwise). |
 | `GET /admin/api-monitor`, `GET /admin/queues`, `GET /admin/users/{id}`, `POST /admin/users/{id}/credit\|password\|settings\|min-purchase\|revoke`, `POST /admin/alerts/{id}/ack` | «مرکز پایش API», «مانیتورینگ صف‌ها», `/users.php?edit=…`, «هشدارها» | `app/MobileAdmin.php`, platform admins only. See [mobile-admin](mobile-admin.md). |
 | `POST /uploads` (multipart `file`) | file pickers of the send pages | Excel / CSV / TXT; answers its id, row count, column headers and first rows. Owner-only, used once. |
