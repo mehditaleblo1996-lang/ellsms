@@ -10,7 +10,8 @@
  * public HTTPS address — e.g. a developer on localhost). Same data as those events: the gateway's
  * delivery-status poller writes it onto ellsms_message_attempts / ellsms_bulk_items
  * (delivery_status, delivered_at, delivery_checked_at); everything here only reads it. The send
- * paths are untouched and no migration is needed.
+ * paths are untouched. idx_bulk_items_job_state (2027_01_07_bulk_items_job_state_index.sql) keeps the
+ * bulk route fast; nothing here fails without it.
  *
  * Bulk items carry their own delivery columns, so a bulk job is read directly. A single send
  * (POST /messages, POST /otp) is not linked to its transport rows by id — dispatch_message() records
@@ -614,14 +615,16 @@ function api_handle_bulk_jobs_state(array $ctx): void {
 
     $db = db();
     $jobId = (int)$job['id'];
-    $g = $db->prepare('SELECT bi.status, bi.delivery_status, COUNT(*) n FROM ellsms_bulk_items bi WHERE bi.job_id = ? GROUP BY bi.status, bi.delivery_status');
+    // Counts and first id in one pass over idx_bulk_items_job_state, never the rows themselves
+    // (db/migrations/2027_01_07_bulk_items_job_state_index.sql; without it: the same answer, slower).
+    $g = $db->prepare('SELECT bi.status, bi.delivery_status, COUNT(*) n, MIN(bi.id) first_id FROM ellsms_bulk_items bi WHERE bi.job_id = ? GROUP BY bi.status, bi.delivery_status');
     $g->execute([$jobId]);
-    $summary = api_bulk_summary($g->fetchAll());
+    $groups = $g->fetchAll();
+    $summary = api_bulk_summary($groups);
 
     // Start the id range at the job's first item so the primary-key walk never scans other jobs' rows.
-    $m = $db->prepare('SELECT MIN(id) FROM ellsms_bulk_items WHERE job_id = ?');
-    $m->execute([$jobId]);
-    $from = max($after, ((int)$m->fetchColumn()) - 1);
+    $firstId = $groups === [] ? 0 : min(array_map('intval', array_column($groups, 'first_id')));
+    $from = max($after, $firstId - 1);
 
     $items = $db->prepare('SELECT bi.id, bi.mobile, bi.status, bi.delivery_status, bi.delivered_at, bi.delivery_checked_at
                              FROM ellsms_bulk_items bi

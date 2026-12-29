@@ -561,6 +561,32 @@ final class DeliveryStateTest extends IntegrationTestCase
         $this->assertSame(404, $this->call('api_handle_bulk_jobs_state', ['id' => (string)$jobId], [], [], $other)[0]);
     }
 
+    public function testBulkStateCountsComeFromAnIndexAndStayWithinTheJob(): void
+    {
+        $columns = db()->query("SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+                                WHERE table_schema = DATABASE() AND table_name = 'ellsms_bulk_items' AND index_name = 'idx_bulk_items_job_state'")->fetchColumn();
+        $this->assertSame('job_id,status,delivery_status', $columns, 'without it every page reads all rows of the job');
+
+        $this->makeBulkJob('done', [['989121110031', 'sent', 'delivered', null]]);
+        // The first item is the only one of its state: the page must start there, not at the first delivered one.
+        $jobId = $this->makeBulkJob('done', [
+            ['989121110032', 'failed', null, null],
+            ['989121110033', 'sent', 'delivered', null],
+        ]);
+        $this->makeBulkJob('done', [['989121110034', 'sent', 'delivered', null]]);
+        $empty = $this->makeBulkJob('done', []);
+
+        foreach ([[], ['after' => '1']] as $query) {
+            [, $body] = $this->call('api_handle_bulk_jobs_state', ['id' => (string)$jobId], [], $query);
+            $this->assertSame(['989121110032', '989121110033'], array_column($body['data']['recipients'], 'destination'));
+            $this->assertSame(2, $body['data']['total_rows']);
+        }
+        [$status, $body] = $this->call('api_handle_bulk_jobs_state', ['id' => (string)$empty]);
+        $this->assertSame(200, $status);
+        $this->assertSame([], $body['data']['recipients']);
+        $this->assertSame(0, $body['data']['total_rows']);
+    }
+
     public function testBulkJobStillSendingIsNotFinal(): void
     {
         $jobId = $this->makeBulkJob('processing', [
