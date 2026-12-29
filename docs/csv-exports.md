@@ -32,6 +32,7 @@ through the API, is not altered.
 | «گزارش مالی» | `public/financial-log.php` |
 | «گزارش تعداد ارسال» / «گزارش تعداد دریافت» | `public/sent-count-report.php`, `public/received-count-report.php` |
 | Telegram send and number-check results | `public/telegram-send.php`, `public/telegram-check.php` |
+| WhatsApp send results | `public/whatsapp-send.php` |
 | «شماره‌ها» (list and the bulk-add result) | `public/numbers.php` |
 | Reseller «مشتریان» | `public/reseller-customers.php` |
 

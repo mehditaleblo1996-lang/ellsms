@@ -92,6 +92,12 @@ Platform admin → کنترل ارسال → کد تایید اشتراکی (the
 
 Templates are listed with a status filter (pending first); approve, reject (with a reason) or disable.
 
+## Also to WhatsApp
+
+With the tick «به واتس‌اپ گیرندگان هم بفرست» in the send box, or `"whatsapp": true` on `POST /otp` (the key needs
+`whatsapp:send` too), the same code also goes out from the customer's own linked WhatsApp number once the SMS was
+accepted. See [whatsapp-service.md](whatsapp-service.md).
+
 ## API reference
 
 | | |

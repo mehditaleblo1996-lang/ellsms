@@ -34,6 +34,8 @@ final class ApiScopes
     public const SHARED_SEND    = 'shared:send';
     public const TELEGRAM_SEND  = 'telegram:send';
     public const TELEGRAM_READ  = 'telegram:read';
+    public const WHATSAPP_SEND  = 'whatsapp:send';
+    public const WHATSAPP_READ  = 'whatsapp:read';
     public const AIMED_SEND     = 'aimed:send';
     public const AIMED_READ     = 'aimed:read';
 
@@ -50,6 +52,7 @@ final class ApiScopes
             self::OTP_SEND,
             self::SHARED_SEND,
             self::TELEGRAM_SEND, self::TELEGRAM_READ,
+            self::WHATSAPP_SEND, self::WHATSAPP_READ,
             self::AIMED_SEND, self::AIMED_READ,
         ];
     }

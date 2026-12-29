@@ -1050,6 +1050,7 @@ function run_due_schedules(): int {
                 Metrics::increment('queue.terminal_failed', 1, ['job_type' => 'schedule', 'reason' => $reason]);
             } else {
                 Logger::info('job.completed', ['job_type' => 'schedule', 'schedule_id' => $s['id'], 'worker_id' => $workerId]);
+                wa_schedule_sent($s, $user, $dests);
             }
 
             $next = null;

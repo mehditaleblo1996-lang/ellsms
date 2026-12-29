@@ -43,6 +43,29 @@ function api_messages_resolve_client_message_id(array $body): ?string {
     return is_string($fromBody) ? idempotency_normalize_key($fromBody) : null;
 }
 
+/**
+ * The optional `whatsapp` field of POST /messages and /otp: also send the text from the key owner's own
+ * WhatsApp number (app/WhatsApp.php). Adds validation errors to $fields.
+ */
+function api_whatsapp_field(array $body, array &$fields): bool {
+    if (isset($body['whatsapp']) && !is_bool($body['whatsapp'])) $fields['whatsapp'] = ['must_be_boolean'];
+    return ($body['whatsapp'] ?? false) === true;
+}
+
+/** The copy needs the key's whatsapp:send scope as well; false = already answered with 403. */
+function api_whatsapp_scope_ok(array $principal): bool {
+    if (in_array(ApiScopes::WHATSAPP_SEND, $principal['scopes'] ?? [], true)) return true;
+    ApiResponse::error(403, ApiResponse::CODE_FORBIDDEN, 'Sending to WhatsApp as well needs the ' . ApiScopes::WHATSAPP_SEND . ' scope on this API key.');
+    return false;
+}
+
+/** wa_copy_send()'s result as the API shows it. The SMS part of the request is never affected by it. */
+function api_whatsapp_copy_public(array $r): array {
+    return $r['ok']
+        ? ['status' => 'queued', 'campaign_id' => $r['id'], 'message_ids' => $r['message_ids'], 'max_cost' => $r['cost']]
+        : ['status' => 'not_queued', 'reason' => $r['code'], 'message' => $r['error']];
+}
+
 function api_messages_error_body(string $code, string $message, array $fields = []): array {
     $error = ['code' => $code, 'message' => $message, 'request_id' => Logger::currentRequestId()];
     if ($fields) {
@@ -145,10 +168,15 @@ function api_handle_messages_send(array $ctx): void {
     if (!is_string($channel) || !in_array($channel, MESSAGE_CHANNELS, true)) {
         $fields['channel'] = ['must_be_one_of: ' . implode(', ', MESSAGE_CHANNELS)];
     }
+    $whatsapp = api_whatsapp_field($body, $fields);
+    if (isset($body['whatsapp_kind']) && !in_array($body['whatsapp_kind'], ['otp', 'notify'], true)) {
+        $fields['whatsapp_kind'] = ['must_be_one_of: otp, notify'];
+    }
     if ($fields) {
         ApiResponse::validationFailed($fields);
         return;
     }
+    if ($whatsapp && !api_whatsapp_scope_ok($ctx['principal'])) return;
 
     // Issue #7: OPTIONAL (unlike bulk-jobs' still-required Idempotency-Key — that endpoint is out of
     // this issue's scope and unchanged). No key at all -> $lockId stays null and this send simply
@@ -232,9 +260,16 @@ function api_messages_dispatch(array $ctx, bool $async): void {
         return;
     }
 
+    // The WhatsApp copy («whatsapp»: true), queued only once the SMS itself was accepted.
+    $whatsappCopy = ($body['whatsapp'] ?? false) !== true ? null
+        : static fn(array $numbers): array => ['whatsapp' => api_whatsapp_copy_public(wa_copy_send($user, $originator, $numbers, trim($content), [
+            'kind' => (string)($body['whatsapp_kind'] ?? 'notify'), 'acknowledged' => !empty($body['acknowledge_block_risk']),
+            'api_key_id' => (int)$principal['api_key_id'],
+        ]))];
+
     if ($async) {
         api_dispatch_admit($principal, $user, $originator, $destinations, trim($content), $channel,
-            $clientMessageId, $lockId, count($destinationsRaw) - count($destinations));
+            $clientMessageId, $lockId, count($destinationsRaw) - count($destinations), $whatsappCopy);
         return;
     }
 
@@ -295,7 +330,8 @@ function api_messages_dispatch(array $ctx, bool $async): void {
             'channel'     => (string)$channel,
             'sent_by_channel' => $byChannel,
             'message'     => $info,
-        ] + ($recipients !== [] ? ['recipients' => $recipients] : []),
+        ] + ($recipients !== [] ? ['recipients' => $recipients] : [])
+          + ($ok && $whatsappCopy !== null ? $whatsappCopy($destinations) : []),
     ];
     if (!$ok) {
         $httpStatus = 402; // payment/business-rejection shape distinct from a validation failure

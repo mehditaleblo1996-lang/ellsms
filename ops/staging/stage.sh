@@ -102,6 +102,7 @@ cmd_env() {
     echo "ELLSMS_APP_IMAGE=ellsms-stage-app:latest"
     echo "ELLSMS_SMPP_IMAGE=ellsms-stage-smpp-bridge:latest"
     echo "ELLSMS_TG_IMAGE=ellsms-stage-tg-worker:latest"
+    echo "ELLSMS_WA_IMAGE=ellsms-stage-wa-worker:latest"
     echo "BACKEND_NETWORK=ellsms_stage_net"
     echo "APP_PORT=${STAGE_APP_PORT:-8080}"
     echo

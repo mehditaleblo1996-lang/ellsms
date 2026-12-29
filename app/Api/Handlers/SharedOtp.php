@@ -69,10 +69,12 @@ function api_handle_shared_otp_send(array $ctx): void {
     if (!is_array($params) || $params === []) {
         $fields['parameters'] = ['required — an object of {name: value}, or a list in the template\'s variable order'];
     }
+    $whatsapp = api_whatsapp_field($body, $fields);
     if ($fields) {
         ApiResponse::validationFailed($fields);
         return;
     }
+    if ($whatsapp && !api_whatsapp_scope_ok($principal)) return;
     $user = api_shared_otp_user($principal);
     if ($user === null) return;
 
@@ -100,7 +102,7 @@ function api_handle_shared_otp_send(array $ctx): void {
         return;
     }
 
-    $r = shared_otp_send($user, (int)$templateId, (string)$body['destination'], $params, 'api', (int)$principal['api_key_id'], $clientMessageId);
+    $r = shared_otp_send($user, (int)$templateId, (string)$body['destination'], $params, 'api', (int)$principal['api_key_id'], $clientMessageId, $whatsapp);
     if (!$r['ok']) {
         $code = (string)$r['error_code'];
         if (isset($r['fields'])) {
@@ -119,7 +121,9 @@ function api_handle_shared_otp_send(array $ctx): void {
         api_messages_finish($lockId, api_shared_otp_error_status($code), $error, isset($r['id']) ? (string)$r['id'] : null);
         return;
     }
-    api_messages_finish($lockId, 201, ['data' => shared_otp_message_public((array)shared_otp_message_find($user, (int)$r['id']))], (string)$r['id']);
+    $data = shared_otp_message_public((array)shared_otp_message_find($user, (int)$r['id']));
+    if (isset($r['whatsapp'])) $data['whatsapp'] = api_whatsapp_copy_public($r['whatsapp']);
+    api_messages_finish($lockId, 201, ['data' => $data], (string)$r['id']);
 }
 
 function api_handle_shared_otp_templates(array $ctx): void {

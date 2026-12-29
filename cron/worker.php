@@ -220,6 +220,15 @@ do {
             Metrics::increment('worker.pass.failed', 1, ['pass' => 'telegram_settle']);
         }
 
+        // WhatsApp service (app/WhatsApp.php): the same for what the wa-worker container sent.
+        try {
+            $wa = Metrics::time('worker.pass.whatsapp_settle', fn() => wa_settle_pass());
+            if ($wa['charged'] > 0 || $wa['finished'] > 0) Logger::info('worker.whatsapp.settled', $wa);
+        } catch (Throwable $t) {
+            Logger::error('worker.whatsapp_settle.failed', ['exception' => $t]);
+            Metrics::increment('worker.pass.failed', 1, ['pass' => 'whatsapp_settle']);
+        }
+
         // Regional bulk (#43): poll Vesal for confirmed requests and settle finished ones. Each request
         // is polled at most once a minute (claimed by last_polled_at), so this pass is cheap when idle.
         static $regionalBulkLastRunAt = 0.0;

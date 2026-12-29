@@ -45,7 +45,7 @@ final class DeployScriptTest extends TestCase
             . "cat >/dev/null 2>&1 < /dev/stdin || true\n"
             . "[ -f '{$this->dir}/fail' ] && [ \"\$*\" = \"\$(cat '{$this->dir}/fail')\" ] && exit 17\nexit 0\n");
         chmod($this->dir . '/bin/docker', 0755);
-        $this->running(['app', 'app2', 'worker', 'api-dispatch-worker', 'status-worker', 'scheduler', 'mysql', 'mongo', 'smpp-bridge', 'tg-worker', 'mock-sms-gateway']);
+        $this->running(['app', 'app2', 'worker', 'api-dispatch-worker', 'status-worker', 'scheduler', 'mysql', 'mongo', 'smpp-bridge', 'tg-worker', 'wa-worker', 'mock-sms-gateway']);
 
         $this->sh("git init -q --bare '{$this->dir}/origin.git'");
         $this->sh("git clone -q '{$this->dir}/origin.git' '{$this->work}' 2>/dev/null");

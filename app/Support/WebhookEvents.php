@@ -28,6 +28,11 @@ final class WebhookEvents
     public const TELEGRAM_MESSAGE_SENT   = 'telegram.message.sent';
     public const TELEGRAM_MESSAGE_READ   = 'telegram.message.read';
     public const TELEGRAM_MESSAGE_FAILED = 'telegram.message.failed';
+    // WhatsApp service (app/WhatsApp.php): one event per message state change.
+    public const WHATSAPP_MESSAGE_SENT      = 'whatsapp.message.sent';
+    public const WHATSAPP_MESSAGE_DELIVERED = 'whatsapp.message.delivered';
+    public const WHATSAPP_MESSAGE_READ      = 'whatsapp.message.read';
+    public const WHATSAPP_MESSAGE_FAILED    = 'whatsapp.message.failed';
 
     public static function all(): array
     {
@@ -37,6 +42,7 @@ final class WebhookEvents
             self::BULK_COMPLETED, self::BULK_FAILED,
             self::PAYMENT_CREDITED,
             self::TELEGRAM_MESSAGE_SENT, self::TELEGRAM_MESSAGE_READ, self::TELEGRAM_MESSAGE_FAILED,
+            self::WHATSAPP_MESSAGE_SENT, self::WHATSAPP_MESSAGE_DELIVERED, self::WHATSAPP_MESSAGE_READ, self::WHATSAPP_MESSAGE_FAILED,
         ];
     }
 

@@ -34,6 +34,14 @@ UPDATE ellsms_webhook_endpoints   SET enabled = 0, disabled_reason = 'staging co
 UPDATE ellsms_webhook_deliveries  SET status = 'dead_letter' WHERE status IN ('pending', 'processing');
 UPDATE ellsms_remote_db_connections SET enabled = 0 WHERE enabled <> 0;
 
+--    WhatsApp: production's linked numbers must never connect from here. (Their sessions are sealed with
+--    production's key, but they are removed all the same.)
+UPDATE ellsms_wa_campaigns SET status = 'cancelled' WHERE status IN ('queued', 'running', 'paused');
+UPDATE ellsms_wa_messages  SET status = 'cancelled' WHERE status IN ('queued', 'sending');
+UPDATE ellsms_wa_accounts  SET status = 'disconnected', connected = 0, creds_enc = NULL, logout_requested = 0, loss_notified = 1;
+DELETE FROM ellsms_wa_auth_keys;
+DELETE FROM ellsms_wa_link_requests;
+
 -- 4. Admin settings stored in the database win over .env (app/bootstrap.php setting()), so the
 --    production values are removed here and staging falls back to its own .env (or nothing).
 --    The Telegram bot and chat are first kept under names only cron/deploy-notify.php reads
@@ -52,7 +60,7 @@ DELETE FROM ellsms_settings WHERE skey IN (
   'vesal_bulk_base_url', 'vesal_bulk_username',
   'voice_api_key', 'voice_base_url'
 );
-UPDATE ellsms_settings SET svalue = '0' WHERE skey IN ('bale_enabled', 'regional_bulk_enabled', 'voice_enabled');
+UPDATE ellsms_settings SET svalue = '0' WHERE skey IN ('bale_enabled', 'regional_bulk_enabled', 'voice_enabled', 'wa_enabled');
 
 -- 5. TOTP secrets were encrypted with production's MFA_MASTER_KEY, which staging does not have:
 --    without this nobody with 2FA could log in. Users can enrol again on staging.

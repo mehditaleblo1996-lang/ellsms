@@ -19,7 +19,8 @@ Queues in detail stay on «مانیتورینگ صف‌ها» (`docs/queue-monit
 most every 15 seconds that updates its row in `ellsms_service_status` (one per service and container).
 `Metrics::time()` adds each pass, `Logger::error()` / `critical()` the last error. Reporting is best effort
 and never happens inside the worker's own transaction. The API dispatcher's supervisor has no database
-connection, so its short-lived children report for it. `tg-worker` (Python) keeps its own heartbeat.
+connection, so its short-lived children report for it. `tg-worker` (Python) and `wa-worker` (Node.js) keep their own heartbeats
+(`service_status_heartbeat()`).
 
 **A new worker** needs `ServiceReporter::start()` / `beat()` and an entry in `service_status_catalog()`
 (`app/ServiceStatus.php`); a unit test fails when a container that runs `cron/*.php` is missing there.

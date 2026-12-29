@@ -19,7 +19,7 @@
 #     restarted when app/ or cron/ changed. The API dispatcher replaces its children every few
 #     seconds, so its supervisor only needs a code restart when its own file changed.
 #   - An image is rebuilt only when what is baked into it changed: docker/ (Dockerfile, entrypoint,
-#     Apache config) for the PHP image, smpp-bridge/, tg-worker/ or mock/ for theirs.
+#     Apache config) for the PHP image, smpp-bridge/, tg-worker/, wa-worker/ or mock/ for theirs.
 #   - The schema is applied only when db/ changed.
 #   - Documentation, tests, guides, PDFs, SDK sources and public/ assets need nothing after the pull.
 #
@@ -45,7 +45,7 @@ done
 
 DEPLOYED_REV_FILE="$(git rev-parse --git-dir)/ellsms-deployed-rev"
 # Services that do not run the PHP code of this checkout: never restarted for an app/ or cron/ change.
-NON_PHP_SERVICES=" app app2 mysql mongo mock-sms-gateway smpp-bridge tg-worker prometheus node-exporter cadvisor grafana "
+NON_PHP_SERVICES=" app app2 mysql mongo mock-sms-gateway smpp-bridge tg-worker wa-worker prometheus node-exporter cadvisor grafana "
 
 # ---------- Telegram notice ----------
 STEP=pull
@@ -214,7 +214,7 @@ fi
 # ---------- what does this deploy need? ----------
 
 # Prints the plan for the files listed on stdin, one per line: the words build_app build_smpp
-# build_tg build_mock build_monitor schema migrations workers dispatch_supervisor, each only when needed.
+# build_tg build_wa build_mock build_monitor schema migrations workers dispatch_supervisor, each only when needed.
 deploy_plan_for_files() {
   local plan="" f
   while IFS= read -r f; do
@@ -224,6 +224,7 @@ deploy_plan_for_files() {
       docker/*|.dockerignore)        plan="$plan build_app" ;;
       smpp-bridge/*)                 plan="$plan build_smpp" ;;
       tg-worker/*)                   plan="$plan build_tg" ;;
+      wa-worker/*)                   plan="$plan build_wa" ;;
       mock/*)                        plan="$plan build_mock" ;;
       ops/api-monitor/*)             plan="$plan build_monitor" ;;
       db/ellsms_extra.sql)           plan="$plan schema" ;;
@@ -232,7 +233,7 @@ deploy_plan_for_files() {
       app/*|cron/*|composer.json)    plan="$plan workers" ;;
     esac
   done
-  for word in build_app build_smpp build_tg build_mock build_monitor schema migrations workers dispatch_supervisor; do
+  for word in build_app build_smpp build_tg build_wa build_mock build_monitor schema migrations workers dispatch_supervisor; do
     case " $plan " in *" $word "*) printf '%s ' "$word" ;; esac
   done
 }
@@ -289,6 +290,7 @@ else
   needs build_app  && BUILD_SERVICES="$BUILD_SERVICES app"
   needs build_smpp && BUILD_SERVICES="$BUILD_SERVICES smpp-bridge"
   needs build_tg   && BUILD_SERVICES="$BUILD_SERVICES tg-worker"
+  needs build_wa   && BUILD_SERVICES="$BUILD_SERVICES wa-worker"
   needs build_mock && BUILD_SERVICES="$BUILD_SERVICES mock-sms-gateway"
   # Optional overlay (docker-compose.api-monitor.yml): only where it is switched on.
   if needs build_monitor && docker compose config --services </dev/null | grep -qx api-monitor-reader; then
@@ -445,7 +447,7 @@ docker compose ps
 
 # Tell Telegram, with any service that did not come up. A worker that dies on the new code needs a few
 # seconds to show it («restarting»), so look a little later when something was restarted.
-if [ -n "$FULL_REASON" ] || needs workers || needs build_app || needs build_smpp || needs build_tg; then
+if [ -n "$FULL_REASON" ] || needs workers || needs build_app || needs build_smpp || needs build_tg || needs build_wa; then
   sleep "${DEPLOY_SETTLE_SECONDS:-8}"
 fi
 SERVICES="$(docker compose ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2>/dev/null </dev/null \

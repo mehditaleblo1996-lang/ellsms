@@ -57,7 +57,7 @@ function service_status_pass_label(string $name): string {
         'worker.pass.autoreply' => 'منشی پیامک', 'worker.pass.bulk' => 'ارسال انبوه',
         'worker.pass.low_credit_alerts' => 'هشدار اعتبار کم مشتری‌ها', 'worker.pass.subscription_reminders' => 'یادآوری اشتراک',
         'worker.pass.reseller_profit' => 'سود نماینده‌ها', 'worker.pass.aimed_bulk' => 'ارسال هدفمند',
-        'worker.pass.aimed_bulk_count' => 'شمارش ارسال هدفمند', 'worker.pass.telegram_settle' => 'تسویه‌ی تلگرام',
+        'worker.pass.aimed_bulk_count' => 'شمارش ارسال هدفمند', 'worker.pass.telegram_settle' => 'تسویه‌ی تلگرام', 'worker.pass.whatsapp_settle' => 'تسویه‌ی واتس‌اپ',
         'worker.pass.regional_bulk' => 'ارسال منطقه‌ای', 'import_worker.pass' => 'بررسی و ورود فایل',
         'gateway.status_worker.pass' => 'گزارش تحویل', 'gateway.receive_worker.pass' => 'پیامک‌های دریافتی',
         'gateway.smpp_events.pass' => 'رویدادهای SMPP', 'webhook_worker.pass' => 'ارسال وب‌هوک',
@@ -206,25 +206,30 @@ function service_status_all(PDO $pdo): ?array {
     foreach (service_status_catalog() as $name => $def) {
         $out[$name] = service_status_evaluate($def, $rows[$name] ?? [], service_status_expected($name, $def)) + ['def' => $def];
     }
-    $out['tg-worker'] = service_status_telegram($pdo);
+    $out['tg-worker'] = service_status_heartbeat($pdo, 'tg-worker', 'ellsms_tg_worker_status', 'api_configured',
+        ['label' => 'سرویس تلگرام', 'severity' => 'warning', 'busy' => 0, 'queues' => [], 'does' => 'ارسال و بررسی با اکانت‌های تلگرام']);
+    $out['wa-worker'] = service_status_heartbeat($pdo, 'wa-worker', 'ellsms_wa_worker_status', 'crypto_ready',
+        ['label' => 'سرویس واتس‌اپ', 'severity' => 'warning', 'busy' => 0, 'queues' => [], 'does' => 'ارسال با شماره‌های واتس‌اپ مشتریان']);
     return $out;
 }
 
-/** The Telegram user-account service is a Python container with its own heartbeat (app/TelegramUser.php). */
-function service_status_telegram(PDO $pdo): array {
-    $def = ['label' => 'سرویس تلگرام', 'severity' => 'warning', 'busy' => 0, 'queues' => [], 'does' => 'ارسال و بررسی با اکانت‌های تلگرام'];
+/**
+ * A messenger worker that is not a PHP container and keeps its own heartbeat row (tg-worker, wa-worker).
+ * $readyColumn says whether its credentials or key are set; until then it counts as not set up.
+ */
+function service_status_heartbeat(PDO $pdo, string $name, string $table, string $readyColumn, array $def): array {
     $out = ['state' => 'off', 'severity' => '', 'reason' => 'راه‌اندازی نشده است', 'alive' => 0, 'expected' => null, 'instances' => [], 'def' => $def];
     try {
-        $row = $pdo->query('SELECT last_seen_at, api_configured, version FROM ellsms_tg_worker_status WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        $row = $pdo->query("SELECT last_seen_at, {$readyColumn} AS ready FROM {$table} WHERE id = 1")->fetch(PDO::FETCH_ASSOC);
     } catch (PDOException) {
         return $out;
     }
-    if (!$row || (int)$row['api_configured'] !== 1 || service_status_expected('tg-worker', $def) === null) {
+    if (!$row || (int)$row['ready'] !== 1 || service_status_expected($name, $def) === null) {
         return $out;
     }
     $age = max(0, time() - (int)strtotime((string)$row['last_seen_at']));
     $up = $age <= SERVICE_STATUS_DEAD_SECONDS;
-    $instance = ['instance' => 'tg-worker', 'state' => $up ? 'ok' : 'dead', 'age' => $age, 'uptime' => null, 'memory_mb' => 0, 'code_rev' => '',
+    $instance = ['instance' => $name, 'state' => $up ? 'ok' : 'dead', 'age' => $age, 'uptime' => null, 'memory_mb' => 0, 'code_rev' => '',
         'detail' => '', 'passes' => [], 'errors' => 0, 'last_error' => '', 'error_age' => null, 'crashes' => 0, 'crash_age' => null];
     return ['state' => $up ? 'ok' : 'down', 'severity' => $up ? '' : 'warning', 'expected' => 1, 'alive' => $up ? 1 : 0, 'instances' => [$instance],
         'reason' => $up ? '' : 'متوقف است؛ آخرین گزارش ' . to_persian_digits((string)intdiv($age, 60)) . ' دقیقه پیش بود'] + $out;

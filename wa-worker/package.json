@@ -1,0 +1,18 @@
+{
+  "name": "ellsms-wa-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sends WhatsApp messages from customers' own linked numbers (docs/whatsapp-service.md)",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "baileys": "7.3.1",
+    "https-proxy-agent": "9.1.2",
+    "mysql2": "3.27.0"
+  }
+}

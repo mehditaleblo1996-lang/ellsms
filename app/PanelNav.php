@@ -82,6 +82,11 @@ function panel_nav(array $me): array {
         $nav['telegram_send'] = ['/telegram-send.php', 'ارسال با تلگرام', '✈'];
         $nav['telegram_check'] = ['/telegram-check.php', 'بررسی شماره‌ها در تلگرام', '✈'];
     }
+    // WhatsApp service (app/WhatsApp.php): admins always, customers the admin enabled.
+    if (wa_menu_visible($me)) {
+        $nav['whatsapp'] = ['/whatsapp-accounts.php', 'شماره‌های واتس‌اپ', '🟢'];
+        $nav['whatsapp_send'] = ['/whatsapp-send.php', 'ارسال با واتس‌اپ', '🟢'];
+    }
     // Voice messages through ZarinCall, shown once the service is set up (admins always, to follow sends).
     if ($me['role'] === 'admin' || voice_configured()) {
         $nav['voice'] = ['/voice.php', 'پیام صوتی', '🔊'];
@@ -181,6 +186,7 @@ function panel_nav(array $me): array {
         'lba_gateways'          => ['/lba-gateways.php',          'درگاه‌های LBA',       '📍'],
         'voice_settings'        => ['/voice-settings.php',        'سرویس پیام صوتی',     '🔊'],
         'telegram_admin'        => ['/telegram-admin.php',        'سرویس تلگرام',        '✈'],
+        'whatsapp_admin'        => ['/whatsapp-admin.php',        'سرویس واتس‌اپ',       '🟢'],
         'shared_otp'            => ['/otp-templates.php',         'کد تایید اشتراکی',    '🔐'],
         'shared_service_admin'  => ['/shared-service.php',        'سرویس ارسال اشتراکی' . (($sharedHeld = shared_service_held_count()) > 0 ? ' (' . to_persian_digits((string)$sharedHeld) . ')' : ''), '📨'],
         'remote_db'             => ['/remote-db.php',             'اتصال به دیتابیس مشتری', '🗄'],
@@ -208,7 +214,7 @@ function panel_nav(array $me): array {
         'admin_numbers'  => ['شماره‌ها و درگاه‌ها',  ['numbers', 'number_shop_admin', 'number_categories', 'sms_gateways', 'lba_gateways', 'sms_gateway_clone', 'voice_settings', 'remote_db']],
         'admin_ai'       => ['هوش مصنوعی',          ['ai_engines']],
         'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments', 'system_account']],
-        'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
+        'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'whatsapp_admin', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
         'admin_monitor'  => ['نظارت و گزارش',        ['system_status', 'api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
         'admin_content'  => ['محتوا و تنظیمات',      ['landing_videos', 'guide_admin', 'settings']],
     ]);

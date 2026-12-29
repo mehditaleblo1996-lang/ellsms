@@ -115,12 +115,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'blacklist', $blockedDests, (string)$content, ['channel' => $channel] + $source);
     };
 
+    // «به واتس‌اپ هم بفرست»: refused here, before the preview or anything is sent or saved.
+    $waError = wa_copy_form_error(count($dests), $mode !== 'recurring');
+
     // Cost preview (read-only) — evaluated before ANY of the branches below, so no campaign is
     // saved, no schedule is created, no bulk job is queued and no message is dispatched when the
     // user is only asking what it would cost. Blacklist filtering has already been applied above
     // when requested, so the estimator is handed the same recipient set the send would use; it is
     // therefore told not to re-apply it.
-    if (($_POST['do'] ?? '') === 'preview') {
+    if ($waError !== null) {
+        flash('error', $waError);
+    } elseif (($_POST['do'] ?? '') === 'preview') {
         // The estimator applies the blacklist itself exactly when the user asked for it, so its
         // reported blacklisted_count is genuine rather than reconstructed after the fact.
         $costPreview = estimate_message_cost($me, $originator, $rawDests, $content, !empty($_POST['use_blacklist']));
@@ -161,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $blockedNote = $blockedCount ? ' (' . to_persian_digits((string)$blockedCount) . ' شماره از لیست سیاه حذف شد)' : '';
 
-    if (($_POST['do'] ?? '') === 'preview') {
+    if ($waError !== null || ($_POST['do'] ?? '') === 'preview') {
         // Already handled above — a preview request must fall through the entire send chain below
         // without dispatching, queueing, or scheduling anything (Invariant B). Without this branch
         // execution would reach dispatch_message() and actually send.
@@ -206,6 +211,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         [$ok, $info] = dispatch_with_channel($me, $originator, $dests, $content, $channel);
         $recordBlocked('panel');
         flash($ok ? 'success' : 'error', $info . $blockedNote);
+        if ($ok) wa_copy_from_form($me, $originator, $dests, $typedContent);
         audit((int)$me['id'], 'new_send.direct', count($dests) . ' dest, ok=' . (int)$ok);
         if ($ok) redirect('/reports.php');
     } elseif ($mode === 'recurring' && $rbacOrg !== null && !membership_has_permission($rbacOrg, Permissions::SCHEDULES_MANAGE)) {
@@ -227,10 +233,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // A schedule is a send that happens later — blocked in support mode exactly like an
             // immediate one (docs/admin-impersonation.md).
         } else {
-            $slot = entitlement_with_resource_slot((int)($me['organization_id'] ?? 0), Limits::ACTIVE_SCHEDULES, static function (PDO $db) use ($me, $notes, $originator, $dests, $content, $runAt, $repeat) {
+            $slot = entitlement_with_resource_slot((int)($me['organization_id'] ?? 0), Limits::ACTIVE_SCHEDULES, static function (PDO $db) use ($me, $notes, $originator, $dests, $content, $typedContent, $runAt, $repeat) {
                 $db->prepare('INSERT INTO ellsms_schedule (user_id, organization_id, title, originator, destinations, content, run_at, repeat_type)
                               VALUES (?,?,?,?,?,?,?,?)')
                    ->execute([$me['id'], $me['organization_id'] ?? null, $notes, $originator, json_encode($dests), $content, $runAt, $repeat]);
+                wa_schedule_attach((int)$db->lastInsertId(), $typedContent);
                 return true;
             });
             if (!$slot['ok']) {
@@ -252,6 +259,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $recordBlocked('gradual');
             audit((int)$me['id'], 'new_send.gradual', count($dests) . " dest, {$throttleCount}/{$throttleMinutes}min");
             flash('success', $info . " — {$throttleCount} پیام هر {$throttleMinutes} دقیقه." . $blockedNote);
+            wa_copy_from_form($me, $originator, $dests, $typedContent);
             redirect('/messages/p2p');
         } else {
             flash('error', $info);
@@ -274,7 +282,7 @@ if (isset($costPreview) && $costPreview) {
     $previewFormFields = '';
     foreach (['originator', 'destinations', 'content', 'notes', 'group', 'category', 'mode',
               'repeat', 'throttle_count', 'throttle_minutes', 'use_blacklist', 'channel',
-              'save_campaign', 'campaign_name'] as $field) {
+              'whatsapp', 'whatsapp_ack', 'save_campaign', 'campaign_name'] as $field) {
         if (isset($_POST[$field])) {
             $previewFormFields .= '<input type="hidden" name="' . $field . '" value="' . e((string)$_POST[$field]) . '">';
         }
@@ -486,6 +494,8 @@ $postedMode = in_array($_POST['mode'] ?? 'direct', ['direct', 'recurring', 'grad
       </div>
       <p class="hint">مثال بالا: هر ۵ دقیقه، ۱۰ پیام ارسال می‌شود تا تمام شود.</p>
     </div>
+
+    <?php $waCopyKind = 'notify'; require __DIR__ . '/../app/views/whatsapp_copy_option.php'; ?>
 
     <label>توضیحات <input type="text" name="notes" placeholder="یادداشت داخلی برای این ارسال"></label>
   </section>
