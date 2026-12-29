@@ -899,7 +899,7 @@ function mobile_ticket_payload(array $t): array {
         'status' => (string)$t['status'],
         'status_label' => MOBILE_TICKET_STATUS_FA[$t['status']] ?? (string)$t['status'],
         'username' => (string)($t['username'] ?? ''),
-        'updated_at' => jdate((string)($t['updated_at'] ?? $t['created_at'])),
+        'updated_at' => jdate_from_utc((string)($t['updated_at'] ?? $t['created_at'])),
     ];
 }
 
@@ -922,7 +922,7 @@ function mobile_handle_ticket(array $ctx, array $params): void {
         'is_support' => (bool)$r['is_admin_reply'],
         'mine' => (int)$r['user_id'] === (int)$me['id'],
         'body' => (string)$r['body'],
-        'at' => jdate((string)$r['created_at']),
+        'at' => jdate_from_utc((string)$r['created_at']),
     ], ticket_replies((int)$ticket['id']));
     mobile_ok(mobile_ticket_payload($ticket) + ['replies' => $replies, 'can_set_status' => mobile_is_admin($me)]);
 }
