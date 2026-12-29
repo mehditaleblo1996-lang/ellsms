@@ -53,7 +53,7 @@ rm /root/ellsms-prod.sql.gz          # it holds every customer's data
 ```bash
 git clone -b staging https://github.com/mehditaleblo1996-lang/ellsms /opt/ellsms-stage
 cd /opt/ellsms-stage
-STAGE_DOMAIN=stage.ellsms.ravixops.com DUMP=/root/ellsms-prod.sql.gz ops/staging/stage.sh setup
+STAGE_DOMAIN=stage-ellsms.ravixops.com DUMP=/root/ellsms-prod.sql.gz ops/staging/stage.sh setup
 rm /root/ellsms-prod.sql.gz
 ```
 
@@ -76,7 +76,7 @@ upstream ellsms_stage {
     server STAGE_SERVER_IP:8081 backup max_fails=0;
 }
 server {
-    server_name stage.ellsms.ravixops.com;
+    server_name stage-ellsms.ravixops.com;
     # listen 443 ssl; + certificate, as for production
     client_max_body_size 128m;
     location / {

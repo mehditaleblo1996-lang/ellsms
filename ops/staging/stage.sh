@@ -86,7 +86,7 @@ cmd_env() {
   if [ -f "$STAGE_ENV" ] && [ "${FORCE:-0}" != "1" ]; then
     die "$STAGE_ENV already exists. FORCE=1 regenerates every secret (then: docker compose down -v && ops/staging/stage.sh setup)."
   fi
-  local domain="${STAGE_DOMAIN:-stage.ellsms.ravixops.com}"
+  local domain="${STAGE_DOMAIN:-stage-ellsms.ravixops.com}"
   # No credential, key, token or external endpoint of production is used: all are freshly generated
   # or left empty, so nothing staging does can reach production's backend API, Telegram chat,
   # payment account or SMS providers. Only operational tuning matches production.
