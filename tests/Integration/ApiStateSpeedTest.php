@@ -54,8 +54,14 @@ final class ApiStateSpeedTest extends TestCase
         $this->port = 20100 + random_int(0, 800);
         $env = ['APP_ENV' => 'testing', 'API_ENABLED' => '1', 'API_RATE_LIMIT_MODE' => 'alert', 'TMPDIR' => $this->tmp];
         foreach (['HOST', 'PORT', 'NAME', 'USER', 'PASS'] as $k) $env['BACKEND_DB_' . $k] = (string)getenv('BACKEND_DB_' . $k);
+        // As docker/Dockerfile runs it: AuditPrepend.php before every script (after whatever the host already prepends).
+        $prepend = "<?php\n" . (ini_get('auto_prepend_file') ? 'require ' . var_export((string)ini_get('auto_prepend_file'), true) . ";\n" : '')
+            . 'require ' . var_export(dirname(__DIR__, 2) . '/app/Support/AuditPrepend.php', true) . ";\n";
+        file_put_contents($this->tmp . '/prepend.php', $prepend);
+        mkdir($this->tmp . '/sessions');
+        $env['AUDIT_MONGO_ENABLED'] = '0';
         $null = ['file', '/dev/null', 'w'];
-        $this->server = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $this->port, '-t', dirname(__DIR__, 2) . '/public'], [1 => $null, 2 => $null], $pipes, null, $env);
+        $this->server = proc_open([PHP_BINARY, '-d', 'auto_prepend_file=' . $this->tmp . '/prepend.php', '-d', 'session.save_path=' . $this->tmp . '/sessions', '-S', '127.0.0.1:' . $this->port, '-t', dirname(__DIR__, 2) . '/public'], [1 => $null, 2 => $null], $pipes, null, $env);
         for ($i = 0; $i < 60; $i++) {
             usleep(50000);
             if ($c = @fsockopen('127.0.0.1', $this->port, $no, $msg, 0.2)) { fclose($c); return; }
@@ -67,7 +73,8 @@ final class ApiStateSpeedTest extends TestCase
     {
         if ($this->server !== null) { proc_terminate($this->server); proc_close($this->server); }
         if (!isset($this->tmp)) return;
-        array_map('unlink', glob($this->tmp . '/*') ?: []);
+        array_map('unlink', array_filter(array_merge(glob($this->tmp . '/*') ?: [], glob($this->tmp . '/sessions/*') ?: []), 'is_file'));
+        @rmdir($this->tmp . '/sessions');
         @rmdir($this->tmp);
         $db = \db();
         $db->exec("DELETE FROM ellsms_hidden_messages WHERE source = 'attempt' AND message_id = {$this->attemptId}");
@@ -161,6 +168,27 @@ final class ApiStateSpeedTest extends TestCase
         $db->exec("UPDATE ellsms_api_keys SET last_used_at = NOW() - INTERVAL 61 SECOND WHERE id = {$this->keyId}");
         $this->state($this->publicId);
         $this->assertLessThan(30, $age());
+    }
+
+    public function testApiRequestsStartNoSessionAndSendTheirLength(): void
+    {
+        $head = function (string $path, array $headers = []): string {
+            $ch = curl_init("http://127.0.0.1:{$this->port}{$path}");
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => $headers]);
+            return strtolower((string)curl_exec($ch));
+        };
+        $files = fn(): int => count(glob($this->tmp . '/sessions/sess_*') ?: []);
+
+        $response = $head("/api/v1/messages/{$this->publicId}/state", ['Authorization: Bearer ' . $this->rawKey]);
+        $this->assertStringContainsString(' 200 ', strtok($response, "\r\n"));
+        [$headers, $body] = explode("\r\n\r\n", $response, 2);
+        $this->assertStringContainsString('content-length: ' . strlen($body), $headers, 'the client must not wait for what runs after the answer');
+        $this->assertStringNotContainsString('set-cookie', $headers);
+        $head('/health.php');
+        $this->assertSame(0, $files(), 'a session file per request filled the session directory');
+
+        $this->assertStringContainsString('set-cookie: ellsms_session=', $head('/login.php'), 'pages still have one');
+        $this->assertSame(1, $files());
     }
 
     public function testCountsSurviveAFailedFlush(): void

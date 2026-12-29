@@ -4,6 +4,14 @@ if (PHP_SAPI !== 'cli') {
     require_once __DIR__ . '/AuditMongo.php';
     audit_request_register();
 
+    // Machine clients send no cookie, so a session here meant a new file on disk for every request, and
+    // PHP's session cleanup walking through all of them inside a customer's request. The entrypoints'
+    // own ELLSMS_NO_SESSION comes too late: bootstrap is already loaded below.
+    $script = (string)substr((string)realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')), strlen(dirname(__DIR__, 2)));
+    if (in_array($script, AUDIT_SESSIONLESS_SCRIPTS, true) && !defined('ELLSMS_NO_SESSION')) {
+        define('ELLSMS_NO_SESSION', true);
+    }
+
     // Phase 6 onboarding: selected customer-facing capabilities may require approved KYC.
     // Bootstrap is safe here (the entrypoint's own require_once becomes a no-op) and gives the
     // middleware the same authenticated user/tenant/KYC policy functions as normal pages.

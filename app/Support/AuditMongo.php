@@ -8,6 +8,19 @@
  */
 declare(strict_types=1);
 
+/** Entrypoints of machine clients: they never read a session, so AuditPrepend.php starts none. */
+const AUDIT_SESSIONLESS_SCRIPTS = [
+    '/public/api/index.php', '/public/api/mobile.php', '/public/sms/url_send.html',
+    '/public/mo.php', '/public/delivery.php', '/public/health.php', '/public/health-ready.php',
+];
+
+/** The indexes are asked for again at most this often per web container, not on every request. */
+const AUDIT_INDEX_CHECK_SECONDS = 3600;
+
+function audit_index_marker_path(): string {
+    return sys_get_temp_dir() . '/ellsms-audit-indexes-' . substr(hash('sha256', audit_mongo_uri() . '|' . audit_mongo_database()), 0, 16);
+}
+
 function audit_mongo_enabled(): bool {
     $v = getenv('AUDIT_MONGO_ENABLED');
     return $v === false || $v === '' ? true : $v === '1';
@@ -165,7 +178,7 @@ function audit_client_ip_safe(): string {
 
 function audit_mongo_ensure_indexes(): void {
     static $done = false;
-    if ($done) return;
+    if ($done || time() - (int)@filemtime(audit_index_marker_path()) < AUDIT_INDEX_CHECK_SECONDS) return;
     $manager = audit_mongo_manager();
     if (!$manager) return;
     try {
@@ -184,6 +197,7 @@ function audit_mongo_ensure_indexes(): void {
             ],
         ]));
         $done = true;
+        @touch(audit_index_marker_path());
     } catch (Throwable $e) {
         error_log('ELLSMS audit index ensure failed: ' . $e->getMessage());
     }
