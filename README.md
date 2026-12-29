@@ -533,7 +533,8 @@ See [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md).
 
 ## System account (حساب پیامک سامانه)
 
-Sign-in codes and low-credit alerts are sent by one internal account, «حساب سامانه» (id 0), with its own
+Sign-in codes and low-credit alerts are sent by one internal account, «حساب سامانه» (username `notification`,
+id 0; listed in «کاربران» and in the admin reports' customer filter), with its own
 credit and its own line (by default the default sender line), so customers never pay for them. A platform
 admin charges it and chooses its line on **حساب پیامک سامانه** (`/admin/system-account`). Without credit,
 sign-in codes still go out free, alert SMS do not, and the admins are alerted. All of these messages, old

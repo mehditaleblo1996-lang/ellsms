@@ -76,7 +76,7 @@ $reportQuery = '/reports.php?' . http_build_query(['type' => 'system', 'from_y' 
 [$ledgerWhere, $ledgerParams] = financial_log_where(financial_log_filters([], null), SYSTEM_ACCOUNT_ID);
 $ledger = financial_log_rows($ledgerWhere, $ledgerParams, 15, 0);
 $names = system_account_names(backend_usernames_by_ids(financial_log_user_ids($ledger)));
-$ledgerUrl = '/financial-log.php?username=' . rawurlencode(SYSTEM_ACCOUNT_NAME);
+$ledgerUrl = '/financial-log.php?username=' . SYSTEM_ACCOUNT_USERNAME;
 
 require __DIR__ . '/../app/views/header.php';
 ?>
@@ -97,7 +97,7 @@ require __DIR__ . '/../app/views/header.php';
 </div>
 
 <div class="card">
-  <h2>حساب سامانه</h2>
+  <h2>حساب سامانه <span class="hint ltr"><?= e(SYSTEM_ACCOUNT_USERNAME) ?></span></h2>
   <p class="hint">کد ورود به پنل و هشدار اعتبار کم از این حساب (شناسه‌ی <?= to_persian_digits((string)SYSTEM_ACCOUNT_ID) ?>) ارسال و هزینه‌شان از اعتبار همین حساب کسر می‌شود، نه از مشتری. هزینه با تعرفه‌ی عمومی حساب می‌شود<?php if ($loginPrice !== null && $alertPrice !== null): ?>: هر کد ورود حدود <?= $money($loginPrice) ?> و هر هشدار حدود <?= $money($alertPrice) ?> ریال<?php endif; ?>.</p>
   <div class="toolbar" style="margin:0">
     <a class="btn btn-sm" href="<?= e($reportQuery) ?>">پیامک‌های سامانه در گزارش ارسال</a>

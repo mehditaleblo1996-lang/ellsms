@@ -21,7 +21,8 @@ and what became of them — over a Jalali date range.
 | «بر اساس شماره» (`number`) | the status table for one sender line («شماره») | admins; customers (their own lines) |
 | «بر اساس تأمین‌کننده» (`route`) | the status table for one **SMS gateway** — the messages that actually left through it | admins only |
 
-Admins can narrow every view to one customer («نام مشتری») and to VIP / regular customers
+Admins can narrow every view to one customer («نام مشتری»), to the system account («notification — حساب سامانه»,
+[system-account](system-account.md)) and to VIP / regular customers
 ([vip-customers](vip-customers.md)). A customer sees only «مجموع ارسال‌شده» (and «تحویل گرفته‌شده» on
 delivery-based billing — [delivery-based-billing](delivery-based-billing.md)); every count has its SMS
 parts beside it ([message-parts](message-parts.md)).

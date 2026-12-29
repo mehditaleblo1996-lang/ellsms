@@ -1621,6 +1621,9 @@ function verify_2fa_code(int $userId, string $code): bool {
  * Returns [ok, message, createdUserOrNull].
  */
 function backend_create_account(array $data): array {
+    if (is_system_account_username((string)($data['username'] ?? ''))) {
+        return [false, 'نام کاربری «' . SYSTEM_ACCOUNT_USERNAME . '» مخصوص حساب سامانه است؛ نام دیگری انتخاب کنید.', null];
+    }
     // Phase 8: transport delegated to backend_api_request() (app/Backend/ApiClient.php) — 20s
     // request timeout preserved exactly. Success still requires HTTP 201 specifically (not any 2xx),
     // matching this function's original, stricter contract with POST /api/users/.

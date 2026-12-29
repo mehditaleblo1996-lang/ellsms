@@ -3,7 +3,8 @@
  * ELLSMS — the system account («حساب سامانه», id 0): who sends and pays for the platform's own SMS,
  * i.e. sign-in codes and low-credit alerts (docs/system-account.md).
  *
- * It is not a user: there is no user_ row and nobody signs in as it. Its id is 0, which the backend
+ * It is not a user: there is no user_ row and nobody signs in as it. The panel shows it under the username
+ * «notification», which no real account can take. Its id is 0, which the backend
  * never gives to a real account, and it has
  *  - its own wallet (ellsms_wallet_accounts.user_id = 0), charged by an admin on /admin/system-account;
  *  - its own sending line (setting system_sms_originator), or the default line while none is set;
@@ -21,6 +22,10 @@ require_once __DIR__ . '/SendContext.php';
 
 const SYSTEM_ACCOUNT_ID = 0;
 const SYSTEM_ACCOUNT_NAME = 'حساب سامانه';
+/** Its username, shown wherever a user's is, and its value in a report's user_id parameter: 0 there means everyone. */
+const SYSTEM_ACCOUNT_USERNAME = 'notification';
+/** A report's parsed user filter when that account is picked (report_user_filter()). */
+const SYSTEM_ACCOUNT_FILTER = -1;
 /** Send channels (SEND_CHANNELS) sent from the system account. */
 const SYSTEM_ACCOUNT_CHANNELS = ['login', 'alert'];
 const SYSTEM_ACCOUNT_CREDIT_ALERT = 'system_account:credit';
@@ -42,9 +47,39 @@ function system_account_customer_sql(string $a, int $userId): array {
     return ["({$a}.user_id = ? OR ({$a}.user_id = " . SYSTEM_ACCOUNT_ID . " AND {$a}.destination = ?))", [$userId, $mobile]];
 }
 
-/** $names (user id => username) with the system account's own name added. */
+/** $names (user id => username) with the system account's own username added. */
 function system_account_names(array $names): array {
-    return $names + [SYSTEM_ACCOUNT_ID => SYSTEM_ACCOUNT_NAME];
+    return $names + [SYSTEM_ACCOUNT_ID => SYSTEM_ACCOUNT_USERNAME];
+}
+
+/** Pure: whether $username is the system account's, which no real account may take. */
+function is_system_account_username(string $username): bool {
+    return strcasecmp(trim($username), SYSTEM_ACCOUNT_USERNAME) === 0;
+}
+
+/**
+ * Pure: an admin report's user_id parameter — 0 for everyone, SYSTEM_ACCOUNT_FILTER for the system
+ * account, else a user id. report_user_filter_id() gives the id to match in SQL.
+ */
+function report_user_filter(mixed $value): int {
+    if (!is_scalar($value)) return 0;
+    return is_system_account_username((string)$value) ? SYSTEM_ACCOUNT_FILTER : max(0, (int)$value);
+}
+
+/** Pure: the account id a non-zero report_user_filter() stands for. */
+function report_user_filter_id(int $filter): int {
+    return $filter === SYSTEM_ACCOUNT_FILTER ? SYSTEM_ACCOUNT_ID : $filter;
+}
+
+/** Pure: the user_id parameter that picks account $userId in a report. */
+function report_user_param(int $userId): int|string {
+    return $userId === SYSTEM_ACCOUNT_ID ? SYSTEM_ACCOUNT_USERNAME : $userId;
+}
+
+/** The system account's <option> in an admin report's user filter. */
+function system_account_option(int $filter): string {
+    return '<option value="' . SYSTEM_ACCOUNT_USERNAME . '"' . ($filter === SYSTEM_ACCOUNT_FILTER ? ' selected' : '') . '>'
+        . e(SYSTEM_ACCOUNT_USERNAME . ' — ' . SYSTEM_ACCOUNT_NAME) . '</option>';
 }
 
 /** The line given to this account alone, or null while it uses the default line. */

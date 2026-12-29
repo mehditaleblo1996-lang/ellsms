@@ -91,11 +91,11 @@ function financial_log_where(array $filters, ?int $userIdFromName = null): array
 
 /**
  * Resolves the username filter to an id: null when there is none, -1 when it matches no account. The
- * system account (id 0, app/SystemAccount.php) is found by its name.
+ * system account (id 0, app/SystemAccount.php) is found by its username or its Persian name.
  */
 function financial_log_username_id(array $filters): ?int {
     if ($filters['user_id'] > 0 || $filters['username'] === '') return null;
-    if ($filters['username'] === SYSTEM_ACCOUNT_NAME) return SYSTEM_ACCOUNT_ID;
+    if ($filters['username'] === SYSTEM_ACCOUNT_NAME || is_system_account_username($filters['username'])) return SYSTEM_ACCOUNT_ID;
     $st = db()->prepare('SELECT id FROM user_ WHERE username = ?');
     $st->execute([$filters['username']]);
     $id = $st->fetchColumn();

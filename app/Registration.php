@@ -107,7 +107,7 @@ function registration_request_create(array $input, ?int $resellerId = null, ?arr
     if ($accountType === 'legal' && $companyName === '') return ['ok' => false, 'error' => 'برای حساب حقوقی نام شرکت را وارد کنید.', 'field' => $identity !== null ? 'legal_name' : 'company_name'];
     if (($input['accept_terms'] ?? '') !== '1') return ['ok' => false, 'error' => 'برای ثبت‌نام باید قوانین و مقررات و سیاست حریم خصوصی را بپذیرید.', 'field' => 'accept_terms'];
 
-    if (function_exists('backend_find_user_for_login') && backend_find_user_for_login($username)) {
+    if (is_system_account_username($username) || (function_exists('backend_find_user_for_login') && backend_find_user_for_login($username))) {
         return ['ok' => false, 'error' => 'این نام کاربری قبلاً استفاده شده است.', 'field' => 'username'];
     }
 

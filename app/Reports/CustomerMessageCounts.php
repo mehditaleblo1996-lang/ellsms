@@ -185,7 +185,7 @@ function customer_counts_fold_sent(array $sent, array $aimedInRange, array $bulk
     $rows = [];
     foreach (array_unique(array_merge(array_keys($sent), array_keys($bulk))) as $uid) {
         $uid = (int)$uid;
-        if ($uid <= 0) continue;
+        if ($uid < 0) continue; // 0 is the system account (app/SystemAccount.php)
         $row = [
             'user_id' => $uid,
             // The summary is a few minutes behind the live aimed count, so the difference can dip below 0.
@@ -367,7 +367,7 @@ function customer_counts_identities(array $userIds): array {
         $u = $users[$uid] ?? null;
         $username = $u ? (string)$u['username'] : '';
         $name = $u ? trim((string)$u['first_name'] . ' ' . (string)$u['last_name']) : '';
-        if ($uid === SYSTEM_ACCOUNT_ID) $name = SYSTEM_ACCOUNT_NAME;
+        if ($uid === SYSTEM_ACCOUNT_ID) [$username, $name] = [SYSTEM_ACCOUNT_USERNAME, SYSTEM_ACCOUNT_NAME];
         $out[$uid] = ['name' => $name !== '' ? $name : $username, 'username' => $username, 'company' => '', 'has_profile' => false];
     }
     if ($out === []) return [];
@@ -421,9 +421,11 @@ function customer_counts_date_query(string $from, string $to): array {
 function customer_counts_name_cell(array $r): string {
     $label = e($r['name'] !== '' ? $r['name'] : '#' . $r['user_id']);
     $html = '<td data-v="' . e($r['name']) . '">';
-    $html .= $r['has_profile']
+    $html .= $r['user_id'] === SYSTEM_ACCOUNT_ID
+        ? '<a href="/admin/system-account" title="حساب پیامک سامانه">' . $label . '</a>'
+        : ($r['has_profile']
         ? '<a href="/users.php?edit=' . (int)$r['user_id'] . '#personal" title="پروفایل مشتری">' . $label . '</a>'
-        : '<span title="این حساب دسترسی پنل ندارد">' . $label . '</span>';
+        : '<span title="این حساب دسترسی پنل ندارد">' . $label . '</span>');
     if (!empty($r['vip'])) $html .= ' ' . vip_badge();
     if ($r['username'] !== '' && $r['username'] !== $r['name']) $html .= '<span class="cc-user ltr">' . e($r['username']) . '</span>';
     return $html . '</td>';

@@ -129,8 +129,9 @@ function operator_report_prefix_number(string $prefix): ?string {
  */
 function operator_report_scope(array $me, bool $admin, int $adminUserId): array {
     if ($admin) {
-        return $adminUserId > 0
-            ? ['members' => [$adminUserId], 'bulk_org' => 0, 'bulk_user' => $adminUserId]
+        // SYSTEM_ACCOUNT_FILTER (the system account) never sends in bulk: as a bulk user it matches no job.
+        return $adminUserId !== 0
+            ? ['members' => [report_user_filter_id($adminUserId)], 'bulk_org' => 0, 'bulk_user' => $adminUserId]
             : ['members' => null, 'bulk_org' => 0, 'bulk_user' => 0];
     }
     $orgId = (int)($me['organization_id'] ?? 0);
@@ -223,7 +224,7 @@ function operator_report_summary_scope_sql(?array $scope): array {
     $p = [];
     $bulkCond = '1=1';
     if ($scope['bulk_org'] > 0) { $bulkCond = 'organization_id = ?'; $p[] = $scope['bulk_org']; }
-    elseif ($scope['bulk_user'] > 0) { $bulkCond = 'user_id = ?'; $p[] = $scope['bulk_user']; }
+    elseif ($scope['bulk_user'] !== 0) { $bulkCond = 'user_id = ?'; $p[] = $scope['bulk_user']; }
     $otherCond = '1=1';
     if ($scope['members'] !== null) {
         $otherCond = $scope['members'] === [] ? '1=0' : 'user_id IN (' . implode(',', array_fill(0, count($scope['members']), '?')) . ')';
@@ -425,7 +426,7 @@ function operator_report_raw_rows(string $fromUtc, string $toUtcExclusive, ?arra
     $p = [$fromUtc, $toUtcExclusive];
     $w = 'bi.created_at >= ? AND bi.created_at < ?';
     if ($scope !== null && $scope['bulk_org'] > 0) { $w .= ' AND bj.organization_id = ?'; $p[] = $scope['bulk_org']; }
-    elseif ($scope !== null && $scope['bulk_user'] > 0) { $w .= ' AND bj.user_id = ?'; $p[] = $scope['bulk_user']; }
+    elseif ($scope !== null && $scope['bulk_user'] !== 0) { $w .= ' AND bj.user_id = ?'; $p[] = $scope['bulk_user']; }
     $w .= vip_user_condition($vipFilter, 'bj.user_id', $p);
     if ($sender !== null) { $w .= ' AND bj.originator = ?'; $p[] = $sender; }
     $w .= operator_report_gateway_filter($bulkGateway, $gatewayId, $p);
