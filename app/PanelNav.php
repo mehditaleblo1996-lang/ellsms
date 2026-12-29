@@ -72,9 +72,9 @@ function panel_nav(array $me): array {
         $nav['received_count_report'] = ['/received-count-report.php', 'گزارش تعداد پیام‌های دریافتی', '≣'];
         $nav['sent_count_report'] = ['/sent-count-report.php', 'گزارش تعداد پیام‌های ارسالی', '≣'];
     }
-    // #42 — the Bale channel's message record, shown once the channel is set up (admins always, to set it up).
-    if ($me['role'] === 'admin' || bale_configured()) {
-        $nav['bale'] = ['/bale-messages.php', 'پیام‌رسان بله', '💬'];
+    // Bale gateways (app/BaleGateways.php): the report of what went to Bale.
+    if (balegw_menu_visible($me)) {
+        $nav['bale'] = ['/bale-report.php', 'گزارش Bale', '💬'];
     }
     // Telegram user-account service (app/TelegramUser.php): admins always, customers the admin enabled.
     if (tg_menu_visible($me)) {
@@ -179,6 +179,9 @@ function panel_nav(array $me): array {
         'sms_gateways'          => ['/sms-gateways.php',          'درگاه‌های پیامک',     '🔌'],
         'ai_engines'            => ['/ai-engines.php',            'موتورهای هوش مصنوعی', '✦'],
         'lba_gateways'          => ['/lba-gateways.php',          'درگاه‌های LBA',       '📍'],
+        'bale_gateways'         => ['/bale-gateways.php',         'درگاه‌های Bale',      '💬'],
+        // #42 — the older direct channel to Bale's own business API (app/BaleChannel.php).
+        'bale_legacy'           => ['/bale-messages.php',         'پنل قبلی بله',        '💬'],
         'voice_settings'        => ['/voice-settings.php',        'سرویس پیام صوتی',     '🔊'],
         'telegram_admin'        => ['/telegram-admin.php',        'سرویس تلگرام',        '✈'],
         'shared_otp'            => ['/otp-templates.php',         'کد تایید اشتراکی',    '🔐'],
@@ -205,10 +208,10 @@ function panel_nav(array $me): array {
     $adminNavGroups = menu_group_items($adminNav, [
         'admin_users'    => ['کاربران و نمایندگان', ['users', 'registration_requests', 'menu_roles', 'reseller_profits', 'user_send_policies']],
         'admin_kyc'      => ['احراز هویت',          ['kyc_review', 'kyc_gates']],
-        'admin_numbers'  => ['شماره‌ها و درگاه‌ها',  ['numbers', 'number_shop_admin', 'number_categories', 'sms_gateways', 'lba_gateways', 'sms_gateway_clone', 'voice_settings', 'remote_db']],
+        'admin_numbers'  => ['شماره‌ها و درگاه‌ها',  ['numbers', 'number_shop_admin', 'number_categories', 'sms_gateways', 'bale_gateways', 'lba_gateways', 'sms_gateway_clone', 'voice_settings', 'remote_db']],
         'admin_ai'       => ['هوش مصنوعی',          ['ai_engines']],
         'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments', 'system_account']],
-        'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
+        'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'bale_legacy', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
         'admin_monitor'  => ['نظارت و گزارش',        ['system_status', 'api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
         'admin_content'  => ['محتوا و تنظیمات',      ['landing_videos', 'guide_admin', 'settings']],
     ]);

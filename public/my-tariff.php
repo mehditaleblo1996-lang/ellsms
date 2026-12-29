@@ -66,5 +66,15 @@ require __DIR__ . '/../app/views/header.php';
   <p class="hint">«سایر» شماره‌ی ایرانی با اپراتور نامشخص و «بین‌الملل» شماره‌ی خارج از ایران است. هزینه‌ی دقیق هر ارسال پیش از تأیید در صفحه‌ی ارسال نمایش داده می‌شود.</p>
   <?php endif; ?>
 </div>
+<?php $baleOffers = array_filter(['otp' => balegw_offer($me, 'otp'), 'text' => balegw_offer($me, 'text')], static fn(array $o): bool => $o['ok']); ?>
+<?php if ($baleOffers): ?>
+<div class="card">
+  <h2>Bale</h2>
+  <p class="hint">هزینه‌ی هر پیام Bale برای هر گیرنده، هر چند بخش که باشد. با تیک «به Bale هم ارسال شود» این مبلغ جدا از هزینه‌ی پیامک کسر می‌شود.</p>
+  <div class="table-wrap"><table><tr><th>نوع</th><th>هر پیام (ریال)</th></tr>
+    <?php foreach ($baleOffers as $kind => $o): ?><tr><td><?= e(BALEGW_KINDS[$kind]) ?></td><td class="num"><?= to_persian_digits(number_format($o['price'])) ?></td></tr><?php endforeach; ?>
+  </table></div>
+</div>
+<?php endif; ?>
 <?php endif; ?>
 <?php require __DIR__ . '/../app/views/footer.php'; ?>

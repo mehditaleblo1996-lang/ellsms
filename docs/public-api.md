@@ -87,6 +87,8 @@ create a key at all** — these are two separate, deliberately independent layer
 | `webhooks:write` | `POST /webhooks`, `PATCH`, `DELETE`, rotate-secret, test |
 | `voice:send` | `POST /voice/messages`, `POST /voice/messages/{id}/cancel`, `POST /voice/otp`, `POST /voice/tts` |
 | `voice:read` | `GET /voice/files`, `GET /voice/messages/{id}` |
+| `bale:send` | `POST /bale/messages`, `POST /bale/otp` |
+| `bale:read` | `GET /bale/messages/{id}` |
 | `otp:send` | `POST /otp`, `GET /otp/templates`, `GET /otp/{id}`, `GET /otp/{id}/state` |
 | `aimed:send` | `POST /aimed/requests`, `POST /aimed/requests/{id}/confirm`, `POST /aimed/requests/{id}/cancel` |
 | `aimed:read` | `GET /aimed/provinces`, `GET /aimed/provinces/{code}/cities`, `POST /aimed/count`, `GET /aimed/requests/{id}` |
@@ -284,6 +286,12 @@ default. Response:
 ```
 `status` is one of `sent`, `partially_sent`, `failed`. This id is the API's OWN resource id
 (`ellsms_api_messages`), independent of the backend platform's own message records.
+
+Optional `"bale": true` (default `false`, only with `channel` `sms`) also sends the text to the recipients'
+Bale messenger, charged separately at the Bale price (`docs/bale-gateways.md`). `data.bale` answers
+`{"status": "queued", "id": 57, "count": 1, "max_cost": 300}` — follow it with `GET /bale/messages/{id}` —
+or `{"status": "not_sent", "reason": "…", "message": "…"}`. The SMS is never held back by it. No extra
+scope is needed.
 
 Optional `"channel"`: `"sms"` (default), `"bale"` or `"bale_sms"` (Bale first, SMS for whoever Bale
 did not accept; see `docs/bale-channel.md`). The response carries `channel` and `sent_by_channel: {"bale": n, "sms": n}`. Text containing a prohibited
@@ -624,6 +632,23 @@ service_unavailable`). Full behaviour: `docs/shared-otp.md`.
 - `GET /otp/templates?status=` — the organization's templates: `[{"id", "title", "content", "variables", "status", "review_note", "created_at"}]`
 - `GET /otp/{id}` — one send, the same shape as `POST /otp` answers
 - `GET /otp/{id}/state` — the code's delivery state (`delivered` / `undelivered` / `sent` …) — see «Delivery state without webhooks»
+
+`"bale": true` also sends the code to the recipient's Bale, charged at the Bale OTP price: the value of the
+template's variable `code`, or of its only variable, which must be 4–8 digits (else `data.bale` is
+`not_sent` with reason `no_code`). `data.bale` is the same object as on `POST /messages`.
+
+### Bale messenger — scopes `bale:send` / `bale:read`
+Bale only, no SMS (`docs/bale-gateways.md`). Both sends honour `client_message_id` / `Idempotency-Key` and are
+queued; they go out within a second or two.
+- `POST /bale/messages` (`bale:send`) — `{"destinations": ["0912…", …], "content": "…"}` (≤ 100 numbers, ≤ 4000 characters)
+- `POST /bale/otp` (`bale:send`) — `{"destination": "0912…", "code": "4821"}` (4–8 digits; the text around it is Bale's own)
+- `GET /bale/messages/{id}` (`bale:read`) — either kind
+
+`201` / `200` `{"data": {"id": 57, "kind": "otp", "status": "queued"|"completed"|"cancelled", "total": 1, "cost": 0,
+"max_cost": 500, "messages": [{"destination": "98912…", "status": "queued", "error": null, "cost": 0, "finished_at": null}],
+"created_at": "…"}}`. A message is `queued`, `sending`, `accepted` (Bale's provider took it), `failed` (free),
+`unknown` (no answer; charged) or `cancelled`. There are no delivery reports for Bale. Errors: `402` credit,
+`403` not allowed for this account, `503` not set up; `error.reason` holds a stable code.
 
 ### Shared sending service — scope `shared:send`
 Recipient and text only; the platform picks the line from its pool (`originator`/`sender`/`from` → `422`).

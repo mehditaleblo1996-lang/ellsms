@@ -193,7 +193,7 @@ Paths are relative to `app/`.
 |---|---|
 | Sending | `backend.php`, `ApiDispatch.php`, `ApiDispatchWorker.php`, `DirectSendQueue.php`, `BulkFastWorker.php`, `QueueFairness.php`, `import*.php` |
 | Gateways | `Sms/GatewayConnector.php`, `Sms/GatewayTransport.php`, `Sms/Smpp.php`, `Sms/GatewayLimits.php`, `Sms/GatewayStatus.php`, `Sms/GatewayCallbacks.php`, `Sms/GatewayReceive.php`, `Sms/OperatorGateways.php` |
-| Other channels | `BaleChannel.php`, `TelegramUser.php`, `VoiceMessages.php`, `Lba.php`, `RegionalBulk.php`, `AimedBulk.php`, `SharedOtp.php`, `SharedService.php` |
+| Other channels | `BaleGateways.php` (`bale-worker`), `BaleChannel.php`, `TelegramUser.php`, `VoiceMessages.php`, `Lba.php`, `RegionalBulk.php`, `AimedBulk.php`, `SharedOtp.php`, `SharedService.php` |
 | AI | `Ai/` |
 | Money | `wallet.php`, `Sms/Pricing.php`, `GatewayPrices.php`, `PriceChanges.php`, `CreditPurchase.php`, `Payment/`, `zarinpal.php`, `ManualPayments.php`, `DeliveryRefunds.php`, `Billing.php`, `Entitlements.php` |
 | Customers and access | `tenant.php`, `rbac.php`, `authorization.php`, `MenuAccess.php`, `CustomerHierarchy.php`, `Reseller*.php`, `Registration.php`, `Kyc.php`, `Profile.php`, `TotpMfa.php`, `impersonation.php` |

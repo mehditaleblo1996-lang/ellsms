@@ -171,6 +171,10 @@ require_once __DIR__ . '/VoiceMessages.php';
 // LBA (location-based) sending through LBA gateways (docs/lba.md).
 require_once __DIR__ . '/Lba/PishgamSmartSms.php';
 require_once __DIR__ . '/Lba.php';
+// Bale gateways and the «also to Bale / Telegram» copies of a send (docs/bale-gateways.md).
+require_once __DIR__ . '/Bale/PishgamBale.php';
+require_once __DIR__ . '/BaleGateways.php';
+require_once __DIR__ . '/ExtraChannels.php';
 // Shared OTP — approved templates sent from the platform's shared lines (docs/shared-otp.md).
 require_once __DIR__ . '/SharedOtp.php';
 require_once __DIR__ . '/SharedService.php';

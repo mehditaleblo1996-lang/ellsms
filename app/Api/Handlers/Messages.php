@@ -145,6 +145,11 @@ function api_handle_messages_send(array $ctx): void {
     if (!is_string($channel) || !in_array($channel, MESSAGE_CHANNELS, true)) {
         $fields['channel'] = ['must_be_one_of: ' . implode(', ', MESSAGE_CHANNELS)];
     }
+    // Optional copy to the recipients' Bale through a Bale gateway (app/BaleGateways.php), at its own price.
+    if (array_key_exists('bale', $body)) {
+        if (!is_bool($body['bale'])) $fields['bale'] = ['must_be_boolean'];
+        elseif ($body['bale'] && $channel !== 'sms') $fields['bale'] = ['only_with_channel_sms'];
+    }
     if ($fields) {
         ApiResponse::validationFailed($fields);
         return;
@@ -232,9 +237,15 @@ function api_messages_dispatch(array $ctx, bool $async): void {
         return;
     }
 
+    // Queued by whichever path accepts the SMS below; a copy that cannot be made never stops the SMS.
+    $baleCopy = ($body['bale'] ?? false) !== true ? null : static fn(string $messageId): array => api_bale_copy($principal, $user, [
+        'kind' => 'text', 'content' => trim($content), 'recipients' => $destinations, 'originator' => $originator,
+        'ref_key' => 'api_message:' . $messageId, 'client_message_id' => $clientMessageId,
+    ]);
+
     if ($async) {
         api_dispatch_admit($principal, $user, $originator, $destinations, trim($content), $channel,
-            $clientMessageId, $lockId, count($destinationsRaw) - count($destinations));
+            $clientMessageId, $lockId, count($destinationsRaw) - count($destinations), $baleCopy);
         return;
     }
 
@@ -295,7 +306,8 @@ function api_messages_dispatch(array $ctx, bool $async): void {
             'channel'     => (string)$channel,
             'sent_by_channel' => $byChannel,
             'message'     => $info,
-        ] + ($recipients !== [] ? ['recipients' => $recipients] : []),
+        ] + ($recipients !== [] ? ['recipients' => $recipients] : [])
+          + ($ok && $baleCopy !== null ? ['bale' => $baleCopy($resourceId)] : []),
     ];
     if (!$ok) {
         $httpStatus = 402; // payment/business-rejection shape distinct from a validation failure

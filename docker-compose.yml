@@ -330,6 +330,22 @@ services:
       - backend_net
     stop_grace_period: 60s
 
+  # Sends the queue of the Bale gateways (app/BaleGateways.php, docs/bale-gateways.md). Its own container:
+  # a slow messenger provider delays only other Bale messages. One instance: it paces each gateway itself.
+  bale-worker:
+    logging: *default-logging
+    image: ${ELLSMS_APP_IMAGE:-ellsms-app:latest}
+    pull_policy: never
+    container_name: ${ELLSMS_CONTAINER_PREFIX:-ellsms}-bale-worker
+    restart: unless-stopped
+    command: php /var/www/html/cron/bale-worker.php
+    environment: *worker_environment
+    volumes:
+      - ./:/var/www/html
+    networks:
+      - backend_net
+    stop_grace_period: 40s
+
   # Phase 12, STEP 33 — deliberately its OWN container, never sharing worker's poll loop: a slow or
   # unreachable customer webhook endpoint can only ever delay OTHER webhook deliveries this way,
   # never a scheduled send/auto-reply/bulk-send pass. Also used by `make webhook-worker-once` for a

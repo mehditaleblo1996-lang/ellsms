@@ -224,6 +224,42 @@ components:
           minItems: 1
           maxItems: 100
         content: { type: string, maxLength: 2000 }
+        bale: { type: boolean, default: false, description: "Also send the text to the recipients' Bale messenger, charged separately (docs/bale-gateways.md)" }
+
+    BaleCopy:
+      type: object
+      description: "Present when the request had bale: true"
+      properties:
+        status: { type: string, enum: [queued, not_sent] }
+        id: { type: integer, description: "for GET /bale/messages/{id}" }
+        count: { type: integer }
+        max_cost: { type: integer, description: Rial }
+        reason: { type: string, description: "stable code, when not_sent" }
+        message: { type: string }
+
+    BaleSend:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            id: { type: integer }
+            kind: { type: string, enum: [otp, text] }
+            status: { type: string, enum: [queued, completed, cancelled] }
+            total: { type: integer }
+            cost: { type: integer }
+            max_cost: { type: integer }
+            messages:
+              type: array
+              items:
+                type: object
+                properties:
+                  destination: { type: string }
+                  status: { type: string, enum: [queued, sending, accepted, failed, unknown, cancelled] }
+                  error: { type: string, nullable: true }
+                  cost: { type: integer }
+                  finished_at: { type: string, format: date-time, nullable: true }
+            created_at: { type: string, format: date-time }
 
     Message:
       type: object
@@ -249,6 +285,7 @@ components:
               properties:
                 bale: { type: integer }
                 sms: { type: integer }
+            bale: { $ref: '#/components/schemas/BaleCopy' }
             sent_count: { type: integer, description: "Queue admissions for asynchronous requests" }
             total_count: { type: integer }
             originator: { type: string }
@@ -888,6 +925,7 @@ paths:
                       additionalProperties: { type: string, maxLength: 30 }
                     - type: array
                       items: { type: string, maxLength: 30 }
+                bale: { type: boolean, default: false, description: "Also send the code to the recipient's Bale, charged separately; the answer's data.bale is a BaleCopy" }
                 client_message_id: { type: string }
       responses:
         "201": { description: Sent, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/OtpMessage' } } } } } }
@@ -978,6 +1016,59 @@ paths:
         "200": { description: OK }
         "403": { description: The Telegram service is not enabled for this account }
         "503": { description: The Telegram service is not enabled on this deployment }
+
+  /bale/messages:
+    post:
+      summary: Queue one text to up to 100 numbers' Bale messenger, without an SMS (scope bale:send) — see docs/bale-gateways.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [destinations, content]
+              properties:
+                destinations: { type: array, items: { type: string }, minItems: 1, maxItems: 100 }
+                content: { type: string, maxLength: 4000 }
+                client_message_id: { type: string }
+      responses:
+        "201": { description: Queued, content: { application/json: { schema: { $ref: '#/components/schemas/BaleSend' } } } }
+        "402": { description: Insufficient credit }
+        "403": { description: Not allowed for this account }
+        "409": { $ref: '#/components/responses/IdempotencyConflict' }
+        "422": { $ref: '#/components/responses/ValidationFailed' }
+        "503": { description: Bale is not set up on this deployment }
+
+  /bale/otp:
+    post:
+      summary: Queue one code to one number's Bale messenger, without an SMS (scope bale:send)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [destination, code]
+              properties:
+                destination: { type: string }
+                code: { type: string, pattern: '^[0-9]{4,8}$' }
+                client_message_id: { type: string }
+      responses:
+        "201": { description: Queued, content: { application/json: { schema: { $ref: '#/components/schemas/BaleSend' } } } }
+        "402": { description: Insufficient credit }
+        "403": { description: Not allowed for this account }
+        "409": { $ref: '#/components/responses/IdempotencyConflict' }
+        "422": { $ref: '#/components/responses/ValidationFailed' }
+        "503": { description: Bale is not set up on this deployment }
+
+  /bale/messages/{id}:
+    get:
+      summary: A Bale send of either kind and each recipient's state (scope bale:read)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BaleSend' } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
 
   /telegram/messages:
     post:

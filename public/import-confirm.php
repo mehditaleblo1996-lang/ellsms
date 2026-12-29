@@ -14,7 +14,7 @@ $jobId = (int)($_POST['id'] ?? 0);
 
 $result = import_confirm_job($jobId, $me);
 if ($result['ok']) {
-    flash('success', 'ارسال با موفقیت تأیید و به صف ارسال اضافه شد. وضعیت همین ارسال را در این صفحه دنبال کنید.');
+    flash('success', 'ارسال با موفقیت تأیید و به صف ارسال اضافه شد. وضعیت همین ارسال را در این صفحه دنبال کنید.' . (($result['extra'] ?? '') !== '' ? ' ' . $result['extra'] : ''));
     redirect('/import.php?id=' . $jobId);
 }
 

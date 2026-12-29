@@ -44,6 +44,7 @@ require_once __DIR__ . '/../../app/Api/Handlers/SharedOtp.php';
 require_once __DIR__ . '/../../app/Api/Handlers/SharedService.php';
 require_once __DIR__ . '/../../app/Api/Handlers/Telegram.php';
 require_once __DIR__ . '/../../app/Api/Handlers/AimedBulk.php';
+require_once __DIR__ . '/../../app/Api/Handlers/Bale.php';
 
 Logger::setCliMirror(false); // pure JSON stdout even if this ever runs under `php -S` for testing (Phase 11 precedent)
 
@@ -117,6 +118,10 @@ $router->map('POST',  '/api/v1/otp/{id}/state',              'api_handle_shared_
 $router->map('POST',  '/api/v1/shared/messages',             'api_handle_shared_service_send', ApiScopes::SHARED_SEND);
 $router->map('GET',   '/api/v1/shared/messages/{id}',        'api_handle_shared_service_get', ApiScopes::SHARED_SEND);
 // Telegram user-account service (app/Api/Handlers/Telegram.php, docs/telegram-user-service.md).
+$router->map('POST',  '/api/v1/bale/messages',                'api_handle_bale_messages_send', ApiScopes::BALE_SEND);
+$router->map('POST',  '/api/v1/bale/otp',                     'api_handle_bale_otp_send', ApiScopes::BALE_SEND);
+$router->map('GET',   '/api/v1/bale/messages/{id}',           'api_handle_bale_get', ApiScopes::BALE_READ);
+
 $router->map('GET',   '/api/v1/telegram/accounts',            'api_handle_telegram_accounts', ApiScopes::TELEGRAM_READ);
 $router->map('POST',  '/api/v1/telegram/messages',            'api_handle_telegram_send', ApiScopes::TELEGRAM_SEND);
 $router->map('GET',   '/api/v1/telegram/messages/{id}',       'api_handle_telegram_message_get', ApiScopes::TELEGRAM_READ);

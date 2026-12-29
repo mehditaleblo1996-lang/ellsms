@@ -10,7 +10,7 @@
  *   answer  {"request_id": "…", "message_id": "…"}
  *
  * Configuration: settings bale_enabled, bale_base_url, bale_bot_id, bale_tps, bale_price_credits (edited on
- * /messages/bale by a platform admin); the access key is the BALE_API_ACCESS_KEY environment variable,
+ * /admin/bale-legacy, «پنل قبلی بله», by a platform admin); the access key is the BALE_API_ACCESS_KEY environment variable,
  * never stored in the database.
  *
  * Money and quota mirror dispatch_message(): quota and the worst case (price × recipients) are

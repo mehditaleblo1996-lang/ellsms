@@ -3,6 +3,7 @@
  * ELLSMS public API — shared OTP (app/SharedOtp.php, docs/shared-otp.md).
  *
  *   POST /api/v1/otp              otp:send  send one code with an approved template, from a shared line
+ *                                           ("bale": true also sends the code to Bale)
  *   GET  /api/v1/otp/templates    otp:send  the organization's templates and their review status
  *   GET  /api/v1/otp/{id}         otp:send  one send's outcome
  *
@@ -69,6 +70,9 @@ function api_handle_shared_otp_send(array $ctx): void {
     if (!is_array($params) || $params === []) {
         $fields['parameters'] = ['required — an object of {name: value}, or a list in the template\'s variable order'];
     }
+    if (array_key_exists('bale', $body) && !is_bool($body['bale'])) {
+        $fields['bale'] = ['must_be_boolean'];
+    }
     if ($fields) {
         ApiResponse::validationFailed($fields);
         return;
@@ -119,7 +123,17 @@ function api_handle_shared_otp_send(array $ctx): void {
         api_messages_finish($lockId, api_shared_otp_error_status($code), $error, isset($r['id']) ? (string)$r['id'] : null);
         return;
     }
-    api_messages_finish($lockId, 201, ['data' => shared_otp_message_public((array)shared_otp_message_find($user, (int)$r['id']))], (string)$r['id']);
+    $data = shared_otp_message_public((array)shared_otp_message_find($user, (int)$r['id']));
+    if (($body['bale'] ?? false) === true) {
+        // The code also goes to Bale (app/BaleGateways.php): Bale's own fixed OTP text around it.
+        $template = shared_otp_template_find($user, (int)$templateId);
+        $code = shared_otp_code_value($template !== null ? shared_otp_variables($template) : [], $params);
+        $data['bale'] = $code === null
+            ? ['status' => 'not_sent', 'reason' => 'no_code', 'message' => 'The template needs one variable, or one named "code", whose value is 4 to 8 digits.']
+            : api_bale_copy($principal, $user, ['kind' => 'otp', 'content' => $code, 'recipients' => [normalize_msisdn(from_persian_digits((string)$body['destination']))],
+                'ref_key' => 'otp:' . (int)$r['id'], 'client_message_id' => $clientMessageId]);
+    }
+    api_messages_finish($lockId, 201, ['data' => $data], (string)$r['id']);
 }
 
 function api_handle_shared_otp_templates(array $ctx): void {

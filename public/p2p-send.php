@@ -31,11 +31,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $title      = trim($_POST['title'] ?? '') ?: ($uploadName !== '' ? $uploadName : 'بدون عنوان');
         $originator = normalize_originator($_POST['originator'] ?? '') ?? '';
         $addOptout  = optout_suffix_for_user((int)$me['id']); // «افزودن لغو۱۱» (app/OptoutSuffix.php, per user, set by the admin), per row
+        // «به Bale هم ارسال شود» (app/ExtraChannels.php): every row's own text, sent as a copy.
+        $extraChannels = extra_channels_from_post(['also_bale' => $_POST['also_bale'] ?? '']);
+        $extraError = extra_channels_error($me, $extraChannels, 0, null);
 
         if (user_has_no_send_line($me)) {
             flash('error', NO_ASSIGNED_LINE_MESSAGE);
         } elseif ($originator === '') {
             flash('error', 'خط ارسال معتبر نیست.');
+        } elseif ($extraError !== null) {
+            flash('error', $extraError);
         } else {
             $upload = import_validate_upload($_FILES['file'] ?? []);
             if (!$upload['ok']) {
@@ -56,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } elseif ($countResult['count'] > import_sync_max_recipients()) {
                         $created = import_create_job($me, 'p2p', $originator, $title, $storageKey, null, null, null, null, null, $uploadName, $addOptout);
                         if ($created['ok']) {
+                            extra_channels_store('ellsms_import_jobs', (int)$created['job_id'], $extraChannels);
                             audit((int)$me['id'], 'p2p.upload.large', "{$title}: " . $countResult['count'] . ' rows');
                             redirect('/import.php?id=' . $created['job_id']);
                         } else {
@@ -79,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                             [$ok, $info, $jobId] = bulk_queue_job($me, 'p2p', $title, $originator, null, $items);
                             if ($ok) {
+                                $info = trim($info . ' ' . extra_channels_send($me, $extraChannels, ['bulk_job_id' => (int)$jobId, 'originator' => $originator, 'source' => 'bulk', 'ref' => 'bulk:' . $jobId]));
                                 audit((int)$me['id'], 'p2p.upload', "{$title}: " . count($items) . ' rows');
                                 flash('success', $info . ($skipped ? ' (' . to_persian_digits((string)$skipped) . ' ردیف نامعتبر نادیده گرفته شد)' : ''));
                             } else {
@@ -169,6 +176,7 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
       <label>فایل (xlsx یا csv) <input type="file" name="file" accept=".xlsx,.csv" required></label>
     </div>
     <?= optout_suffix_notice_html(optout_suffix_for_user((int)$me['id'])) ?>
+    <?= extra_channels_html($me, '', ['bale']) ?>
     <button class="btn btn-primary">بارگذاری و افزودن به صف ارسال</button>
   </form>
 </div>
