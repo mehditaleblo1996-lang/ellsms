@@ -38,6 +38,10 @@ the other "not delivered" states. Per-message views show its own label «تحو�
 as `message.undelivered`, WebEngage as `sms_failed`, DLR forwards (Vesal format) as `3`, and the remote-DB
 sync as `NOT_DELIVERED`. «ارسال مجدد ناموفق‌ها» offers it like the other not-delivered rows.
 
+A send the gateway gave no clear answer to (`ellsms_message_attempts.status = 'unknown'`, the API send queue)
+shows as «نامشخص» in «گزارش ارسال»: a status filter, and a summary card while there is any. It is charged,
+as the message may have been sent.
+
 ## Mapping operator codes
 
 Platform Admin → «درگاه‌های پیامک» → gateway → status connector → «نگاشت وضعیت تحویل (JSON)»:

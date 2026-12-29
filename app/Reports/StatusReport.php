@@ -167,7 +167,7 @@ function status_report_filters(array $query, bool $isAdmin, string $today): arra
         'to_picked' => $toPicked,
         'granularity' => $days <= STATUS_REPORT_DAILY_MAX_DAYS ? 'day' : 'month',
         'lines' => array_slice($lines, 0, 200),
-        'user_id' => max(0, (int)($query['user_id'] ?? 0)),
+        'user_id' => $isAdmin ? report_user_filter($query['user_id'] ?? 0) : max(0, (int)($query['user_id'] ?? 0)),
         'org_id' => $isAdmin ? max(0, (int)($query['org_id'] ?? 0)) : 0,
         'operator' => mb_substr(trim((string)($query['operator'] ?? '')), 0, 120),
         'encoding' => isset(STATUS_REPORT_ENCODINGS[$encoding]) ? $encoding : '',
@@ -269,7 +269,7 @@ function status_report_scope(array $me, bool $admin, int $orgId, int $userId, st
 /** status_report_scope() without the «مشتری ویژه» filter. */
 function status_report_scope_base(array $me, bool $admin, int $orgId, int $userId): array {
     if ($admin) {
-        if ($userId > 0) return ['members' => [$userId], 'bulk_org' => 0, 'bulk_user' => $userId];
+        if ($userId !== 0) return ['members' => [report_user_filter_id($userId)], 'bulk_org' => 0, 'bulk_user' => $userId];
         if ($orgId > 0) {
             $members = array_map('intval', organization_member_user_ids($orgId));
             return ['members' => $members, 'bulk_org' => $orgId, 'bulk_user' => 0];

@@ -228,7 +228,7 @@ require __DIR__ . '/../app/views/header.php';
         <tr>
           <td class="num"><?= to_persian_digits((string)(int)$r['id']) ?></td>
           <td class="num"><?= e(jdate_from_utc((string)$r['created_at'])) ?></td>
-          <?php if ($isAdmin): ?><td><a href="/financial-log.php?<?= $uid === SYSTEM_ACCOUNT_ID ? 'username=' . rawurlencode(SYSTEM_ACCOUNT_NAME) : 'user_id=' . $uid ?>"><?= e($names[$uid] ?? ('#' . $uid)) ?></a></td><?php endif; ?>
+          <?php if ($isAdmin): ?><td><a href="/financial-log.php?<?= $uid === SYSTEM_ACCOUNT_ID ? 'username=' . SYSTEM_ACCOUNT_USERNAME : 'user_id=' . $uid ?>"><?= e($names[$uid] ?? ('#' . $uid)) ?></a></td><?php endif; ?>
           <td><span class="badge <?= $amount > 0 ? 'badge-ok' : ($amount < 0 ? 'badge-off' : '') ?>"><?= e(financial_log_row_label($r)) ?></span></td>
           <td class="num"<?= $amount > 0 ? ' style="color:var(--ok)"' : '' ?>><?= $amount > 0 ? '+' . $money($amount) : '—' ?></td>
           <td class="num"<?= $amount < 0 ? ' style="color:var(--err)"' : '' ?>><?= $amount < 0 ? '−' . $money(-$amount) : '—' ?></td>

@@ -8,7 +8,8 @@ Code: `app/SystemAccount.php`, page `public/system-account.php`. No migration, n
 
 ## What it is
 
-Id 0 is virtual: it has no `user_` row, nobody can sign in as it and it is in no customer list. It has
+Id 0 is virtual: it has no `user_` row and nobody can sign in as it. The panel shows it with the username
+**`notification`** and the name **«حساب سامانه»**; no account can be created with that username. It has
 
 | Part | Where |
 |---|---|
@@ -35,7 +36,7 @@ before.
 - **خط ارسال** — its own line; empty = the default line. Audited as `system_account.line`. The line needs an
   active gateway, like any other. Workers follow a change without a restart.
 - Credit, the line in use, this Jalali month's messages and cost per kind, and the last 15 ledger rows, with
-  links to the report tab and to the full «تاریخچه مالی» (user «حساب سامانه»).
+  links to the report tab and to the full «تاریخچه مالی» (user `notification`).
 
 A warning is shown while there is no line, no price for it, or not enough credit for one message.
 
@@ -57,12 +58,22 @@ A line set here cannot be assigned, shared or bulk-added to a customer («شما
 has, that is shared, or that is for sale is refused here. `is_system_line()` treats it like the default line:
 it is never a customer's sender.
 
+## In the users list
+
+«مدیریت» → «کاربران» shows it as the first row, with its line and credit. It cannot be edited, disabled or
+signed in to there; its icons open «حساب پیامک سامانه» and its sent messages.
+
 ## In the reports
+
+An admin picks it as «notification — حساب سامانه» in the customer filter of «گزارش ارسال» (its CSV download
+too), «گزارش اپراتورها» and «گزارش وضعیت‌ها». In a URL that is `user_id=notification`; `user_id=0` means every
+customer (`report_user_filter()`). «گزارش تعداد پیام‌های ارسالی» has a row for it, counted in the totals, so they
+agree with the operator report.
 
 **«گزارش ارسال» → tab «پیامک‌های سامانه»** (`/reports.php?type=system`), platform admins only: every sign-in
 code and low-credit alert and nothing else; they are no longer in «عادی / API» or «منشی پیامک». It holds
 
-- messages of this account (user «حساب سامانه»);
+- messages of this account (user `notification`);
 - codes and alerts **sent before it existed**, which are recorded under the customer's own account
   (`send_channel` `login` / `alert`);
 - old sign-in codes in the legacy `outbound_message` table, known by their fixed text
@@ -87,4 +98,5 @@ Everything ELLSMS records — message, ledger, report — is under id 0. On the 
 ## Tests
 
 `tests/Integration/SharedOtpTest.php` (sending, charging, no credit, the sender id a gateway sees),
-`SystemAccountHttpTest.php` (the page, the line rule), `PlatformMessagesHttpTest.php` (the tab, the export).
+`SystemAccountHttpTest.php` (the page, the line rule), `PlatformMessagesHttpTest.php` (the tab, the export, the
+customer filter, the counts, the users list).

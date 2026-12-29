@@ -28,7 +28,7 @@ if (!in_array($view, ['all', 'number', 'route'], true) || ($view === 'route' && 
 
 $from = jalali_request_to_gregorian('from') ?? date('Y-m-d', strtotime('-29 day'));
 $to   = jalali_request_to_gregorian('to')   ?? date('Y-m-d');
-$userId = $admin ? (int)($_GET['user_id'] ?? 0) : 0;
+$userId = $admin ? report_user_filter($_GET['user_id'] ?? 0) : 0;
 // «مشتری ویژه» filter (app/VipCustomers.php): admins can count VIP or regular customers only.
 $vip = $admin ? vip_filter_from($_GET) : '';
 $senderRaw = $view === 'number' ? trim((string)($_GET['sender'] ?? '')) : '';
@@ -233,7 +233,7 @@ require __DIR__ . '/../app/views/header.php';
       'route'  => ['بر اساس تأمین‌کننده', $admin],
   ], static fn(array $v): bool => $v[1]) as $key => [$label]): ?>
     <?php if ($key === $view): ?><span class="btn btn-primary" aria-current="page"><?= e($label) ?></span>
-    <?php else: ?><a class="btn btn-ghost" href="/operator-reports.php?<?= e(http_build_query(array_filter(['view' => $key === 'all' ? null : $key, 'user_id' => $userId ?: null, 'vip' => $vip ?: null]))) ?>"><?= e($label) ?></a><?php endif; ?>
+    <?php else: ?><a class="btn btn-ghost" href="/operator-reports.php?<?= e(http_build_query(array_filter(['view' => $key === 'all' ? null : $key, 'user_id' => $userId !== 0 ? report_user_param(report_user_filter_id($userId)) : null, 'vip' => $vip ?: null]))) ?>"><?= e($label) ?></a><?php endif; ?>
   <?php endforeach; ?>
 </div>
 
@@ -242,7 +242,7 @@ require __DIR__ . '/../app/views/header.php';
     <?php if ($view !== 'all'): ?><input type="hidden" name="view" value="<?= e($view) ?>"><?php endif; ?>
     <?php if ($admin): ?>
       <label>نام مشتری
-        <select name="user_id"><option value="0">همه</option>
+        <select name="user_id"><option value="0">همه</option><?= system_account_option($userId) ?>
           <?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>" <?= $userId === (int)$u['id'] ? 'selected' : '' ?>><?= e((vip_is((int)$u['id']) ? '★ ' : '') . $u['username']) ?></option><?php endforeach; ?>
         </select>
       </label>

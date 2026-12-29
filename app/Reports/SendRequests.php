@@ -52,7 +52,7 @@ function send_requests_sources(array $f, ?array $scope, bool $hide): array {
     $userFilter = static function (string $col) use ($f, $scope): array {
         $where = [];
         $params = [];
-        if ($f['user_id'] > 0) { $where[] = "{$col} = ?"; $params[] = $f['user_id']; }
+        if ($f['user_id'] !== 0) { $where[] = "{$col} = ?"; $params[] = report_user_filter_id($f['user_id']); }
         if (($f['vip'] ?? '') !== '') {
             [$vipSql, $vipIds] = vip_condition_sql($f['vip'], vip_user_ids(), $col);
             if ($vipSql !== '') { $where[] = substr($vipSql, 5); array_push($params, ...$vipIds); }

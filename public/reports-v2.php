@@ -166,6 +166,7 @@ if (lazy_part_begin('summary')) {
         'queued'    => ['در صف ارسال', ''],
     ];
     if ($s['cancelled'] > 0) $cards['cancelled'] = ['لغوشده', ''];
+    if ($s['unknown'] > 0) $cards['unknown'] = ['نامشخص', ''];
     ?>
 <div class="report-stats">
   <?php foreach ($cards as $key => [$label, $class]): $value = $key === '' ? $s['total'] : $s[$key]; $partsValue = $key === '' ? $sParts['total'] : $sParts[$key]; $isOn = $f['status'] === $key; ?>
@@ -281,6 +282,7 @@ require __DIR__ . '/../app/views/header.php';
     <label>نام مشتری
       <select name="user_id">
         <option value="0">همه</option>
+        <?= system_account_option($f['user_id']) ?>
         <?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>"<?= $f['user_id'] === (int)$u['id'] ? ' selected' : '' ?>><?= e((vip_is((int)$u['id']) ? '★ ' : '') . $u['username']) ?></option><?php endforeach; ?>
       </select>
     </label>
