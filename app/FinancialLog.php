@@ -371,6 +371,7 @@ function financial_log_reference_labels(): array {
         'voice_tts'         => 'ساخت فایل صوتی',
         'shared_otp'        => 'کد تایید اشتراکی',
         'shared_service'    => 'سرویس ارسال اشتراکی',
+        'whatsapp_campaign' => 'ارسال با واتس‌اپ',
         'reseller_package'  => 'بسته‌ی نماینده',
         'number_order'      => 'سفارش شماره',
         'line_optout'       => 'پیام دریافتی',

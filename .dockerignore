@@ -40,6 +40,7 @@ public/assets/img/landing-video-posters/
 # The other services' own build contexts; the PHP image never needs them.
 smpp-bridge/
 tg-worker/
+wa-worker/
 tests/
 docs/
 PATHFINDER-2026-07-26/

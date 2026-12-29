@@ -33,7 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     shared_otp_handle_send_form($me, '/send.php');
     $originator = trim($_POST['originator'] ?? '') ?: user_default_send_originator($me);
     // «افزودن لغو۱۱» (app/OptoutSuffix.php, per user, set by the admin) — before preview, schedule and send alike.
-    $content    = optout_suffix_maybe(sms_text_from_form($_POST['content'] ?? ''), optout_suffix_for_user((int)$me['id']));
+    $typedContent = sms_text_from_form($_POST['content'] ?? '');
+    $content    = optout_suffix_maybe($typedContent, optout_suffix_for_user((int)$me['id']));
     $dests      = parse_destinations($_POST['destinations'] ?? '');
 
     // The RAW, pre-normalization tokens, collected alongside $dests purely so the cost preview can
@@ -70,10 +71,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $dests = array_values(array_unique($dests));
 
+    // «به واتس‌اپ هم بفرست»: refused before the preview or anything is sent.
+    $waError = wa_copy_form_error(count($dests));
+
     // Preview is checked BEFORE the immediate/scheduled split so BOTH modes get a cost preview
     // (STEP 17) — otherwise picking "schedule" and clicking preview would have created the schedule
     // outright, with no preview at all.
-    if (($_POST['do'] ?? '') === 'preview') {
+    if ($waError !== null) {
+        flash('error', $waError);
+    } elseif (($_POST['do'] ?? '') === 'preview') {
         // Read-only. Prices the EXACT $originator/$dests/$content this same request already
         // assembled above, so what is shown is what the confirm branch will send — there is no
         // second parsing path that could drift.
@@ -111,10 +117,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // an immediate one (docs/admin-impersonation.md).
         } else {
             $repeat = in_array($_POST['repeat'] ?? 'none', ['none','daily','weekly','monthly'], true) ? ($_POST['repeat'] ?? 'none') : 'none';
-            $slot = entitlement_with_resource_slot((int)($me['organization_id'] ?? 0), Limits::ACTIVE_SCHEDULES, static function (PDO $db) use ($me, $originator, $dests, $content, $runAt, $repeat) {
+            $slot = entitlement_with_resource_slot((int)($me['organization_id'] ?? 0), Limits::ACTIVE_SCHEDULES, static function (PDO $db) use ($me, $originator, $dests, $content, $typedContent, $runAt, $repeat) {
                 $db->prepare('INSERT INTO ellsms_schedule (user_id, organization_id, originator, destinations, content, run_at, repeat_type)
                               VALUES (?,?,?,?,?,?,?)')
                    ->execute([$me['id'], $me['organization_id'] ?? null, $originator, json_encode($dests), $content, $runAt, $repeat]);
+                wa_schedule_attach((int)$db->lastInsertId(), $typedContent);
                 return true;
             });
             if (!$slot['ok']) {
@@ -157,6 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // anything, so a balance/quota race between preview and here fails safely right here.
             [$ok, $info] = dispatch_message($me, $originator, $dests, $content);
             flash($ok ? 'success' : 'error', $info);
+            if ($ok) wa_copy_from_form($me, $originator, $dests, $typedContent);
             audit((int)$me['id'], 'sms.send', count($dests) . ' dest, ok=' . (int)$ok);
             if ($ok) redirect('/reports.php');
         }
@@ -176,7 +184,7 @@ if (!empty($costPricingFailure)) {
 }
 if (isset($costPreview) && $costPreview) {
     $previewFormFields = '';
-    foreach (['originator', 'destinations', 'content', 'group', 'category', 'mode', 'repeat'] as $field) {
+    foreach (['originator', 'destinations', 'content', 'group', 'category', 'mode', 'repeat', 'whatsapp', 'whatsapp_ack'] as $field) {
         $previewFormFields .= '<input type="hidden" name="' . $field . '" value="' . e((string)($_POST[$field] ?? '')) . '">';
     }
     // The schedule date/time fields (mode=later) must survive the round trip too, or confirming a
@@ -287,6 +295,7 @@ require __DIR__ . '/../app/views/shared_otp_send_card.php';
         </label>
       </div>
     </div>
+    <?php $waCopyKind = 'notify'; require __DIR__ . '/../app/views/whatsapp_copy_option.php'; ?>
   </section>
 </div>
 

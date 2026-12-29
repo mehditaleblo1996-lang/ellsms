@@ -24,6 +24,9 @@ storage/imports/*
 # Files customers attach to Telegram sends (app/TelegramUser.php) — customer content, never committed.
 storage/telegram-media/*
 !storage/telegram-media/.gitkeep
+# Files customers attach to WhatsApp sends (app/WhatsApp.php).
+storage/whatsapp-media/*
+!storage/whatsapp-media/.gitkeep
 # Vesal table exports for cron/aimed-mobiles-import.php: subscriber numbers, never committed.
 storage/aimed-import/
 public/assets/img/slides/*

@@ -31,6 +31,7 @@ const NOTIFICATION_EVENTS = [
     'shared_otp.template_reviewed'  => 'بررسی قالب کد تایید',
     'shared_service.rejected'       => 'رد پیام سرویس اشتراکی',
     'ai.handoff'                    => 'ارجاع گفتگوی منشی هوشمند به اپراتور',
+    'whatsapp.disconnected'         => 'قطع شدن شماره‌ی واتس‌اپ',
     'billing.bulk_mismatch'         => 'مغایرت مالی ارسال گروهی',
     'number_shop.order'             => 'سفارش خرید شماره (به مدیر)',
     'number_shop.decision'          => 'نتیجه‌ی خرید یا تمدید شماره (به کاربر)',

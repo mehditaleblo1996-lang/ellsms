@@ -53,6 +53,9 @@ function menu_catalog(): array {
         'telegram'       => ['اکانت‌های تلگرام',       '✈', '/telegram-accounts.php', ['telegram-accounts.php']],
         'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php']],
         'telegram_check' => ['بررسی شماره‌ها در تلگرام', '✈', '/telegram-check.php',    ['telegram-check.php']],
+        // WhatsApp service (app/WhatsApp.php).
+        'whatsapp'       => ['شماره‌های واتس‌اپ',      '🟢', '/whatsapp-accounts.php', ['whatsapp-accounts.php']],
+        'whatsapp_send'  => ['ارسال با واتس‌اپ',       '🟢', '/whatsapp-send.php',     ['whatsapp-send.php']],
         'voice'         => ['پیام صوتی',            '🔊', '/voice.php',         ['voice.php']],
         'voice_files'   => ['فایل‌های صوتی',         '🎙', '/voice-files.php',   ['voice-files.php']],
         'regional_bulk' => ['ارسال منطقه‌ای',        '🗺️', '/regional-bulk.php', ['regional-bulk.php']],
@@ -85,6 +88,7 @@ function menu_groups(): array {
         'voice'        => ['پیام صوتی',         ['voice', 'voice_files']],
         'bale'         => ['پیام‌رسان Bale',     ['bale']],
         'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check']],
+        'whatsapp'     => ['واتس‌اپ',           ['whatsapp', 'whatsapp_send']],
         'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report']],
         'contacts'     => ['مخاطبین',           ['contacts', 'blacklist', 'line_optouts']],
         'finance'      => ['مالی',              ['my_tariff', 'buy_credit', 'my_numbers', 'reseller_packages', 'invoices', 'financial_log', 'statement', 'billing']],
@@ -261,6 +265,7 @@ function menu_key_for_api_path(string $path): ?string {
         str_starts_with($path, '/api/v1/shared')    => 'shared_service',
         str_starts_with($path, '/api/v1/telegram/lookups') => 'telegram_check',
         str_starts_with($path, '/api/v1/telegram')  => 'telegram_send',
+        str_starts_with($path, '/api/v1/whatsapp')  => 'whatsapp_send',
         str_starts_with($path, '/api/v1/webhooks')  => 'webhooks',
         default => null,
     };

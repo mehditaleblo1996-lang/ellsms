@@ -73,10 +73,12 @@ function api_handle_shared_otp_send(array $ctx): void {
     if (array_key_exists('bale', $body) && !is_bool($body['bale'])) {
         $fields['bale'] = ['must_be_boolean'];
     }
+    $whatsapp = api_whatsapp_field($body, $fields);
     if ($fields) {
         ApiResponse::validationFailed($fields);
         return;
     }
+    if ($whatsapp && !api_whatsapp_scope_ok($principal)) return;
     $user = api_shared_otp_user($principal);
     if ($user === null) return;
 
@@ -104,7 +106,7 @@ function api_handle_shared_otp_send(array $ctx): void {
         return;
     }
 
-    $r = shared_otp_send($user, (int)$templateId, (string)$body['destination'], $params, 'api', (int)$principal['api_key_id'], $clientMessageId);
+    $r = shared_otp_send($user, (int)$templateId, (string)$body['destination'], $params, 'api', (int)$principal['api_key_id'], $clientMessageId, $whatsapp);
     if (!$r['ok']) {
         $code = (string)$r['error_code'];
         if (isset($r['fields'])) {
@@ -133,6 +135,7 @@ function api_handle_shared_otp_send(array $ctx): void {
             : api_bale_copy($principal, $user, ['kind' => 'otp', 'content' => $code, 'recipients' => [normalize_msisdn(from_persian_digits((string)$body['destination']))],
                 'ref_key' => 'otp:' . (int)$r['id'], 'client_message_id' => $clientMessageId]);
     }
+    if (isset($r['whatsapp'])) $data['whatsapp'] = api_whatsapp_copy_public($r['whatsapp']);
     api_messages_finish($lockId, 201, ['data' => $data], (string)$r['id']);
 }
 

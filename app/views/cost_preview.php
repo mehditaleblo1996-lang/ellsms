@@ -84,6 +84,11 @@ $rialFigure = static fn(int $millis): string => to_persian_digits(rtrim(rtrim(nu
     <?php endif; ?>
     <tr><th><strong>گیرندگان قابل ارسال</strong></th><td class="num"><strong><?= to_persian_digits(number_format((int)$cp['recipients']['eligible_count'])) ?></strong></td></tr>
 
+    <?php if (wa_copy_requested() && wa_copy_offered($me)): $waCopies = (int)$cp['recipients']['eligible_count']; $waUnit = wa_price(wa_user_config($me), 'notify', false); ?>
+      <tr><th>نسخه‌ی واتس‌اپ</th><td>تا <?= to_persian_digits(number_format($waCopies)) ?> پیام، حداکثر <?= to_persian_digits(number_format($waCopies * $waUnit)) ?> ریال
+        <span class="hint" style="display:inline">— جدا از هزینه‌ی پیامک؛ فقط برای پیام‌های ارسال‌شده کسر می‌شود</span></td></tr>
+    <?php endif; ?>
+
     <tr><th>نوع کدگذاری</th><td>
       <?= $cp['message']['encoding'] === 'unicode' ? 'فارسی / یونیکد' : 'لاتین (GSM-7)' ?>
       <span class="hint" style="display:inline">— هر پیامک تا <?= to_persian_digits((string)$cp['message']['single_segment_limit']) ?> نویسه</span>

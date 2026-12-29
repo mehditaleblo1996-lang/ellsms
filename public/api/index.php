@@ -43,6 +43,7 @@ require_once __DIR__ . '/../../app/Api/Handlers/WebEngage.php';
 require_once __DIR__ . '/../../app/Api/Handlers/SharedOtp.php';
 require_once __DIR__ . '/../../app/Api/Handlers/SharedService.php';
 require_once __DIR__ . '/../../app/Api/Handlers/Telegram.php';
+require_once __DIR__ . '/../../app/Api/Handlers/WhatsApp.php';
 require_once __DIR__ . '/../../app/Api/Handlers/AimedBulk.php';
 require_once __DIR__ . '/../../app/Api/Handlers/Bale.php';
 
@@ -127,6 +128,10 @@ $router->map('POST',  '/api/v1/telegram/messages',            'api_handle_telegr
 $router->map('GET',   '/api/v1/telegram/messages/{id}',       'api_handle_telegram_message_get', ApiScopes::TELEGRAM_READ);
 $router->map('POST',  '/api/v1/telegram/lookups',             'api_handle_telegram_lookup_create', ApiScopes::TELEGRAM_SEND);
 $router->map('GET',   '/api/v1/telegram/lookups/{id}',        'api_handle_telegram_lookup_get', ApiScopes::TELEGRAM_READ);
+// WhatsApp service (app/Api/Handlers/WhatsApp.php, docs/whatsapp-service.md).
+$router->map('GET',   '/api/v1/whatsapp/accounts',            'api_handle_whatsapp_accounts', ApiScopes::WHATSAPP_READ);
+$router->map('POST',  '/api/v1/whatsapp/messages',            'api_handle_whatsapp_send', ApiScopes::WHATSAPP_SEND);
+$router->map('GET',   '/api/v1/whatsapp/messages/{id}',       'api_handle_whatsapp_message_get', ApiScopes::WHATSAPP_READ);
 // Aimed bulk «ارسال با کد پستی» from the platform's number bank (app/Api/Handlers/AimedBulk.php, docs/aimed-bulk.md).
 $router->map('GET',   '/api/v1/aimed/provinces',                'api_handle_aimed_provinces', ApiScopes::AIMED_READ);
 $router->map('GET',   '/api/v1/aimed/provinces/{code}/cities',  'api_handle_aimed_cities', ApiScopes::AIMED_READ);

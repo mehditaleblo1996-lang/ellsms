@@ -915,6 +915,38 @@ services:
       - backend_net
     stop_grace_period: 20s
 
+  # WhatsApp service (wa-worker/, docs/whatsapp-service.md): links customers' own WhatsApp numbers by QR
+  # code, keeps them connected and sends from them. Talks only to WhatsApp and the shared database; money,
+  # limits and webhooks stay in PHP (app/WhatsApp.php, settled by `worker`). One container serves every
+  # customer. Exactly ONE instance works at a time: a second one waits for the first to stop.
+  wa-worker:
+    logging: *default-logging
+    build:
+      context: ./wa-worker
+    image: ${ELLSMS_WA_IMAGE:-ellsms-wa-worker:latest}
+    container_name: ${ELLSMS_CONTAINER_PREFIX:-ellsms}-wa-worker
+    restart: unless-stopped
+    environment:
+      BACKEND_DB_HOST: ${BACKEND_DB_HOST:?set BACKEND_DB_HOST in .env}
+      BACKEND_DB_PORT: ${BACKEND_DB_PORT:-3306}
+      BACKEND_DB_NAME: ${BACKEND_DB_NAME:?set BACKEND_DB_NAME in .env}
+      BACKEND_DB_USER: ${BACKEND_DB_USER:?set BACKEND_DB_USER in .env}
+      BACKEND_DB_PASS: ${BACKEND_DB_PASS:?set BACKEND_DB_PASS in .env}
+      WHATSAPP_SESSION_KEY: ${WHATSAPP_SESSION_KEY:-}
+      SMS_GATEWAY_MASTER_KEY: ${SMS_GATEWAY_MASTER_KEY:-}
+      # The name shown under «دستگاه‌های متصل» in the customer's WhatsApp.
+      WHATSAPP_DEVICE_NAME: ${WHATSAPP_DEVICE_NAME:-}
+      # Optional outbound HTTP proxy for WhatsApp, e.g. http://user:pass@host:3128
+      WHATSAPP_PROXY: ${WHATSAPP_PROXY:-}
+      WA_MEDIA_DIR: /data/media
+      WA_LOG_LEVEL: ${WA_LOG_LEVEL:-info}
+    volumes:
+      - ./storage/whatsapp-media:/data/media:ro
+    networks:
+      - backend_net
+    # A message being sent waits up to 30 seconds for WhatsApp's answer.
+    stop_grace_period: 45s
+
   # Issue #14 — Prometheus + Grafana observability stack. Behind the "observability" profile so a
   # plain `docker compose up` never starts them: bring them up explicitly with
   # `docker compose --profile observability up -d prometheus grafana`. Both stay on backend_net only

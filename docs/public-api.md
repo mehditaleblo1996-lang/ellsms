@@ -89,6 +89,8 @@ create a key at all** — these are two separate, deliberately independent layer
 | `voice:read` | `GET /voice/files`, `GET /voice/messages/{id}` |
 | `bale:send` | `POST /bale/messages`, `POST /bale/otp` |
 | `bale:read` | `GET /bale/messages/{id}` |
+| `whatsapp:send` | `POST /whatsapp/messages`, and `whatsapp` on `POST /messages` / `POST /otp` |
+| `whatsapp:read` | `GET /whatsapp/accounts`, `GET /whatsapp/messages/{id}` |
 | `otp:send` | `POST /otp`, `GET /otp/templates`, `GET /otp/{id}`, `GET /otp/{id}/state` |
 | `aimed:send` | `POST /aimed/requests`, `POST /aimed/requests/{id}/confirm`, `POST /aimed/requests/{id}/cancel` |
 | `aimed:read` | `GET /aimed/provinces`, `GET /aimed/provinces/{code}/cities`, `POST /aimed/count`, `GET /aimed/requests/{id}` |
@@ -296,6 +298,13 @@ scope is needed.
 Optional `"channel"`: `"sms"` (default), `"bale"` or `"bale_sms"` (Bale first, SMS for whoever Bale
 did not accept; see `docs/bale-channel.md`). The response carries `channel` and `sent_by_channel: {"bale": n, "sms": n}`. Text containing a prohibited
 word (#40) is refused with `422` and `content: ["prohibited_content"]`.
+
+Optional `"whatsapp": true` also sends the text from the key owner's own linked WhatsApp number
+(`docs/whatsapp-service.md`). The key needs the `whatsapp:send` scope too, otherwise `403` and nothing is sent.
+`"whatsapp_kind"` is `"notify"` (default) or `"otp"`; above 30 recipients `"acknowledge_block_risk": true` is
+required. The SMS never depends on it: the response gains
+`"whatsapp": {"status": "queued", "campaign_id", "message_ids", "max_cost"}` or
+`{"status": "not_queued", "reason", "message"}`. `POST /otp` accepts `whatsapp` the same way (sent as an OTP).
 
 ### `GET /messages/{id}` — scope `messages:read`
 Returns the same resource shape as above by id, scoped to the caller's organization.
@@ -675,6 +684,17 @@ the `telegram.message.sent` / `.read` / `.failed` webhooks. Full behaviour: `doc
 
 An OTP that fails (any `error_code`, e.g. `account_limited`, `not_on_telegram`) or is not `sent` within
 your timeout should be sent by SMS instead.
+
+### WhatsApp service — scopes `whatsapp:send` / `whatsapp:read`
+Messages from the customer's **own** linked WhatsApp number (panel «واتس‌اپ»). Available only while an admin has
+the service switched on and enabled it for the key's owner (otherwise `503` / `403 feature_not_available`).
+Asynchronous, like Telegram; follow a message with `GET` or the `whatsapp.message.sent` / `.delivered` / `.read`
+/ `.failed` webhooks. Full behaviour: `docs/whatsapp-service.md`.
+- `GET /whatsapp/accounts` (`whatsapp:read`) — `[{"id", "phone" (masked), "name", "status", "connected", "limited_until", "sent_today", "daily_send_limit"}]`, with prices in `meta`
+- `POST /whatsapp/messages` (`whatsapp:send`) — `{"to": "0912…", "text": "…", "kind": "otp"|"notify"|"promo", "account_id": n, "client_message_id": "…", "acknowledge_block_risk": true}`
+  (`kind` defaults to `otp`; `promo` needs `acknowledge_block_risk`) → `202` with the message (`status: queued`).
+  `402` insufficient credit, `409` no linked number, `422` validation / prohibited content.
+- `GET /whatsapp/messages/{id}` (`whatsapp:read`) — `{"id", "campaign_id", "to", "status": queued|sending|sent|delivered|read|failed|cancelled, "error_code", "error", "account_id", "cost", "sent_at", "delivered_at", "read_at", "created_at"}`
 
 ### Aimed bulk «ارسال با کد پستی» — scopes `aimed:send` / `aimed:read`
 One message to subscribers of the platform's own number bank, picked by postal code, province / city,

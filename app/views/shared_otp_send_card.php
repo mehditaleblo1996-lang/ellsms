@@ -48,6 +48,7 @@ if (($me['role'] ?? null) !== 'admin' && shared_otp_configured()):
             </div>
           </fieldset>
         <?php endforeach; ?>
+        <?php $waCopyKind = 'otp'; require __DIR__ . '/whatsapp_copy_option.php'; ?>
         <button class="btn btn-primary">ارسال کد</button>
         <p class="hint">هزینه با تعرفه‌ی «کد تایید» خط اشتراکی از اعتبار شما کسر می‌شود. برای ارسال خودکار از سایت یا اپلیکیشن، از
           <a href="/otp-templates.php">API کد تایید اشتراکی</a> استفاده کنید.</p>

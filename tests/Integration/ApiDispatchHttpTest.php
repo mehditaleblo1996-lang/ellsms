@@ -434,6 +434,17 @@ final class ApiDispatchHttpTest extends \PHPUnit\Framework\TestCase
             $this->worker();
             self::assertSame(34+$i,count(file($record)));
         }
+        // «whatsapp»: the copy is admitted in the same transaction, and a copy that cannot be paid for leaves the SMS alone.
+        foreach (['wa_enabled'=>'1','wa_price_text'=>'10'] as $k=>$v) set_setting($k,$v);
+        $db->prepare('INSERT INTO ellsms_wa_user_settings (user_id,enabled) VALUES (?,1)')->execute([$uid]);
+        $db->prepare("INSERT INTO ellsms_wa_accounts (user_id,phone,status,created_at) VALUES (?,'989120000009','active',NOW())")->execute([$uid]);
+        $waKey=api_key_create($org,$uid,'wa',[\ApiScopes::MESSAGES_SEND,\ApiScopes::WHATSAPP_SEND])['raw_key'];
+        [$status,$both]=$this->request('',['destinations'=>['09121110010'],'content'=>'fast','whatsapp'=>true],$waKey);
+        self::assertSame([201,'queued',10],[$status,$both['data']['whatsapp']['status'],$both['data']['whatsapp']['max_cost']]);
+        $db->prepare('UPDATE ellsms_wa_user_settings SET price_text=100000000 WHERE user_id=?')->execute([$uid]);
+        [$status,$both]=$this->request('',['destinations'=>['09121110011'],'content'=>'fast','whatsapp'=>true],$waKey);
+        self::assertSame([201,'insufficient_credit'],[$status,$both['data']['whatsapp']['reason']]);
+        self::assertSame(1,(int)$db->query('SELECT COUNT(*) FROM ellsms_wa_campaigns')->fetchColumn());
         $this->assertTehranTimes($data,(int)$attempts[0],$uid,$org);
         unlink($record);
     }

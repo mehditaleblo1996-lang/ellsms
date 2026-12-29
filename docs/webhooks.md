@@ -20,6 +20,10 @@ with automatic retries and a dead-letter state for endpoints that stay broken.
 | `telegram.message.sent` | A message of the Telegram user-account service was sent from the customer's Telegram account (`docs/telegram-user-service.md`) |
 | `telegram.message.read` | That message was read by its recipient (tracked for 48 h after sending) |
 | `telegram.message.failed` | That message failed — `error_code` says why (`not_on_telegram`, `account_limited`, …) |
+| `whatsapp.message.sent` | WhatsApp accepted a message from the customer's own number (`docs/whatsapp-service.md`) |
+| `whatsapp.message.delivered` | It reached the recipient's phone |
+| `whatsapp.message.read` | The recipient read it (never, with read receipts off) |
+| `whatsapp.message.failed` | It failed — `error_code` says why (`not_on_whatsapp`, `account_limited`, …) |
 
 This is a deliberately small, stable catalog (STEP 28) — each event is wired to a real, already-
 existing domain action, never speculative. `message.sent`/`message.failed` currently cover

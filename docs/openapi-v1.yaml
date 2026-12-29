@@ -160,6 +160,21 @@ components:
         sent_at: { type: string, nullable: true }
         read_at: { type: string, nullable: true }
         created_at: { type: string }
+    WhatsAppMessage:
+      type: object
+      properties:
+        id: { type: integer }
+        campaign_id: { type: integer }
+        to: { type: string }
+        status: { type: string, enum: [queued, sending, sent, delivered, read, failed, cancelled] }
+        error_code: { type: string, nullable: true, enum: [not_on_whatsapp, account_limited, rate_limited, rejected, no_account, media_missing, interrupted, error] }
+        error: { type: string, nullable: true }
+        account_id: { type: integer, nullable: true }
+        cost: { type: integer }
+        sent_at: { type: string, nullable: true }
+        delivered_at: { type: string, nullable: true }
+        read_at: { type: string, nullable: true }
+        created_at: { type: string }
     WebEngageResult:
       type: object
       required: [status]
@@ -225,6 +240,9 @@ components:
           maxItems: 100
         content: { type: string, maxLength: 2000 }
         bale: { type: boolean, default: false, description: "Also send the text to the recipients' Bale messenger, charged separately (docs/bale-gateways.md)" }
+        whatsapp: { type: boolean, default: false, description: "also send from the owner's linked WhatsApp number; needs the whatsapp:send scope" }
+        whatsapp_kind: { type: string, enum: [notify, otp], default: notify }
+        acknowledge_block_risk: { type: boolean, description: "with whatsapp: required above 30 recipients" }
 
     BaleCopy:
       type: object
@@ -261,6 +279,17 @@ components:
                   finished_at: { type: string, format: date-time, nullable: true }
             created_at: { type: string, format: date-time }
 
+    WhatsAppCopy:
+      type: object
+      description: "Present only when the request had whatsapp: true. Never affects the SMS."
+      properties:
+        status: { type: string, enum: [queued, not_queued] }
+        campaign_id: { type: integer }
+        message_ids: { type: array, items: { type: integer }, description: "for GET /whatsapp/messages/{id}" }
+        max_cost: { type: integer }
+        reason: { type: string }
+        message: { type: string }
+
     Message:
       type: object
       properties:
@@ -286,6 +315,7 @@ components:
                 bale: { type: integer }
                 sms: { type: integer }
             bale: { $ref: '#/components/schemas/BaleCopy' }
+            whatsapp: { $ref: '#/components/schemas/WhatsAppCopy' }
             sent_count: { type: integer, description: "Queue admissions for asynchronous requests" }
             total_count: { type: integer }
             originator: { type: string }
@@ -926,6 +956,7 @@ paths:
                     - type: array
                       items: { type: string, maxLength: 30 }
                 bale: { type: boolean, default: false, description: "Also send the code to the recipient's Bale, charged separately; the answer's data.bale is a BaleCopy" }
+                whatsapp: { type: boolean, default: false, description: "also send the code from the owner's linked WhatsApp number; needs whatsapp:send. The answer gains `whatsapp` (WhatsAppCopy)." }
                 client_message_id: { type: string }
       responses:
         "201": { description: Sent, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/OtpMessage' } } } } } }
@@ -1133,6 +1164,50 @@ paths:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
         "200": { description: "OK: {id, status, total, counts, results: [{phone, status, has_telegram, username}]}" }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+  /whatsapp/accounts:
+    get:
+      summary: The caller's linked WhatsApp numbers and today's usage (scope whatsapp:read) — see docs/whatsapp-service.md
+      responses:
+        "200": { description: OK }
+        "403": { description: The WhatsApp service is not enabled for this account }
+        "503": { description: The WhatsApp service is not enabled on this deployment }
+
+  /whatsapp/messages:
+    post:
+      summary: Queue one message from the customer's own WhatsApp number (scope whatsapp:send)
+      description: >
+        Asynchronous: answers 202 with the queued message; the wa-worker sends it within seconds (OTP first).
+        Follow it with GET /whatsapp/messages/{id} or the whatsapp.message.* webhooks. Charged only when sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to, text]
+              properties:
+                to: { type: string }
+                text: { type: string, maxLength: 4096 }
+                kind: { type: string, enum: [otp, notify, promo], default: otp }
+                account_id: { type: integer, description: "optional: one of the caller's numbers; omitted = any linked one" }
+                acknowledge_block_risk: { type: boolean, description: "required true for kind=promo" }
+                client_message_id: { type: string }
+      responses:
+        "202": { description: Queued, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WhatsAppMessage' } } } } } }
+        "402": { description: Insufficient credit }
+        "409": { description: No linked WhatsApp number (or a client_message_id conflict) }
+        "422": { $ref: '#/components/responses/ValidationFailed' }
+        "503": { description: The WhatsApp service is not enabled on this deployment }
+
+  /whatsapp/messages/{id}:
+    get:
+      summary: One WhatsApp message and its state (scope whatsapp:read)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WhatsAppMessage' } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
 
   /webengage/sms:

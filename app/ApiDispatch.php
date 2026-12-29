@@ -40,7 +40,7 @@ function api_dispatch_allowed(array $user, string $line, string $text): bool {
 
 /** Called inside the same transaction that owns the idempotency row. */
 function api_dispatch_admit(array $principal, array $user, string $line, array $numbers, string $text,
-                            string $channel, ?string $key, ?int $lock, int $invalid, ?callable $baleCopy = null): void {
+                            string $channel, ?string $key, ?int $lock, int $invalid, ?callable $copies = null): void {
     $db = db();
     $org = (int)$principal['organization_id'];
     $uid = $user['id'];
@@ -128,7 +128,7 @@ function api_dispatch_admit(array $principal, array $user, string $line, array $
         'total_count' => count($numbers),
         'channel' => $channel, 'sent_by_channel' => ['bale' => 0, 'sms' => 0],
         'message' => 'ارسال شد', 'recipients' => $recipients,
-    ] + ($baleCopy !== null ? ['bale' => $baleCopy($public)] : [])], $public);
+    ] + ($copies !== null ? $copies($public, $numbers) : [])], $public);
     Metrics::increment('api.dispatch.admitted', 1);
 }
 

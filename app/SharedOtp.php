@@ -379,9 +379,12 @@ function shared_otp_fail(string $code, string $message, array $extra = []): arra
  * Sends one code with an approved template from a shared line.
  *
  * @param array $user ['id', 'role', 'organization_id'] — the customer paying for and owning the send
- * @return array{ok:bool, id?:int, status?:string, originator?:string, parts?:int, error?:string, error_code?:string, fields?:array}
+ * With $whatsapp the code is also queued to the recipient's WhatsApp once the SMS was accepted
+ * (app/WhatsApp.php); 'whatsapp' then holds wa_copy_send()'s result.
+ *
+ * @return array{ok:bool, id?:int, status?:string, originator?:string, parts?:int, whatsapp?:array, error?:string, error_code?:string, fields?:array}
  */
-function shared_otp_send(array $user, int $templateId, string $destination, array $params, string $source = 'api', ?int $apiKeyId = null, ?string $clientMessageId = null): array {
+function shared_otp_send(array $user, int $templateId, string $destination, array $params, string $source = 'api', ?int $apiKeyId = null, ?string $clientMessageId = null, bool $whatsapp = false): array {
     if (!shared_otp_enabled()) {
         return shared_otp_fail('not_enabled', 'سرویس کد تایید اشتراکی فعال نیست.');
     }
@@ -443,8 +446,10 @@ function shared_otp_send(array $user, int $templateId, string $destination, arra
         ->execute([$ok ? 'sent' : 'failed', $usedLine, (int)$parts, $ok ? null : 'send_failed', $ok ? null : mb_substr((string)$info, 0, 500), $id]);
     Metrics::increment('shared_otp.sent', 1, ['outcome' => $ok ? 'sent' : 'failed', 'source' => $source]);
 
+    $copy = $ok && $whatsapp ? ['whatsapp' => wa_copy_send($user, (string)$usedLine, [$number], $content, ['kind' => 'otp', 'api_key_id' => $apiKeyId])] : [];
+
     return $ok
-        ? ['ok' => true, 'id' => $id, 'status' => 'sent', 'originator' => (string)$usedLine, 'parts' => (int)$parts]
+        ? ['ok' => true, 'id' => $id, 'status' => 'sent', 'originator' => (string)$usedLine, 'parts' => (int)$parts] + $copy
         : ['ok' => false, 'id' => $id, 'error_code' => 'send_failed', 'error' => (string)$info];
 }
 
@@ -529,11 +534,12 @@ function shared_otp_handle_send_form(array $me, string $back): void {
     foreach ((array)($_POST['otp_param'] ?? []) as $name => $value) {
         if (is_string($value)) $params[(string)$name] = from_persian_digits($value);
     }
-    $r = shared_otp_send($user, $templateId, $destination, $params, 'panel');
+    $r = shared_otp_send($user, $templateId, $destination, $params, 'panel', null, null, wa_copy_requested());
     audit((int)$me['id'], 'shared_otp.send', 'template=' . $templateId . ' ok=' . (int)$r['ok']);
     if ($r['ok']) {
         flash('success', 'کد تایید به ' . to_persian_digits((string)normalize_msisdn(from_persian_digits($destination)))
             . ' با خط اشتراکی ارسال شد.');
+        if (isset($r['whatsapp'])) wa_copy_flash($r['whatsapp']);
     } else {
         flash('error', (string)$r['error'] . shared_otp_fields_message($r['fields'] ?? []));
     }

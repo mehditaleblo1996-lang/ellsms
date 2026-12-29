@@ -122,6 +122,7 @@ these steps because they work in batches, and apply the same rules.
 | Shared-line service | `ellsms_shared_messages` | the request, or the `shared-service` scheduler job |
 | Voice | `ellsms_voice_messages` | the request, or the `voice-worker` scheduler job |
 | Telegram | `ellsms_tg_messages` | `tg-worker`; money settled by `worker` |
+| WhatsApp (own, or the copy of an SMS / OTP) | `ellsms_wa_messages` | `wa-worker`; money settled by `worker` |
 | Regional bulk (Vesal), LBA | `ellsms_regional_bulk_requests`, `ellsms_lba_requests` | the provider; polled by `worker` and the `lba-worker` job |
 
 Uploaded files are first read, validated and priced by `import-worker`; the bulk job is created only
@@ -179,6 +180,7 @@ hands the message to the AI secretary when it is on.
 | `provider-health-checker`, `health-watchdog` | gateway and infrastructure health | no alerts; the scheduler alerts on a silent watchdog |
 | `smpp-bridge` | SMPP sessions (Java) | SMPP gateways cannot send or receive |
 | `tg-worker` | customers' Telegram accounts (Python); exactly one instance | Telegram sends wait |
+| `wa-worker` | customers' WhatsApp numbers (Node.js); one instance works at a time | WhatsApp sends wait |
 | `mock-sms-gateway` | fake gateway for tests and staging | — |
 | `prometheus`, `grafana`, `node-exporter`, `cadvisor` | optional, compose profile `observability` | no charts |
 
@@ -193,7 +195,7 @@ Paths are relative to `app/`.
 |---|---|
 | Sending | `backend.php`, `ApiDispatch.php`, `ApiDispatchWorker.php`, `DirectSendQueue.php`, `BulkFastWorker.php`, `QueueFairness.php`, `import*.php` |
 | Gateways | `Sms/GatewayConnector.php`, `Sms/GatewayTransport.php`, `Sms/Smpp.php`, `Sms/GatewayLimits.php`, `Sms/GatewayStatus.php`, `Sms/GatewayCallbacks.php`, `Sms/GatewayReceive.php`, `Sms/OperatorGateways.php` |
-| Other channels | `BaleGateways.php` (`bale-worker`), `BaleChannel.php`, `TelegramUser.php`, `VoiceMessages.php`, `Lba.php`, `RegionalBulk.php`, `AimedBulk.php`, `SharedOtp.php`, `SharedService.php` |
+| Other channels | `BaleGateways.php` (`bale-worker`), `BaleChannel.php`, `TelegramUser.php`, `WhatsApp.php`, `VoiceMessages.php`, `Lba.php`, `RegionalBulk.php`, `AimedBulk.php`, `SharedOtp.php`, `SharedService.php` |
 | AI | `Ai/` |
 | Money | `wallet.php`, `Sms/Pricing.php`, `GatewayPrices.php`, `PriceChanges.php`, `CreditPurchase.php`, `Payment/`, `zarinpal.php`, `ManualPayments.php`, `DeliveryRefunds.php`, `Billing.php`, `Entitlements.php` |
 | Customers and access | `tenant.php`, `rbac.php`, `authorization.php`, `MenuAccess.php`, `CustomerHierarchy.php`, `Reseller*.php`, `Registration.php`, `Kyc.php`, `Profile.php`, `TotpMfa.php`, `impersonation.php` |

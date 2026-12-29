@@ -459,9 +459,10 @@ function tg_media_root(): string {
 
 /**
  * Stores one uploaded file for a campaign. @return array{ok:bool, path?:string, name?:string, kind?:string, error?:string}
- * path is relative to tg_media_root() (the worker mounts that directory read-only).
+ * path is relative to $root (tg_media_root() by default; the worker mounts that directory read-only).
  */
-function tg_media_store(int $userId, array $upload): array {
+function tg_media_store(int $userId, array $upload, ?string $root = null): array {
+    $root ??= tg_media_root();
     if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return ['ok' => true];
     if (($upload['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK || !is_uploaded_file((string)$upload['tmp_name'])) {
         return ['ok' => false, 'error' => 'بارگذاری فایل ناموفق بود.'];
@@ -478,15 +479,15 @@ function tg_media_store(int $userId, array $upload): array {
     } else {
         return ['ok' => false, 'error' => 'نوع فایل مجاز نیست. تصویر (jpg, png, webp) یا فایل (pdf, zip, docx, xlsx, mp4, …) بفرستید.'];
     }
-    $dir = tg_media_root() . '/u' . $userId;
+    $dir = $root . '/u' . $userId;
     if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
         return ['ok' => false, 'error' => 'پوشه‌ی ذخیره‌ی فایل ساخته نشد.'];
     }
     $relative = 'u' . $userId . '/' . date('Ymd') . '-' . bin2hex(random_bytes(8)) . '.' . $ext;
-    if (!move_uploaded_file((string)$upload['tmp_name'], tg_media_root() . '/' . $relative)) {
+    if (!move_uploaded_file((string)$upload['tmp_name'], $root . '/' . $relative)) {
         return ['ok' => false, 'error' => 'ذخیره‌ی فایل ناموفق بود.'];
     }
-    @chmod(tg_media_root() . '/' . $relative, 0644);
+    @chmod($root . '/' . $relative, 0644);
     $cleanName = mb_substr(preg_replace('/[^\p{L}\p{N}._\- ]/u', '_', $name) ?? 'file', 0, 150);
     return ['ok' => true, 'path' => $relative, 'name' => $cleanName, 'kind' => $kind];
 }
