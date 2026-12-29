@@ -13,6 +13,12 @@
 declare(strict_types=1);
 
 const MOBILE_CHANGE_SESSION_KEY = 'mobile_change';
+const MOBILE_CHANGE_OFF_MESSAGE = 'تغییر شماره موبایل توسط کاربر غیرفعال است؛ برای تغییر شماره با پشتیبانی تماس بگیرید.';
+
+/** «تنظیمات» ← «تغییر شماره موبایل»: whether users may change their own number (off until switched on). Admins on /users.php always may. */
+function mobile_change_self_enabled(): bool {
+    return setting_fresh('mobile_change_enabled', '0') === '1';
+}
 
 /** An Iranian mobile as 98912…, from whatever was typed (Persian digits, 0912…, +98…), or null. */
 function mobile_change_normalize(string $raw): ?string {
@@ -53,6 +59,7 @@ function mobile_change_cancel(): void {
  * @return array{0:bool,1:string} [ok, message for the user]
  */
 function mobile_change_start(int $userId, string $newRaw, string $repeatRaw): array {
+    if (!mobile_change_self_enabled()) return [false, MOBILE_CHANGE_OFF_MESSAGE];
     $new = mobile_change_normalize($newRaw);
     if ($new === null) return [false, 'شماره موبایل جدید معتبر نیست. نمونه: 09121234567'];
     if ($new !== mobile_change_normalize($repeatRaw)) return [false, 'شماره موبایل جدید و تکرار آن یکسان نیستند.'];
@@ -91,6 +98,10 @@ function mobile_change_start(int $userId, string $newRaw, string $repeatRaw): ar
  * @return array{0:bool,1:string} [ok, message for the user]
  */
 function mobile_change_confirm(int $userId, string $code): array {
+    if (!mobile_change_self_enabled()) {
+        mobile_change_cancel();
+        return [false, MOBILE_CHANGE_OFF_MESSAGE];
+    }
     $pending = mobile_change_pending($userId);
     if ($pending === null) return [false, 'مهلت کد تمام شده است؛ دوباره درخواست تغییر شماره بدهید.'];
 

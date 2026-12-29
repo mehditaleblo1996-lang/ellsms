@@ -6,7 +6,14 @@ alerts unless «موبایل اعلان» is set. A platform admin's number also
 the user id, so changing the number affects none of them.
 
 Code: `app/MobileChange.php`; the write itself is `backend_update_user_mobile()` (`app/Backend/identity.php`).
-No migration, setting, cron job or API route.
+No migration, environment variable, cron job or API route.
+
+## Switching it on for users
+
+«تنظیمات» ← «تغییر شماره موبایل» (`/settings.php#mobile-change`): one switch for the whole platform, setting
+`mobile_change_enabled`, **off by default**, audited as `settings.mobile_change_update`. While it is off,
+«حساب کاربری» shows a note to contact support instead of the form, for admins too, and a code already sent is
+refused. A platform admin can still change any number, their own included, on `/users.php`.
 
 ## By the user — «حساب کاربری» ← «امنیت» (`/profile.php#security`)
 

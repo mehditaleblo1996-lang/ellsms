@@ -673,6 +673,8 @@ if ($accountType === 'legal' && $organizationId > 0) {
   <h2>تغییر شماره موبایل</h2>
   <p>شماره‌ی فعلی: <span class="ltr"><?= e((string)$me['mobile']) ?: '—' ?></span></p>
   <?php if ($profileReadOnly): ?>
+  <?php elseif (!mobile_change_self_enabled()): ?>
+    <p class="hint"><?= e(MOBILE_CHANGE_OFF_MESSAGE) ?></p>
   <?php elseif ($pendingMobile = mobile_change_pending((int)$me['id'])): ?>
     <p class="hint">کدی را که به شماره‌ی فعلی پیامک شد وارد کنید تا شماره‌ی حساب به <strong class="ltr">0<?= e(substr($pendingMobile['new'], 2)) ?></strong> تغییر کند. <?= e(login_code_validity_text()) ?>.</p>
     <form method="post">

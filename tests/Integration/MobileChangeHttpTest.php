@@ -23,12 +23,14 @@ final class MobileChangeHttpTest extends TestCase
         $this->adminId = $this->commitUser('mobadm_', true);
         $this->userId = $this->commitUser('mobusr_', false);
         db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['989121240001', $this->userId]);
+        set_setting('mobile_change_enabled', '1');
         $this->startServer(24400);
     }
 
     protected function tearDown(): void
     {
         $this->stopServer();
+        set_setting('mobile_change_enabled', '');
     }
 
     private function mobile(): string
@@ -52,6 +54,36 @@ final class MobileChangeHttpTest extends TestCase
         $this->assertStringContainsString('id="uh-mobile"', $this->request('GET', '/users.php?edit=' . $this->userId, $admin)['body']);
         $this->assertSame(302, $this->post('/users.php', $admin, $fields)['code']);
         $this->assertSame('989121240002', $this->mobile());
+    }
+
+    public function testItIsOffUntilAnAdminSwitchesItOnAndThenOnlyForUsers(): void
+    {
+        set_setting('mobile_change_enabled', '');
+        $this->assertFalse(mobile_change_self_enabled(), 'off by default');
+        $user = $this->sessionFor($this->userId);
+        $admin = $this->sessionFor($this->adminId);
+        $this->post('/settings.php', $user, ['do' => 'mobile_change', 'mobile_change_enabled' => '1']);
+        $this->assertFalse(mobile_change_self_enabled(), 'a customer cannot switch it');
+
+        $page = $this->request('GET', '/profile.php', $user)['body'];
+        $this->assertStringContainsString(MOBILE_CHANGE_OFF_MESSAGE, $page);
+        $this->assertStringNotContainsString('value="mobile_change_start"', $page);
+
+        // A code already on its way no longer works either.
+        $pending = ['user_id' => $this->userId, 'old' => '989121240001', 'new' => '989121240003',
+                    'code_hash' => hash('sha256', '123456'), 'expires_at' => time() + 100, 'attempts' => 0];
+        file_put_contents($this->sessionDir . '/sess_' . $user, 'mobile_change|' . serialize($pending), FILE_APPEND);
+        $this->post('/profile.php', $user, ['do' => 'mobile_change_confirm', 'code' => '123456']);
+        $this->assertSame('989121240001', $this->mobile());
+
+        $this->post('/users.php', $admin, ['do' => 'mobile', 'id' => $this->userId, 'mobile' => '09121240002']);
+        $this->assertSame('989121240002', $this->mobile());
+
+        $this->post('/settings.php', $admin, ['do' => 'mobile_change', 'mobile_change_enabled' => '1']);
+        $this->assertStringContainsString('value="mobile_change_start"', $this->request('GET', '/profile.php', $user)['body']);
+
+        $this->post('/settings.php', $admin, ['do' => 'mobile_change']);
+        $this->assertFalse(mobile_change_self_enabled());
     }
 
     public function testTheUserConfirmsWithTheCode(): void
