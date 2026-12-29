@@ -46,12 +46,12 @@ final class MobileChangeHttpTest extends TestCase
 
     public function testAnAdminChangesItAtOnceAndACustomerCannotUseThatForm(): void
     {
-        $fields = ['do' => 'mobile', 'id' => $this->userId, 'back' => '1', 'mobile' => '09121240002'];
+        $fields = ['do' => 'mobile', 'id' => $this->userId, 'back' => '1', 'value' => '09121240002'];
         $this->post('/users.php', $this->sessionFor($this->userId), $fields);
         $this->assertSame('989121240001', $this->mobile());
 
         $admin = $this->sessionFor($this->adminId);
-        $this->assertStringContainsString('id="uh-mobile"', $this->request('GET', '/users.php?edit=' . $this->userId, $admin)['body']);
+        $this->assertStringContainsString('aria-label="ویرایش موبایل"', $this->request('GET', '/users.php?edit=' . $this->userId, $admin)['body']);
         $this->assertSame(302, $this->post('/users.php', $admin, $fields)['code']);
         $this->assertSame('989121240002', $this->mobile());
     }
@@ -76,7 +76,7 @@ final class MobileChangeHttpTest extends TestCase
         $this->post('/profile.php', $user, ['do' => 'mobile_change_confirm', 'code' => '123456']);
         $this->assertSame('989121240001', $this->mobile());
 
-        $this->post('/users.php', $admin, ['do' => 'mobile', 'id' => $this->userId, 'mobile' => '09121240002']);
+        $this->post('/users.php', $admin, ['do' => 'mobile', 'id' => $this->userId, 'value' => '09121240002']);
         $this->assertSame('989121240002', $this->mobile());
 
         $this->post('/settings.php', $admin, ['do' => 'mobile_change', 'mobile_change_enabled' => '1']);
@@ -84,6 +84,27 @@ final class MobileChangeHttpTest extends TestCase
 
         $this->post('/settings.php', $admin, ['do' => 'mobile_change']);
         $this->assertFalse(mobile_change_self_enabled());
+    }
+
+    public function testThePencilSavesInPlaceAndRecordsWho(): void
+    {
+        $admin = $this->sessionFor($this->adminId);
+        $email = 'new' . $this->userId . '@example.com';
+        $save = fn(string $do, string $value): array => json_decode($this->post('/users.php', $admin,
+            ['do' => $do, 'id' => $this->userId, 'value' => $value, 'ajax' => '1'])['body'], true);
+
+        $this->assertSame([true, '989121240005'], [($r = $save('mobile', '۰۹۱۲۱۲۴۰۰۰۵'))['ok'], $r['value']]);
+        $this->assertSame([true, $email], [($r = $save('email', " {$email} "))['ok'], $r['value']]);
+        $this->assertSame([false, $email], [($r = $save('email', 'not-an-email'))['ok'], $r['value']]);
+        $this->assertFalse($save('email', $email)['ok']);
+
+        $st = db()->prepare("SELECT action, details FROM ellsms_audit_log WHERE user_id = ? AND action IN ('user.mobile_change', 'user.email_change') ORDER BY id");
+        $st->execute([$this->adminId]);
+        $this->assertSame(['user.mobile_change' => "#{$this->userId} 989121240001 -> 989121240005", 'user.email_change' => "#{$this->userId}  -> {$email}"],
+            $st->fetchAll(\PDO::FETCH_KEY_PAIR));
+
+        $this->post('/users.php', $this->sessionFor($this->userId), ['do' => 'email', 'id' => $this->userId, 'value' => 'x@example.com', 'ajax' => '1']);
+        $this->assertSame($email, backend_find_user_by_id($this->userId)['email'], 'a customer cannot');
     }
 
     public function testTheUserConfirmsWithTheCode(): void

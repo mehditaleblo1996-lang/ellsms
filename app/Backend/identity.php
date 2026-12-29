@@ -124,6 +124,11 @@ function backend_update_user_mobile(int $userId, string $mobile): void {
     db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute([$mobile, $userId]);
 }
 
+/** Only email_change_by_admin() calls it. The central schema may refuse an address another account has (SQLSTATE 23000). */
+function backend_update_user_email(int $userId, string $email): void {
+    db()->prepare('UPDATE user_ SET email = ? WHERE id = ?')->execute([$email, $userId]);
+}
+
 function backend_find_user_id_by_username(string $username, bool $requireActive = false): ?int {
     $sql = 'SELECT id FROM user_ WHERE username = ? AND deleted = 0' . ($requireActive ? ' AND active = 1' : '');
     $st = db()->prepare($sql);
