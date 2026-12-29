@@ -126,6 +126,47 @@ final class PlatformMessagesHttpTest extends TestCase
         }
     }
 
+    /** Under «notification» an admin sees whose code it was: as recorded, else by the recipient's mobile. */
+    public function testAnAdminSeesWhoASystemMessageWasFor(): void
+    {
+        $admin = $this->sessionFor($this->adminId);
+        $otherId = $this->commitUser('platfor_', false);
+        $names = backend_usernames_by_ids([$this->customerId, $otherId]);
+        $mobile = '98912' . random_int(1000000, 9999999);
+        db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['0' . substr($mobile, 2), $this->customerId]);
+        $token = bin2hex(random_bytes(4));
+        $insert = db()->prepare("INSERT INTO ellsms_message_attempts
+              (user_id, reference_type, reference_id, status, destination, originator, content, send_channel, attempted_at)
+            VALUES (0, 'direct_send', ?, 'accepted', ?, '5000', ?, 'login', UTC_TIMESTAMP())");
+        $ids = [];
+        foreach (['old', 'recorded'] as $kind) {
+            $insert->execute(["platfor-{$kind}-{$token}", $mobile, "FOR-{$kind}-{$token}"]);
+            $ids[$kind] = (int)db()->lastInsertId();
+        }
+        system_message_users_record([$ids['recorded']], $otherId);
+        try {
+            $detail = fn(string $kind): string => $this->request('GET', '/reports.php?_part=detail&m=D' . $ids[$kind], $admin)['body'];
+            $this->assertStringContainsString('/users.php?edit=' . $this->customerId . '">' . $names[$this->customerId], $detail('old'));
+            $this->assertStringContainsString('/users.php?edit=' . $otherId . '">' . $names[$otherId], $detail('recorded'));
+            $this->assertStringNotContainsString($names[$this->customerId], $detail('recorded'), 'the record wins over the number');
+
+            $list = $this->request('GET', '/reports.php?_part=list&type=system', $admin)['body'];
+            $this->assertStringContainsString('notification<br><span class="report-for">برای ' . $names[$otherId], $list);
+            $this->assertStringContainsString('برای ' . $names[$this->customerId], $list);
+            $this->assertStringContainsString('برای ' . $names[$otherId], $this->request('GET', '/index.php?_part=recent', $admin)['body']);
+
+            $one = $this->request('GET', '/reports.php?_part=list&type=system&user_id=' . $otherId, $admin)['body'];
+            $this->assertStringContainsString("FOR-recorded-{$token}", $one);
+            $this->assertStringNotContainsString("FOR-old-{$token}", $one);
+            $one = $this->request('GET', '/reports.php?_part=list&type=system&user_id=' . $this->customerId, $admin)['body'];
+            $this->assertStringContainsString("FOR-old-{$token}", $one);
+            $this->assertStringNotContainsString("FOR-recorded-{$token}", $one);
+        } finally {
+            db()->prepare('DELETE FROM ellsms_message_attempts WHERE reference_id LIKE ?')->execute(["platfor-%-{$token}"]);
+            db()->prepare('DELETE FROM ellsms_system_message_users WHERE attempt_id = ?')->execute([$ids['recorded']]);
+        }
+    }
+
     /** user_id=notification picks the system account in every admin report, and never widens a customer's. */
     public function testTheSystemAccountCanBePickedAndCounted(): void
     {

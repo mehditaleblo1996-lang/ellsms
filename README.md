@@ -552,7 +552,8 @@ credit and its own line (by default the default sender line), so customers never
 admin charges it and chooses its line on **حساب پیامک سامانه** (`/admin/system-account`). Without credit,
 sign-in codes still go out free, alert SMS do not, and the admins are alerted. All of these messages, old
 ones included, are in the admins' tab «پیامک‌های سامانه» of «گزارش ارسال» (`/reports.php?type=system`). No
-API route, no migration. See [`docs/system-account.md`](docs/system-account.md).
+API route. In reports an admin also sees which user each message was for
+(`db/migrations/2027_01_09_system_message_users.sql`). See [`docs/system-account.md`](docs/system-account.md).
 
 ## Daily Telegram report (گزارش روزانه‌ی مدیر)
 
