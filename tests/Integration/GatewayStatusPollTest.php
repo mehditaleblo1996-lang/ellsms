@@ -66,6 +66,7 @@ final class GatewayStatusPollTest extends IntegrationTestCase
     }
 
     protected function tearDown(): void {
+        putenv('SMS_GATEWAY_STATUS_BATCH');
         gateway_cache_reset();
         parent::tearDown();
     }
@@ -182,12 +183,81 @@ final class GatewayStatusPollTest extends IntegrationTestCase
         db()->prepare('DELETE FROM ellsms_sms_gateway_status_connectors WHERE gateway_id = ?')->execute([$gatewayId]);
         db()->prepare('UPDATE ellsms_sms_gateways SET status_enabled = 0 WHERE id = ?')->execute([$gatewayId]);
         gateway_cache_reset();
-        $this->makeSentItem($gatewayId, 'pmid-7');
+        $itemId = $this->makeSentItem($gatewayId, 'pmid-7');
 
         $stats = gateway_status_poll_pass();
 
-        $this->assertSame(0, $stats['polled']);
-        $this->assertGreaterThanOrEqual(1, $stats['skipped'], 'most gateways genuinely have no delivery API — that is not an error');
+        $this->assertSame(0, $stats['polled'], 'most gateways genuinely have no delivery API — that is not an error');
+        $this->assertSame(0, (int)$this->item($itemId)['delivery_attempts']);
+    }
+
+    public function testRowsOfAGatewayWithPollingOffOrInactiveDoNotHoldTheQueue(): void {
+        putenv('SMS_GATEWAY_STATUS_BATCH=2');
+        $off = $this->makeStatusGateway('/status/delivered');
+        $inactive = $this->makeStatusGateway('/status/delivered');
+        db()->prepare('UPDATE ellsms_sms_gateways SET status_enabled = 0 WHERE id = ?')->execute([$off]);
+        db()->prepare("UPDATE ellsms_sms_gateways SET status = 'archived' WHERE id = ?")->execute([$inactive]);
+        foreach ([$off, $inactive] as $gatewayId) {
+            foreach (['a', 'b'] as $n) {
+                $old = $this->makeSentItem($gatewayId, "pmid-old-{$gatewayId}{$n}");
+                db()->prepare('UPDATE ellsms_bulk_items SET created_at = DATE_SUB(NOW(), INTERVAL 1 HOUR) WHERE id = ?')->execute([$old]);
+            }
+        }
+        $itemId = $this->makeSentItem($this->makeStatusGateway('/status/delivered'), 'pmid-behind');
+
+        gateway_status_poll_pass();
+
+        $this->assertSame('delivered', $this->item($itemId)['delivery_status'], 'older rows nobody can poll must not take its place');
+    }
+
+    /* ================= draining a full queue ================= */
+
+    public function testADrainKeepsPassingUntilTheQueueIsEmpty(): void {
+        putenv('SMS_GATEWAY_STATUS_BATCH=2');
+        $gatewayId = $this->makeStatusGateway('/status/delivered');
+        $ids = array_map(fn(int $i): int => $this->makeSentItem($gatewayId, "pmid-drain-{$i}"), range(1, 5));
+
+        $stats = gateway_status_drain(10, 30.0);
+
+        $this->assertSame(3, $stats['passes'], '2 + 2 + 1: the pass that is not full is the last');
+        $this->assertSame(5, $stats['polled']);
+        foreach ($ids as $id) {
+            $this->assertSame('delivered', $this->item($id)['delivery_status']);
+        }
+    }
+
+    public function testADrainStopsAtItsPassLimitItsTimeBudgetAndASignal(): void {
+        putenv('SMS_GATEWAY_STATUS_BATCH=1');
+        $gatewayId = $this->makeStatusGateway('/status/delivered');
+        foreach (range(1, 6) as $i) $this->makeSentItem($gatewayId, "pmid-limit-{$i}");
+
+        $this->assertSame(2, gateway_status_drain(2, 30.0)['passes']);
+        $this->assertSame(1, gateway_status_drain(10, 0.0)['passes']);
+        $this->assertSame(1, gateway_status_drain(10, 30.0, static fn(): bool => true)['passes']);
+    }
+
+    public function testADrainAsksAboutAMessageOnceEvenWithoutAPollDelay(): void {
+        putenv('SMS_GATEWAY_STATUS_BATCH=2');
+        $gatewayId = $this->makeStatusGateway('/status/queued'); // delay 0, never final: always due again
+        $ids = [$this->makeSentItem($gatewayId, 'pmid-once-1'), $this->makeSentItem($gatewayId, 'pmid-once-2')];
+
+        $stats = gateway_status_drain(10, 30.0);
+
+        $this->assertSame(2, $stats['polled']);
+        foreach ($ids as $id) {
+            $this->assertSame(1, (int)$this->item($id)['delivery_attempts'], 'one tick must not use up the attempt limit');
+        }
+    }
+
+    public function testADrainDoesNotKeepAskingAProviderThatIsDown(): void {
+        putenv('SMS_GATEWAY_STATUS_BATCH=1');
+        $gatewayId = $this->makeStatusGateway('/status/error');
+        foreach (range(1, 4) as $i) $this->makeSentItem($gatewayId, "pmid-down-{$i}");
+
+        $stats = gateway_status_drain(10, 30.0);
+
+        $this->assertSame(1, $stats['passes']);
+        $this->assertSame(1, $stats['failed']);
     }
 
     /* ================= fixtures ================= */

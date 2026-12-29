@@ -108,7 +108,7 @@ final class StatusWorkerTest extends TestCase
             $db->prepare('DELETE FROM ellsms_bulk_jobs WHERE id = ?')->execute([$jobId]);
         }
         foreach ($this->createdGatewayIds as $gatewayId) {
-            foreach (['ellsms_sms_gateway_parameters', 'ellsms_sms_gateway_status_connectors',
+            foreach (['ellsms_provider_response_audit', 'ellsms_sms_gateway_parameters', 'ellsms_sms_gateway_status_connectors',
                       'ellsms_sms_gateway_send_connectors'] as $table) {
                 $db->prepare("DELETE FROM {$table} WHERE gateway_id = ?")->execute([$gatewayId]);
             }
@@ -147,6 +147,24 @@ final class StatusWorkerTest extends TestCase
                 return ($this->item($itemId)['delivery_status'] ?? null) === 'delivered';
             }, 30);
             $this->assertTrue($delivered, 'the persistent worker must poll on its own, with no operator command');
+        } finally {
+            $this->stopWorker($worker);
+        }
+    }
+
+    public function testAFullQueueIsWorkedOffWithoutSleepingBetweenBatches(): void {
+        $gatewayId = $this->makeStatusGateway('/status/delivered');
+        $ids = [];
+        for ($i = 0; $i < 6; $i++) $ids[] = $this->makeSentItem($gatewayId, "sw-full-{$i}-" . bin2hex(random_bytes(3)));
+
+        // Batches of 2 and a 60 s sleep: three batches within 20 s can only come from one tick.
+        $worker = $this->startWorker(['SMS_GATEWAY_STATUS_BATCH' => '2', 'SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS' => '60']);
+        try {
+            $done = $this->waitFor(function () use ($ids): bool {
+                foreach ($ids as $id) if (($this->item($id)['delivery_status'] ?? null) !== 'delivered') return false;
+                return true;
+            }, 20);
+            $this->assertTrue($done, 'a full queue must not wait for the next interval');
         } finally {
             $this->stopWorker($worker);
         }

@@ -91,7 +91,7 @@ final class DeliveryLifecycleE2ETest extends TestCase
             $db->prepare('DELETE FROM ellsms_bulk_jobs WHERE id = ?')->execute([$jobId]);
         }
         foreach ($this->createdGatewayIds as $gatewayId) {
-            foreach (['ellsms_sms_gateway_parameters', 'ellsms_sms_gateway_status_connectors',
+            foreach (['ellsms_provider_response_audit', 'ellsms_sms_gateway_parameters', 'ellsms_sms_gateway_status_connectors',
                       'ellsms_sms_gateway_send_connectors'] as $table) {
                 $db->prepare("DELETE FROM {$table} WHERE gateway_id = ?")->execute([$gatewayId]);
             }

@@ -42,7 +42,7 @@
         sms-pricing-integrity-check sms-pricing-status sms-pricing-status-json sms-price-simulate \
         sms-gateway-backfill-dry-run sms-gateway-backfill sms-gateway-integrity-check \
         sms-gateway-status sms-gateway-status-json sms-gateway-simulate sms-status-poll \
-        sms-status-worker-status sms-status-worker-status-json sms-status-worker-logs sms-status-worker-once \
+        sms-status-worker-status sms-status-worker-status-json sms-status-worker-logs sms-status-worker-once perf-status-poll \
         profile-backfill profile-backfill-dry-run profile-integrity-check profile-status profile-status-json
 
 help:
@@ -53,6 +53,7 @@ help:
 	@echo "  make export-worker-once  Prepare one queued report export in the foreground, then exit"
 	@echo "  make export-cleanup      Delete generated exports whose retention window has passed"
 	@echo "  make sms-load-1k         End-to-end load test through the MOCK gateway (also 10k/100k/500k/1m)"
+	@echo "  make perf-status-poll    Delivery statuses checked per minute, before/after (MOCK gateway, test DB)"
 	@echo "  make test             Run the PHPUnit unit suite (delegates to 'composer test')"
 	@echo "  make test-integration Run tests/Integration against a real disposable MySQL DB"
 	@echo "                        (needs ELLSMS_TEST_DB_HOST — see this target in the Makefile; skipped"
@@ -283,6 +284,14 @@ sms-load-500k:
 
 sms-load-1m:
 	@php cron/perf-sms-load.php --recipients=1000000 --worker-claim=2000 --import-chunk=10000 --no-status --label=1m $(SMS_LOAD_ARGS)
+
+# How many delivery statuses per minute the status-worker can check: one pass per interval (as it was)
+# against the current settings. Needs the same ELLSMS_TEST_DB_* variables; seconds, not minutes.
+#   make perf-status-poll STATUS_POLL_ARGS="--pending=100000 --latency=500 --batch=500"
+STATUS_POLL_ARGS ?=
+
+perf-status-poll:
+	@php cron/perf-status-poll.php $(STATUS_POLL_ARGS)
 
 ## ---------- Report exports (Phase 8) ----------
 

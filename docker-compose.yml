@@ -465,6 +465,7 @@ services:
       # interval never overrides them (see cron/sms-status-worker.php).
       SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS: ${SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS:-15}
       SMS_GATEWAY_STATUS_BATCH: ${SMS_GATEWAY_STATUS_BATCH:-100}
+      SMS_GATEWAY_STATUS_MAX_PASSES: ${SMS_GATEWAY_STATUS_MAX_PASSES:-10}
       SMS_GATEWAY_STATUS_REQUEST_MAX: ${SMS_GATEWAY_STATUS_REQUEST_MAX:-50}
       # The poller talks to providers through the same transport the send path uses, so it needs the
       # same transport switch — with SMS_GATEWAY_TRANSPORT unset it would never reach a gateway.
