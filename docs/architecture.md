@@ -227,8 +227,8 @@ came.
 
 ## Deployment
 
-`main` is production, deployed by running `./deploy.sh` on the server: it pulls, applies migrations and
-rebuilds or restarts only what changed. The `staging` branch deploys itself to the staging server about
+`main` is production, deployed by running `./deploy.sh` on the server: it applies migrations, pulls and
+rebuilds or restarts only what changed, one web container at a time (`docs/zero-downtime-deploy.md`). The `staging` branch deploys itself to the staging server about
 a minute after a push, with its own sanitized database and the mock gateway (`docs/staging.md`).
 
 ## Known weak points

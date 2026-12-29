@@ -48,9 +48,9 @@ Rules for a new message:
    - **✅ دیپلوی با موفقیت انجام شد**;
    - **🟡 دیپلوی انجام شد، ولی N سرویس مشکل دارد** — a container is restarting, dead, unhealthy or exited
      with an error; each is listed;
-   - **❌ دیپلوی ناموفق بود** — with the step that failed (pull, build, migrations, …), its exit code and
-     whether the new files are already on the server. A failed `git pull` is reported too, without a
-     start message.
+   - **❌ دیپلوی ناموفق بود** — with the step that failed (pull, prebuild, premigrate, build, migrations, web, …), its exit code and
+     whether the new files are already on the server. A failure before the new code is live (fetching,
+     building or migrating ahead of the pull) is reported too, without a start message.
 
 Each message carries: environment and host, branch, previous and new version, duration, files and lines
 changed, what was done (image rebuild, migrations by name, worker restart), the commits with author (12

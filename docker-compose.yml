@@ -34,7 +34,10 @@ services:
     restart: unless-stopped
     ports:
       - "${APP_PORT:-8080}:80"
-    environment:
+    # Apache stops gracefully: it refuses new connections and finishes the requests it has. Docker's
+    # default would kill those after 10 seconds; the other web container serves everyone else meanwhile.
+    stop_grace_period: 60s
+    environment: &app_environment
       APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: ${APP_DEBUG:-0}
       APP_URL: ${APP_URL:-}
@@ -144,6 +147,26 @@ services:
       # PHP sessions survive container recreation (deploys, image rebuilds, server restarts), so
       # logged-in users are not signed out by a deploy. Staging gets its own copy automatically
       # (compose project ellsms-stage -> volume ellsms-stage_ellsms_sessions).
+      - ellsms_sessions:/var/lib/php/sessions
+    networks:
+      - backend_net
+
+  # The second web container (docs/zero-downtime-deploy.md): the same image, settings, files and PHP
+  # sessions as `app` on its own port. nginx sends requests here while `app` is being replaced, and
+  # deploy.sh replaces the two one after the other. Anything set on `app` in ANOTHER compose file must
+  # be set on app2 there too (tests/Unit/WebContainersTest.php checks it).
+  app2:
+    logging: *default-logging
+    image: ${ELLSMS_APP_IMAGE:-ellsms-app:latest}
+    pull_policy: never
+    container_name: ${ELLSMS_CONTAINER_PREFIX:-ellsms}-app2
+    restart: unless-stopped
+    ports:
+      - "${APP2_PORT:-8081}:80"
+    stop_grace_period: 60s
+    environment: *app_environment
+    volumes:
+      - ./:/var/www/html
       - ellsms_sessions:/var/lib/php/sessions
     networks:
       - backend_net
@@ -775,7 +798,7 @@ services:
       # The database server's disk: name=http://<db-server>:9100/metrics (node-exporter), comma-separated.
       HEALTH_WATCHDOG_NODE_EXPORTERS: ${HEALTH_WATCHDOG_NODE_EXPORTERS:-}
       HEALTH_WATCHDOG_TCP_TARGETS: ${HEALTH_WATCHDOG_TCP_TARGETS:-}
-      HEALTH_WATCHDOG_HTTP_TARGETS: ${HEALTH_WATCHDOG_HTTP_TARGETS:-app=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-app/health,smpp-bridge=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-smpp-bridge:8090/health}
+      HEALTH_WATCHDOG_HTTP_TARGETS: ${HEALTH_WATCHDOG_HTTP_TARGETS:-app=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-app/health,app2=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-app2/health,smpp-bridge=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-smpp-bridge:8090/health}
       HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS: ${HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS:-5}
       HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES: ${HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES:-10}
       HEALTH_WATCHDOG_QUEUE_STALE_MINUTES: ${HEALTH_WATCHDOG_QUEUE_STALE_MINUTES:-15}

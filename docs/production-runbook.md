@@ -19,7 +19,7 @@ external action (deploy) or an explicit separate command by design (never auto-a
 5. **Enable maintenance mode** — `make maintenance-on MSG="..."` (see §2).
 6. **Drain/stop workers** — `docker compose stop worker` (see §3 — relies on existing SIGTERM
    graceful-shutdown behavior, never a hard kill as normal procedure).
-7. **Deploy new code** — `docker compose build && docker compose up -d app` (outside this repo's
+7. **Deploy new code** — `./deploy.sh` (replaces `app`, then `app2`: docs/zero-downtime-deploy.md) (outside this repo's
    tooling — pin an immutable version tag, not `latest`; see §5).
 8. **Migration preflight** — `make db-integrity-check` (also serves as the orphan/duplicate audit
    several migrations' own guards compute).

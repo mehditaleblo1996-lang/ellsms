@@ -105,6 +105,9 @@ and the image is rebuilt only when `docker/` changed. `./deploy.sh --full` force
 rebuild-everything behaviour; `./deploy.sh --plan` shows what would be done. The first run after
 this script arrived is a full one (it has no record of the previous deploy yet).
 
+The stack has a second web container on `APP2_PORT` (8081); set another port in the staging `.env` if that
+one is taken (`docs/zero-downtime-deploy.md`).
+
 Staging's deploys are reported to the same Telegram chat as production's, marked «استیجینگ», with
 nothing to set; its alerts and tickets are not (`docs/telegram-messages.md`).
 
