@@ -21,7 +21,7 @@
  * write the same field; this page now has exactly one write path per field, and the summary only
  * ever reads it back.
  */
-require_once __DIR__ . '/../app/bootstrap.php';
+require_once __DIR__ . '/../app/backend.php'; // the mobile-change code is sent with dispatch_message()
 $me = require_login();
 $pageTitle = 'حساب کاربری';
 $active = '';
@@ -38,6 +38,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // record or documents (docs/admin-impersonation.md). Credentials were already off-limits.
     $impersonationAction = [
         'password'              => 'account.password',
+        'mobile_change_start'   => 'account.mobile',
+        'mobile_change_confirm' => 'account.mobile',
+        'mobile_change_cancel'  => 'account.mobile',
         'profile_personal'      => 'profile.personal',
         'account_type'          => 'profile.organization',
         'profile_organization'  => 'profile.organization',
@@ -91,6 +94,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Logger::info('auth.password_changed', ['user_id' => $me['id']]);
             flash('success', 'رمز عبور تغییر کرد. در دستگاه‌ها و مرورگرهای دیگر باید دوباره با رمز جدید وارد شوید.');
         }
+    } elseif ($do === 'mobile_change_start') {
+        [$ok, $info] = mobile_change_start((int)$me['id'], (string)($_POST['mobile'] ?? ''), (string)($_POST['mobile_repeat'] ?? ''));
+        flash($ok ? 'success' : 'error', $info);
+        redirect('/profile.php#security');
+    } elseif ($do === 'mobile_change_confirm') {
+        [$ok, $info] = mobile_change_confirm((int)$me['id'], (string)($_POST['code'] ?? ''));
+        flash($ok ? 'success' : 'error', $info);
+        redirect('/profile.php#security');
+    } elseif ($do === 'mobile_change_cancel') {
+        mobile_change_cancel();
+        redirect('/profile.php#security');
     } elseif ($do === 'profile_personal') {
         $result = profile_user_save((int)$me['id'], [
             'father_name'           => $_POST['father_name'] ?? '',
@@ -653,6 +667,37 @@ if ($accountType === 'legal' && $organizationId > 0) {
       <div class="form-actions"><button class="btn btn-primary">تغییر رمز عبور</button></div>
     <?php endif; ?>
   </form>
+</div>
+
+<div class="card" id="change-mobile">
+  <h2>تغییر شماره موبایل</h2>
+  <p>شماره‌ی فعلی: <span class="ltr"><?= e((string)$me['mobile']) ?: '—' ?></span></p>
+  <?php if ($profileReadOnly): ?>
+  <?php elseif ($pendingMobile = mobile_change_pending((int)$me['id'])): ?>
+    <p class="hint">کدی را که به شماره‌ی فعلی پیامک شد وارد کنید تا شماره‌ی حساب به <strong class="ltr">0<?= e(substr($pendingMobile['new'], 2)) ?></strong> تغییر کند. <?= e(login_code_validity_text()) ?>.</p>
+    <form method="post">
+      <?= csrf_field() ?>
+      <input type="hidden" name="do" value="mobile_change_confirm">
+      <div class="form-grid">
+        <label>کد تأیید <input type="text" name="code" class="ltr" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required></label>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary">تأیید و تغییر شماره</button>
+        <button class="btn" name="do" value="mobile_change_cancel" formnovalidate>انصراف</button>
+      </div>
+    </form>
+  <?php else: ?>
+    <p class="hint">برای تأیید، یک کد به شماره‌ی <strong>فعلی</strong> شما پیامک می‌شود. از این پس کد ورود و هشدارهای حساب به شماره‌ی جدید می‌روند. اگر به شماره‌ی فعلی دسترسی ندارید، با پشتیبانی تماس بگیرید.</p>
+    <form method="post">
+      <?= csrf_field() ?>
+      <input type="hidden" name="do" value="mobile_change_start">
+      <div class="form-grid">
+        <label>شماره موبایل جدید <input type="text" name="mobile" class="ltr" inputmode="tel" maxlength="20" placeholder="09121234567" required></label>
+        <label>تکرار شماره موبایل جدید <input type="text" name="mobile_repeat" class="ltr" inputmode="tel" maxlength="20" required></label>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary">ارسال کد به شماره‌ی فعلی</button></div>
+    </form>
+  <?php endif; ?>
 </div>
 
 <?php if ($organizationId > 0): ?>

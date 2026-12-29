@@ -376,6 +376,7 @@ function financial_log_reference_labels(): array {
         'line_optout'       => 'پیام دریافتی',
         'low_credit_alert'  => 'هشدار اعتبار کم',
         'login_code'        => 'کد ورود به پنل',
+        'mobile_change'     => 'کد تغییر شماره موبایل',
     ];
 }
 

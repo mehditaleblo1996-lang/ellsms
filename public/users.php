@@ -59,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $n = db()->exec('UPDATE ellsms_meta SET twofa_enabled = 1 WHERE panel_access = 1');
         audit((int)$me['id'], 'user.enable_2fa_all', (string)$n);
         flash('success', 'ورود دومرحله‌ای برای همه‌ی کاربران فعال شد.');
-    } elseif (in_array($do, ['revoke', 'toggle_admin', 'toggle_2fa', 'login_limits_reset', 'originator', 'credit', 'password', 'ensure_organization', 'customer_save', 'menu_save', 'operator_prices_save',
+    } elseif (in_array($do, ['revoke', 'toggle_admin', 'toggle_2fa', 'login_limits_reset', 'originator', 'credit', 'password', 'mobile', 'ensure_organization', 'customer_save', 'menu_save', 'operator_prices_save',
                                'price_change_confirm', 'price_change_discard', 'price_change_cancel', 'price_change_revert', 'delivery_billing_save', 'vip_save', 'p2p_auto_send_save', 'optout_suffix_save', 'min_purchase_save'], true)) {
         /*
          * Every action in this branch targets an EXISTING ELLSMS-managed
@@ -149,6 +149,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 Logger::info('user.password_reset', ['actor_id' => $me['id'], 'target_id' => $id]);
                 flash('success', 'رمز عبور تغییر کرد. توجه: این رمز همه‌جا برای این حساب استفاده می‌شود، نه فقط در داتیس رایان گستر ایرانیان.');
             }
+        } elseif ($do === 'mobile') {
+            [$ok, $info] = mobile_change_by_admin((int)$me['id'], $id, (string)($_POST['mobile'] ?? ''));
+            flash($ok ? 'success' : 'error', $info);
         } elseif ($do === 'ensure_organization') {
             // Admin repair path for requirement §6 — safe ONLY because ensure_user_has_organization()
             // itself refuses to act on anyone who already has a membership (ambiguous or not); this
@@ -643,6 +646,18 @@ require __DIR__ . '/../app/views/header.php';
       <label>رمز عبور جدید <input type="password" name="password" autocomplete="new-password" required<?= password_policy_input_attrs() ?>></label>
       <?= password_policy_hint_html(false) ?>
       <div class="form-actions"><button class="btn btn-primary btn-sm">تغییر رمز عبور</button></div>
+    </form>
+  </div>
+  <div class="card" id="uh-mobile">
+    <h2>تغییر شماره موبایل</h2>
+    <p class="hint">بدون کد تأیید و همان لحظه ذخیره می‌شود. کد ورود دومرحله‌ای این حساب از این پس به شماره‌ی جدید می‌رود.</p>
+    <form method="post" style="margin-top:var(--sp-3)">
+      <?= csrf_field() ?>
+      <input type="hidden" name="do" value="mobile">
+      <input type="hidden" name="id" value="<?= $editUser['id'] ?>">
+      <input type="hidden" name="back" value="1">
+      <label>شماره موبایل <input type="text" name="mobile" class="ltr" inputmode="tel" maxlength="20" value="<?= e((string)$editUser['mobile']) ?>" required></label>
+      <div class="form-actions"><button class="btn btn-primary btn-sm">تغییر شماره</button></div>
     </form>
   </div>
   <div class="card" id="uh-credit">

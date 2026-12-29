@@ -119,6 +119,11 @@ function backend_update_user_password(int $userId, string $passwordHash): void {
     db()->prepare('UPDATE user_ SET password = ? WHERE id = ?')->execute([$passwordHash, $userId]);
 }
 
+/** Same 98912… form the accounts are created with (backend_create_account()). Only account_mobile_set() calls it. */
+function backend_update_user_mobile(int $userId, string $mobile): void {
+    db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute([$mobile, $userId]);
+}
+
 function backend_find_user_id_by_username(string $username, bool $requireActive = false): ?int {
     $sql = 'SELECT id FROM user_ WHERE username = ? AND deleted = 0' . ($requireActive ? ' AND active = 1' : '');
     $st = db()->prepare($sql);
