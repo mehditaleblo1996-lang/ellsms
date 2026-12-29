@@ -630,6 +630,7 @@ instant.
 | `SMS_GATEWAY_MASTER_KEY` | *(unset)* | HKDF root for the secret vault; min 32 chars. Never back this up with the database. |
 | `SMS_GATEWAY_VERSION_CHECK_SECONDS` | `30` | how often a worker re-checks config versions |
 | `SMS_GATEWAY_STATUS_BATCH` | `100` | rows claimed per delivery-status pass |
+| `SMS_GATEWAY_STATUS_MAX_PASSES` | `10` | passes the status-worker runs back to back while the queue is full ([throughput](delivery-runtime-reporting-closure.md#throughput)) |
 | `SMS_GATEWAY_STATUS_REQUEST_MAX` | `50` | maximum provider message ids in ONE status request |
 | `SMS_GATEWAY_INTERNAL_HOSTS` | *(empty)* | comma-separated **exact hostnames** exempt from the address rules |
 | `SMS_GATEWAY_ENFORCE_ADDRESS_RULES` | `0` | `1` applies the production address rules outside production |
