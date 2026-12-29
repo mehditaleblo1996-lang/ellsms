@@ -264,13 +264,55 @@ function menu_key_for_api_path(string $path): ?string {
 }
 
 /**
+ * Reads what menu_access_api_refusal() needs with one query per account of the parent chain instead of
+ * about five, and leaves the user's menu set in menu_access_cache(). Same rules as menu_access_effective().
+ *
+ * @return bool false = not read this way (a platform admin, a table not migrated yet, an account without
+ *              an ellsms_meta row): the caller takes the ordinary path
+ */
+function menu_access_api_load(int $userId): bool {
+    try {
+        $st = db()->prepare('SELECT m.is_admin, ca.parent_user_id, a.role_id, o.menu_key, o.mode
+                               FROM ellsms_meta m
+                               LEFT JOIN ellsms_customer_accounts ca ON ca.user_id = m.user_id
+                               LEFT JOIN ellsms_user_menu_access a ON a.user_id = m.user_id
+                               LEFT JOIN ellsms_user_menu_overrides o ON o.user_id = m.user_id
+                              WHERE m.user_id = ?');
+        $set = null;
+        $seen = [];
+        for ($id = $userId; $id > 0 && !isset($seen[$id]) && count($seen) <= CUSTOMER_MAX_DEPTH; $id = (int)$rows[0]['parent_user_id']) {
+            $seen[$id] = true;
+            $st->execute([$id]);
+            $rows = $st->fetchAll();
+            if ($rows === []) return false;
+            if ($id === $userId && !empty($rows[0]['is_admin'])) return false; // the ordinary path confirms it
+            $overrides = [];
+            foreach ($rows as $row) {
+                if ($row['menu_key'] !== null) $overrides[(string)$row['menu_key']] = (string)$row['mode'];
+            }
+            $roleKeys = $rows[0]['role_id'] !== null ? menu_role_keys((int)$rows[0]['role_id']) : null;
+            $set = menu_access_intersect($set, menu_access_own_set($roleKeys, $overrides));
+        }
+    } catch (PDOException) {
+        return false;
+    }
+    customer_hierarchy_available(true); // its table was just read
+    $cache = &menu_access_cache();
+    $cache[$userId] = $set;
+    return true;
+}
+
+/**
  * Whether an API request must be refused because the key's creator has lost the menu behind it (or
  * API keys altogether). Returns the menu key that is missing, or null when the request may proceed.
  */
 function menu_access_api_refusal(int $creatorUserId, string $path): ?string {
-    if ($creatorUserId <= 0 || !customer_hierarchy_available()) return null;
-    $creator = backend_find_user_by_id($creatorUserId);
-    if ($creator && !empty($creator['is_admin'])) return null;
+    if ($creatorUserId <= 0) return null;
+    if (!menu_access_api_load($creatorUserId)) {
+        if (!customer_hierarchy_available()) return null;
+        $creator = backend_find_user_by_id($creatorUserId);
+        if ($creator && !empty($creator['is_admin'])) return null;
+    }
     $user = ['id' => $creatorUserId, 'role' => 'user'];
     if (!menu_access_allows($user, 'api_keys')) return 'api_keys';
     $key = menu_key_for_api_path($path);

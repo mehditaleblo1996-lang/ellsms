@@ -463,7 +463,22 @@ Measured over HTTP on a 4-core test VM, a job of 100,000 recipients, `limit=100`
 | before the index | 197 ms | 1,025 ms | 15 |
 | with it | 45 ms | 170 ms | 79 |
 
-`GET /messages/{id}/state` reads a few rows by key: 7–9 ms on the same machine.
+`GET /messages/{id}/state` makes 5 database round trips and no write (about 36 round trips and 3 writes
+before). Measured the same way, 1 ms added between the web server and the database in the second pair:
+
+| | one client | 16 concurrent clients (median) | requests/s |
+|---|---|---|---|
+| before, database on the same machine | 8 ms | 26 ms | 570 |
+| now | 4 ms | 12 ms | 1,190 |
+| before, database 1 ms away | 104 ms | 112 ms | 126 |
+| now | 23 ms | 22 ms | 692 |
+
+- The key, its organization, the IP allowlist and the creator's menus are still read on every request.
+- The request counters of the three state routes (`ellsms_api_traffic`, `ellsms_api_request_metrics`) are
+  collected in a local file and written every 5 seconds (`app/Api/CounterBuffer.php`). With a limit on the
+  organization's plan, or `API_RATE_LIMIT_MODE=enforce`, each request is counted in the database at once.
+- A key's `last_used_at` is written at most once a minute.
+- `tests/Integration/ApiStateSpeedTest.php` fails when a request goes over this budget.
 
 **How the rows are found.** Read-only. A `/messages` send made since
 `2026_11_13_api_message_public_id.sql` is linked to its own transport rows
