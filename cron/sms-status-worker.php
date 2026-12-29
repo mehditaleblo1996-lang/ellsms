@@ -7,6 +7,9 @@
  * performs provider I/O and never runs on an HTTP request. A dedicated cron/report-summary-worker.php
  * entry point also exists if operations later wants to split it into its own container.
  *
+ * While messages are waiting, a tick runs up to SMS_GATEWAY_STATUS_MAX_PASSES polling passes back to back
+ * (gateway_status_drain()) and only then sleeps.
+ *
  *   php cron/sms-status-worker.php          # runs forever (the `status-worker` compose service)
  *   php cron/sms-status-worker.php --once   # one pass, for cron-style or test invocation
  */
@@ -92,7 +95,11 @@ do {
 
     $passStartedAt = microtime(true);
     try {
-        $stats = Metrics::time('gateway.status_worker.pass', fn() => gateway_status_poll_pass());
+        $stats = Metrics::time('gateway.status_worker.pass', fn() => gateway_status_drain(
+            $once ? 1 : gateway_status_max_passes(),
+            (float)$pollIntervalSeconds,
+            function () use (&$shuttingDown): bool { return $shuttingDown; }
+        ));
         Logger::info('gateway.status_worker.pass_completed', $stats + [
             'interval_seconds' => $pollIntervalSeconds,
             'elapsed_ms'       => (int)round((microtime(true) - $passStartedAt) * 1000),
@@ -128,7 +135,10 @@ do {
     // #46 — delivery receipts and received messages from SMPP gateways (written by smpp-bridge to
     // ellsms_smpp_events). Same monotonic status rules and inbound store as the HTTP paths above.
     try {
-        $smppStats = Metrics::time('gateway.smpp_events.pass', fn() => smpp_events_process_pass());
+        $smppStats = Metrics::time('gateway.smpp_events.pass', fn() => smpp_events_drain(
+            $once ? 0.0 : (float)$pollIntervalSeconds,
+            function () use (&$shuttingDown): bool { return $shuttingDown; }
+        ));
         if ($smppStats['processed'] + $smppStats['retry'] > 0) {
             Logger::info('gateway.smpp_events.pass_completed', $smppStats);
         }

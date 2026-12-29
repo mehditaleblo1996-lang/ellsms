@@ -65,6 +65,7 @@ $allowlist = [
     // go through the adapter because the adapter deliberately offers no way to CREATE an account —
     // that is the backend platform's job, which is the whole point of the boundary.
     'cron/perf-sms-load.php'           => 'gateway load harness seeds/cleans one disposable user_ row in the test database it requires — see its own safety guard',
+    'cron/perf-status-poll.php'        => 'delivery-status poll harness seeds/cleans one disposable user_ row in the test database it requires — see its own safety guard',
 ];
 
 $tables = ['user_', 'domain', 'inbound_message', 'outbound_message'];

@@ -48,6 +48,35 @@ Default 15s, minimum 5s. A configured `0` is **raised to 5 and logged** (`interv
 than rejected — a busy loop issuing continuous claim queries is never what an operator meant, but a
 typo must not stop delivery tracking entirely.
 
+### Throughput
+
+A tick is not one pass. While passes come back full (`SMS_GATEWAY_STATUS_BATCH` rows), the worker runs the
+next one at once — `gateway_status_drain()` — and sleeps only when nothing more is due, after
+`SMS_GATEWAY_STATUS_MAX_PASSES` (10) passes, or once the tick has run for one interval (so the inbound and
+SMPP passes of the same worker get their turn). One pass per interval used to cap **all customers
+together** at 400 checks a minute. In one tick a message is asked about once, whatever its connector's
+delay, and a pass whose requests all failed ends the tick: a provider that is down is asked again only at
+the next one.
+
+Rows of a gateway that is inactive or has «استعلام وضعیت تحویل» switched off are not selected. They used to
+take slots in every pass without ever being claimed, which could hold up every gateway behind them.
+
+`make perf-status-poll` (`cron/perf-status-poll.php`) measures it: real passes against the mock gateway on
+a disposable database, sleep included. On a 4-core test VM, 20,000 messages waiting, 50 ids per request:
+
+| Settings | Provider answers in | Checks per minute | 100,000 messages |
+|---|---|---|---|
+| batch 100, 1 pass (before) | 200 ms | 385 | 260 min |
+| batch 100, 10 passes (default) | 200 ms | 2,922 | 34 min |
+| batch 500, 10 passes | 200 ms | 6,562 | 15 min |
+| batch 100, 1 pass (before) | 1 s | 349 | 287 min |
+| batch 100, 10 passes (default) | 1 s | 1,396 | 72 min |
+
+Requests go out one after another, so the provider's answer time is the next limit; more ids per request
+(`SMS_GATEWAY_STATUS_REQUEST_MAX`, if the provider accepts them) helps most. A connector that cannot batch
+asks about one message per request and gains far less. Repeated checks of undelivered messages use the
+same capacity.
+
 ### Graceful shutdown
 
 `SIGTERM`/`SIGINT` set a flag; the worker finishes the pass it is in, skips the next, and exits 0.
@@ -200,8 +229,8 @@ the historical values they are.
 | Variable | Default | Meaning |
 |---|---|---|
 | `SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS` | `15` | How often the worker looks for due rows. Min 5. |
-
-No other new variables. No breaking changes.
+| `SMS_GATEWAY_STATUS_BATCH` | `100` | Rows per pass. |
+| `SMS_GATEWAY_STATUS_MAX_PASSES` | `10` | Passes per tick while the queue is full; `1` = one pass per interval. |
 
 ---
 

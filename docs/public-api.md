@@ -453,6 +453,18 @@ recipient state (any value of the table above; anything else → `422 validation
 `state`). Only numbers and states are returned — never message text. Items already moved to the
 six-month archive (`ellsms_bulk_items_archive`) are not listed.
 
+**Speed.** Every page counts the whole job for `summary`, so walk a large job with `limit=1000`, not the
+default 100: a tenth of the requests. The counts are read from `idx_bulk_items_job_state`
+(`db/migrations/2027_01_07_bulk_items_job_state_index.sql`); without it the route answers the same, slower.
+Measured over HTTP on a 4-core test VM, a job of 100,000 recipients, `limit=100`:
+
+| | one client | 16 concurrent clients (median) | requests/s |
+|---|---|---|---|
+| before the index | 197 ms | 1,025 ms | 15 |
+| with it | 45 ms | 170 ms | 79 |
+
+`GET /messages/{id}/state` reads a few rows by key: 7–9 ms on the same machine.
+
 **How the rows are found.** Read-only. A `/messages` send made since
 `2026_11_13_api_message_public_id.sql` is linked to its own transport rows
 (`ellsms_api_message_attempts`, see «Message ids») and its state is read from exactly those. For

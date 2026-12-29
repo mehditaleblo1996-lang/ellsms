@@ -84,11 +84,13 @@ function gateway_status_batch_size(): int {
  * Grouping by gateway is what keeps the compiled-connector cache effective — a pass over 100 rows
  * spanning three gateways compiles three connectors, not one hundred.
  *
- * @return array{claimed:int, polled:int, updated:int, terminal:int, skipped:int}
+ * @param ?string $notCheckedSince a database time ('Y-m-d H:i:s'): leaves out rows checked at or after it,
+ *        so the back-to-back passes of one gateway_status_drain() never ask about a message twice.
+ * @return array{claimed:int, polled:int, requests:int, updated:int, terminal:int, skipped:int, unmatched:int, failed:int}
  */
-function gateway_status_poll_pass(): array {
+function gateway_status_poll_pass(?string $notCheckedSince = null): array {
     $stats = ['claimed' => 0, 'polled' => 0, 'requests' => 0, 'updated' => 0,
-             'terminal' => 0, 'skipped' => 0, 'unmatched' => 0];
+             'terminal' => 0, 'skipped' => 0, 'unmatched' => 0, 'failed' => 0];
     $db = db();
 
     // Two sources, one poller. Bulk items carry their provider id on their own row; direct sends and
@@ -101,11 +103,16 @@ function gateway_status_poll_pass(): array {
     // A backlog of rows at poll_max_attempts could therefore consume the entire LIMIT forever and
     // starve every direct-send attempt behind it. Joining the status connector here lets each row be
     // filtered with its own gateway's delay/age/attempt policy before it is allowed to consume a slot.
+    // The same goes for a gateway that is inactive or has status polling switched off: its rows are
+    // never claimed, so selected here they would come back first in every pass and hold their slots.
     // gateway_status_row_is_due() remains below as a defensive second check for races/config reloads.
     $limit = gateway_status_batch_size();
     $withBackoff = gateway_status_backoff_available();
     $bulkGap = gateway_status_poll_gap_sql('bi.delivery_attempts', $withBackoff);
     $attemptGap = gateway_status_poll_gap_sql('ma.delivery_attempts', $withBackoff);
+
+    $bulkSince = $notCheckedSince !== null ? 'AND (bi.delivery_checked_at IS NULL OR bi.delivery_checked_at < ?)' : '';
+    $attemptSince = $notCheckedSince !== null ? 'AND (ma.delivery_checked_at IS NULL OR ma.delivery_checked_at < ?)' : '';
 
     $due = $db->prepare(
         "SELECT source, id, gateway_id, provider_message_id, destination, delivery_status,
@@ -119,6 +126,7 @@ function gateway_status_poll_pass(): array {
              FROM ellsms_bulk_items bi
              JOIN ellsms_bulk_jobs bj ON bj.id = bi.job_id
              JOIN ellsms_sms_gateway_status_connectors sc ON sc.gateway_id = bi.gateway_id
+             JOIN ellsms_sms_gateways g ON g.id = sc.gateway_id AND g.status = 'active' AND g.status_enabled = 1
              WHERE bi.status = 'sent'
                AND bi.gateway_id IS NOT NULL
                AND bi.provider_message_id IS NOT NULL
@@ -128,6 +136,7 @@ function gateway_status_poll_pass(): array {
                     OR TIMESTAMPDIFF(SECOND, bi.created_at, NOW()) <= sc.poll_max_age_seconds)
                AND TIMESTAMPDIFF(SECOND, COALESCE(bi.delivery_checked_at, bi.created_at), NOW())
                     >= {$bulkGap}
+               {$bulkSince}
 
              UNION ALL
 
@@ -138,6 +147,7 @@ function gateway_status_poll_pass(): array {
                     COALESCE(ma.delivery_checked_at, ma.attempted_at) AS due_reference
              FROM ellsms_message_attempts ma
              JOIN ellsms_sms_gateway_status_connectors sc ON sc.gateway_id = ma.gateway_id
+             JOIN ellsms_sms_gateways g ON g.id = sc.gateway_id AND g.status = 'active' AND g.status_enabled = 1
              WHERE ma.status = 'accepted'
                AND ma.gateway_id IS NOT NULL
                AND ma.provider_message_id IS NOT NULL
@@ -147,11 +157,12 @@ function gateway_status_poll_pass(): array {
                     OR TIMESTAMPDIFF(SECOND, ma.attempted_at, NOW()) <= sc.poll_max_age_seconds)
                AND TIMESTAMPDIFF(SECOND, COALESCE(ma.delivery_checked_at, ma.attempted_at), NOW())
                     >= {$attemptGap}
+               {$attemptSince}
          ) AS eligible
          ORDER BY due_reference ASC, source ASC, id ASC
          LIMIT " . $limit
     );
-    $due->execute();
+    $due->execute($notCheckedSince !== null ? [$notCheckedSince, $notCheckedSince] : []);
     $rows = $due->fetchAll();
 
     if ($rows === []) {
@@ -216,12 +227,50 @@ function gateway_status_poll_pass(): array {
             $stats['updated'] += $outcome['updated'];
             $stats['terminal'] += $outcome['terminal'];
             $stats['unmatched'] += $outcome['unmatched'];
+            $stats['failed'] += $outcome['failed'];
         }
     }
 
     Logger::info('gateway.status.pass_completed', $stats);
     Metrics::increment('gateway_status_updates', $stats['updated']);
     return $stats;
+}
+
+/** Polling passes one worker tick may run back to back while messages are still waiting. */
+function gateway_status_max_passes(): int {
+    return max(1, (int)(env('SMS_GATEWAY_STATUS_MAX_PASSES', '10') ?? '10'));
+}
+
+/**
+ * One worker tick: polling passes back to back while the queue is full, instead of one pass per
+ * interval — with one pass, 100 rows every 15 s was the ceiling for all customers together.
+ *
+ * Ends when a pass comes back less than full (nothing more is due), after $maxPasses, once
+ * $budgetSeconds have passed (checked between passes, so the inbound and SMPP passes sharing the worker
+ * still get their turn), when $shouldStop says so (SIGTERM), or when every request of a pass failed —
+ * a provider that is down is not asked again before the next tick. No message is asked about twice in
+ * one tick, whatever its gateway's poll delay.
+ *
+ * @return array gateway_status_poll_pass()'s stats summed, plus 'passes'
+ */
+function gateway_status_drain(int $maxPasses, float $budgetSeconds, ?callable $shouldStop = null): array {
+    $startedAt = microtime(true);
+    $since = (string)db()->query('SELECT NOW()')->fetchColumn(); // the clock delivery_checked_at is written with
+    $batch = gateway_status_batch_size();
+    $total = ['passes' => 0];
+    do {
+        $stats = gateway_status_poll_pass($since);
+        $total['passes']++;
+        foreach ($stats as $key => $value) {
+            $total[$key] = ($total[$key] ?? 0) + $value;
+        }
+        $full = $stats['claimed'] > 0 && $stats['claimed'] + $stats['skipped'] >= $batch;
+    } while ($full
+        && $stats['failed'] < $stats['claimed']
+        && $total['passes'] < $maxPasses
+        && microtime(true) - $startedAt < $budgetSeconds
+        && ($shouldStop === null || !$shouldStop()));
+    return $total;
 }
 
 /**
@@ -298,11 +347,11 @@ function gateway_status_request_max(): int {
 /**
  * Polls one group and writes each row's own result.
  *
- * @return array{updated:int, terminal:int, unmatched:int}
+ * @return array{updated:int, terminal:int, unmatched:int, failed:int} failed: rows whose request got no usable answer
  */
 function gateway_status_poll_group(array $connector, array $group, array $rows): array {
     $status = $connector['status'];
-    $outcome = ['updated' => 0, 'terminal' => 0, 'unmatched' => 0];
+    $outcome = ['updated' => 0, 'terminal' => 0, 'unmatched' => 0, 'failed' => 0];
 
     $ids = [];
     foreach ($rows as $row) {
@@ -336,6 +385,7 @@ function gateway_status_poll_group(array $connector, array $group, array $rows):
             'error_class' => $response['error_class'], 'http' => $response['http'],
         ]);
         Metrics::increment('gateway_status_poll_failure', count($rows), ['gateway' => $connector['gateway_code']]);
+        $outcome['failed'] = count($rows);
         return $outcome;
     }
 
