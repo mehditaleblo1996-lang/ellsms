@@ -206,8 +206,8 @@ function db_performance_index_inventory(PDO $db): array
 function db_performance_index_expectations(): array
 {
     return [
-        'ellsms_bulk_items' => ['idx_bulk_items_claimed_by_id'],
-        'ellsms_message_attempts' => ['idx_attempt_destination_status', 'idx_attempt_delivery_polling', 'idx_attempt_reference'],
+        'ellsms_bulk_items' => ['idx_bulk_items_claimed_by_id', 'idx_bulk_items_status_poll'],
+        'ellsms_message_attempts' => ['idx_attempt_destination_status', 'idx_attempt_delivery_polling', 'idx_attempt_reference', 'idx_attempt_status_poll', 'idx_attempt_provider_msg'],
         'ellsms_report_daily_dimension_summary' => ['PRIMARY', 'idx_dimension_summary_period', 'idx_dimension_summary_org_period'],
         'ellsms_report_daily_send_summary' => ['PRIMARY', 'idx_send_summary_period', 'idx_send_summary_org_period'],
         'ellsms_report_exports' => ['idx_export_org_id'],

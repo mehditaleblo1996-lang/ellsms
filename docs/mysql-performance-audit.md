@@ -23,7 +23,9 @@ No database-engine migration is justified by current evidence.
 
 - `ellsms_bulk_items.idx_bulk_items_claimed_by_id (claimed_by, id)` — added after the slow log showed the post-claim fetch examining ~100k rows.
 - `ellsms_message_attempts.idx_attempt_destination_status (destination, status)` — measured report lookup improvement from ~39,979 examined rows to ~3 in the Phase 8 dataset.
-- `ellsms_message_attempts.idx_attempt_delivery_polling (delivery_status, delivery_checked_at)` — delivery poll selection.
+- `ellsms_message_attempts.idx_attempt_delivery_polling (delivery_status, delivery_checked_at)` — delivery state lookups; the poller now uses the next one.
+- `ellsms_message_attempts.idx_attempt_status_poll` / `ellsms_bulk_items.idx_bulk_items_status_poll` — the status poller's due query: 67 s → 2.1 s per pass at 10 million rows ([details](delivery-runtime-reporting-closure.md#large-tables)).
+- `ellsms_message_attempts.idx_attempt_provider_msg (provider_message_id, gateway_id)` — delivery reports pushed without `?gateway=`: over 10 s → an index lookup.
 - `ellsms_message_attempts.idx_attempt_reference (reference_type, reference_id)` — detail/report lookup by send reference.
 - `ellsms_report_exports.idx_export_org_id (organization_id, id)` — removes the org-scoped export-list filesort.
 - `ellsms_report_daily_dimension_summary` primary key plus period/org-period indexes — matches the daily aggregate read paths.
