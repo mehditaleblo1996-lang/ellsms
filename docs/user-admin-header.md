@@ -40,7 +40,7 @@ Tests: `tests/Integration/UserDisableHttpTest.php`, `tests/Unit/AuthorizationHel
 |---|---|
 | Identity | an avatar with the first letter of the name (gold for a «مشتری ویژه»), username, «★ ویژه» badge, full name, «شناسه» (user id) and the organization name |
 | Status chips | «فعال» / «غیرفعال» / «حذف‌شده», «تعلیق‌شده» and «منقضی‌شده» (from «نمایندگی و دسترسی منو»), «مدیر» / «کاربر», the customer type («عادی», «نماینده», «سازمانی», …), «حقیقی» / «حقوقی», and whether «۲مرحله‌ای» is on |
-| Quick actions | «ورود به پنل مشتری» (support impersonation, [admin-impersonation](admin-impersonation.md); shown only when allowed), «تغییر اعتبار» and «رمز عبور» (open the «حساب و اعتبار» tab and scroll to that card), «بازگشت به فهرست» |
+| Quick actions | «ورود به پنل مشتری» (support impersonation, [admin-impersonation](admin-impersonation.md); shown only when allowed), «تغییر اعتبار», «رمز عبور» and «تغییر موبایل» ([change-mobile](change-mobile.md)) (open the «حساب و اعتبار» tab and scroll to that card), «بازگشت به فهرست» |
 | Facts | «اعتبار» (rial), «پیامک ارسال‌شده» (same count as the users list), «موبایل» and «ایمیل» (each with a copy button), «خط ارسال» (the first line the user may send from, `+n` for more; «همه‌ی خطوط» for an admin; a red «خطی تخصیص نیافته» link to «شماره‌ها» when none), «آخرین ورود» (time and IP of the last `login` / `login_2fa` / `login_totp` row in `ellsms_audit_log`) and «اعتبار حساب تا» (only when the account has an expiry date; red once passed) |
 
 An inactive / deleted account, or a suspended one, gets a red notice under the identity row.

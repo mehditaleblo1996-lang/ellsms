@@ -20,6 +20,7 @@ Id 0 is virtual: it has no `user_` row and nobody can sign in as it. The panel s
 | Message | Sent by | Channel | Ledger reference |
 |---|---|---|---|
 | Sign-in code (two-step sign-in) | `send_2fa_code()` | `login` | `login_code` |
+| Mobile-change code ([change-mobile.md](change-mobile.md)) | `mobile_change_start()` | `login` | `mobile_change` |
 | Low-credit alert | `low_credit_alert_send_sms()` ([low-credit-alerts.md](low-credit-alerts.md)) | `alert` | `low_credit_alert` |
 
 Both go through `system_account_send()`. The customer pays nothing and nothing counts in its plan quota.
@@ -44,7 +45,7 @@ A warning is shown while there is no line, no price for it, or not enough credit
 
 Credit below the price of the message, or no price configured for the line:
 
-- a **sign-in code is still sent**, free of charge — an empty wallet must never lock everyone out;
+- a **sign-in or mobile-change code is still sent**, free of charge — an empty wallet must never lock everyone out;
 - a **low-credit alert is not sent by SMS**; the customer still gets the panel notice and the email (if on);
 - the admins get one alert (`system_account:credit`, [alerting.md](alerting.md)). It closes by itself after
   the next message that is paid for.

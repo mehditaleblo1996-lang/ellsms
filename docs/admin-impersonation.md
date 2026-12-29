@@ -91,7 +91,7 @@ the result of an explicit entry.
 | Group | Blocked actions |
 |---|---|
 | Sending | `send.direct`, `send.bulk`, `send.campaign`, `send.schedule`, `send.autoreply` |
-| Credentials | `account.password`, `account.twofa` |
+| Credentials | `account.password`, `account.mobile`, `account.twofa` |
 | Integration secrets | `apikey.create`, `apikey.rotate`, `apikey.revoke`, `webhook.write`, `webhook.rotate` |
 | Money & plan | `billing.subscription`, `billing.payment`, `wallet.adjust` |
 | Organization | `org.members`, `org.transfer_owner`, `org.delete` |
