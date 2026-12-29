@@ -175,6 +175,16 @@ components:
         delivered_at: { type: string, nullable: true }
         read_at: { type: string, nullable: true }
         created_at: { type: string }
+    TelegramTotals:
+      type: object
+      properties:
+        total: { type: integer }
+        sent: { type: integer, description: includes the read ones }
+        read: { type: integer }
+        failed: { type: integer }
+        pending: { type: integer }
+        cancelled: { type: integer }
+        cost: { type: integer }
     WebEngageResult:
       type: object
       required: [status]
@@ -1101,7 +1111,67 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BaleSend' } } } }
         "404": { $ref: '#/components/responses/NotFound' }
 
+  /telegram/tariff:
+    get:
+      summary: The caller's own Telegram prices (scope telegram:read)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { price_text: { type: integer }, price_media: { type: integer }, price_check: { type: integer }, unit: { type: string } } } } } } } }
+        "403": { description: The Telegram service is not enabled for this account }
+        "503": { description: The Telegram service is not enabled on this deployment }
+
+  /telegram/report:
+    get:
+      summary: Totals of the caller's Telegram messages and number checks, per day (scope telegram:read)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date }, description: "Gregorian day, Asia/Tehran, inclusive; default 29 days before `to`; at most 366 days" }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "inclusive; default today" }
+        - { name: status, in: query, schema: { type: string, enum: [queued, sending, sent, read, failed, cancelled] } }
+        - { name: kind, in: query, schema: { type: string, enum: [otp, notify, promo] } }
+        - { name: source, in: query, schema: { type: string, enum: [panel, api] } }
+        - { name: phone, in: query, schema: { type: string }, description: "one recipient" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      from: { type: string, format: date }
+                      to: { type: string, format: date }
+                      messages: { $ref: '#/components/schemas/TelegramTotals' }
+                      lookups: { type: object, description: "follows only from / to", properties: { checked: { type: integer }, found: { type: integer }, cost: { type: integer } } }
+                      days: { type: array, items: { allOf: [{ type: object, properties: { date: { type: string, format: date } } }, { $ref: '#/components/schemas/TelegramTotals' }] } }
+        "422": { $ref: '#/components/responses/ValidationFailed' }
+        "503": { description: The Telegram service is not enabled on this deployment }
+
   /telegram/messages:
+    get:
+      summary: The caller's Telegram messages, newest first (scope telegram:read)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date }, description: "Gregorian day, Asia/Tehran, inclusive" }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "inclusive" }
+        - { name: status, in: query, schema: { type: string, enum: [queued, sending, sent, read, failed, cancelled] } }
+        - { name: kind, in: query, schema: { type: string, enum: [otp, notify, promo] } }
+        - { name: source, in: query, schema: { type: string, enum: [panel, api] } }
+        - { name: phone, in: query, schema: { type: string }, description: "one recipient" }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: after, in: query, schema: { type: string }, description: "meta.next_cursor of the previous page" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { allOf: [{ $ref: '#/components/schemas/TelegramMessage' }, { type: object, properties: { kind: { type: string }, source: { type: string } } }] } }
+                  meta: { type: object, properties: { next_cursor: { type: string, nullable: true }, limit: { type: integer } } }
+        "422": { $ref: '#/components/responses/ValidationFailed' }
+        "503": { description: The Telegram service is not enabled on this deployment }
     post:
       summary: Queue one message from the customer's own Telegram account (scope telegram:send)
       description: >

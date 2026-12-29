@@ -125,6 +125,9 @@ $router->map('GET',   '/api/v1/bale/messages/{id}',           'api_handle_bale_g
 
 $router->map('GET',   '/api/v1/telegram/accounts',            'api_handle_telegram_accounts', ApiScopes::TELEGRAM_READ);
 $router->map('POST',  '/api/v1/telegram/messages',            'api_handle_telegram_send', ApiScopes::TELEGRAM_SEND);
+$router->map('GET',   '/api/v1/telegram/tariff',              'api_handle_telegram_tariff', ApiScopes::TELEGRAM_READ);
+$router->map('GET',   '/api/v1/telegram/report',              'api_handle_telegram_report', ApiScopes::TELEGRAM_READ);
+$router->map('GET',   '/api/v1/telegram/messages',            'api_handle_telegram_messages_list', ApiScopes::TELEGRAM_READ);
 $router->map('GET',   '/api/v1/telegram/messages/{id}',       'api_handle_telegram_message_get', ApiScopes::TELEGRAM_READ);
 $router->map('POST',  '/api/v1/telegram/lookups',             'api_handle_telegram_lookup_create', ApiScopes::TELEGRAM_SEND);
 $router->map('GET',   '/api/v1/telegram/lookups/{id}',        'api_handle_telegram_lookup_get', ApiScopes::TELEGRAM_READ);

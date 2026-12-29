@@ -55,6 +55,7 @@ require_once __DIR__ . '/P2pAutoSend.php';
 require_once __DIR__ . '/ContentPolicy.php';
 require_once __DIR__ . '/BaleChannel.php';
 require_once __DIR__ . '/TelegramUser.php';
+require_once __DIR__ . '/TelegramReport.php';
 require_once __DIR__ . '/WhatsApp.php';
 require_once __DIR__ . '/RegionalBulk.php';
 require_once __DIR__ . '/rbac.php';

@@ -81,6 +81,10 @@ function panel_nav(array $me): array {
         $nav['telegram'] = ['/telegram-accounts.php', 'اکانت‌های تلگرام', '✈'];
         $nav['telegram_send'] = ['/telegram-send.php', 'ارسال با تلگرام', '✈'];
         $nav['telegram_check'] = ['/telegram-check.php', 'بررسی شماره‌ها در تلگرام', '✈'];
+        // Opens with the send page's menu, so roles made before the report existed keep working.
+        if ($me['role'] === 'admin' || menu_access_allows($me, 'telegram_send')) {
+            $nav['telegram_report'] = ['/telegram-report.php', 'گزارش تلگرام', '≣'];
+        }
     }
     // WhatsApp service (app/WhatsApp.php): admins always, customers the admin enabled.
     if (wa_menu_visible($me)) {
@@ -189,6 +193,7 @@ function panel_nav(array $me): array {
         'bale_legacy'           => ['/bale-messages.php',         'پنل قبلی بله',        '💬'],
         'voice_settings'        => ['/voice-settings.php',        'سرویس پیام صوتی',     '🔊'],
         'telegram_admin'        => ['/telegram-admin.php',        'سرویس تلگرام',        '✈'],
+        'telegram_tariffs'      => ['/telegram-tariffs.php',      'تعرفه‌ی تلگرام',       '💱'],
         'whatsapp_admin'        => ['/whatsapp-admin.php',        'سرویس واتس‌اپ',       '🟢'],
         'shared_otp'            => ['/otp-templates.php',         'کد تایید اشتراکی',    '🔐'],
         'shared_service_admin'  => ['/shared-service.php',        'سرویس ارسال اشتراکی' . (($sharedHeld = shared_service_held_count()) > 0 ? ' (' . to_persian_digits((string)$sharedHeld) . ')' : ''), '📨'],
@@ -216,7 +221,7 @@ function panel_nav(array $me): array {
         'admin_kyc'      => ['احراز هویت',          ['kyc_review', 'kyc_gates']],
         'admin_numbers'  => ['شماره‌ها و درگاه‌ها',  ['numbers', 'number_shop_admin', 'number_categories', 'sms_gateways', 'bale_gateways', 'lba_gateways', 'sms_gateway_clone', 'voice_settings', 'remote_db']],
         'admin_ai'       => ['هوش مصنوعی',          ['ai_engines']],
-        'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments', 'system_account']],
+        'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'telegram_tariffs', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments', 'system_account']],
         'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'whatsapp_admin', 'bale_legacy', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
         'admin_monitor'  => ['نظارت و گزارش',        ['system_status', 'api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
         'admin_content'  => ['محتوا و تنظیمات',      ['landing_videos', 'guide_admin', 'settings']],

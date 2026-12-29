@@ -678,6 +678,12 @@ the `telegram.message.sent` / `.read` / `.failed` webhooks. Full behaviour: `doc
 - `POST /telegram/messages` (`telegram:send`) — `{"to": "0912…", "text": "…", "kind": "otp"|"notify"|"promo", "account_id": n, "client_message_id": "…", "acknowledge_block_risk": true}`
   (`kind` defaults to `otp`; `promo` needs `acknowledge_block_risk`) → `202` with the message (`status: queued`).
   `402` insufficient credit, `409` no active Telegram account, `422` validation / prohibited content.
+- `GET /telegram/messages` (`telegram:read`) — your messages, newest first: the object below plus `kind` and `source` (`panel`|`api`).
+  Filters: `from`, `to` (Gregorian `YYYY-MM-DD`, Tehran days, inclusive), `status`, `kind`, `source`, `phone`. Paging: `limit` (50, at most 200), `after` = `meta.next_cursor` of the previous page (null on the last)
+- `GET /telegram/report` (`telegram:read`) — totals over the same filters; the last 30 days by default, at most 366:
+  `{"from", "to", "messages": {"total", "sent", "read", "failed", "pending", "cancelled", "cost"}, "lookups": {"checked", "found", "cost"}, "days": [{"date", …the same totals}]}`.
+  `sent` includes the read ones; `lookups` follows only `from` / `to`
+- `GET /telegram/tariff` (`telegram:read`) — your prices: `{"price_text", "price_media", "price_check", "unit"}`
 - `GET /telegram/messages/{id}` (`telegram:read`) — `{"id", "campaign_id", "to", "status": queued|sending|sent|read|failed|cancelled, "error_code", "error", "account_id", "cost", "sent_at", "read_at", "created_at"}`
 - `POST /telegram/lookups` (`telegram:send`) — `{"phones": ["0912…", …]}` (≤ 5000) → `202` `{"id", "status", "total", "max_cost"}`
 - `GET /telegram/lookups/{id}` (`telegram:read`) — `{"id", "status", "total", "counts", "results": [{"phone", "status", "has_telegram": true|false|null, "username"}]}`

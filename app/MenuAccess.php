@@ -51,7 +51,7 @@ function menu_catalog(): array {
         'bale'          => ['ارسال و گزارش Bale',   '💬', '/bale-report.php',  ['bale-report.php']],
         // Telegram user-account service (app/TelegramUser.php).
         'telegram'       => ['اکانت‌های تلگرام',       '✈', '/telegram-accounts.php', ['telegram-accounts.php']],
-        'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php']],
+        'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php', 'telegram-report.php']],
         'telegram_check' => ['بررسی شماره‌ها در تلگرام', '✈', '/telegram-check.php',    ['telegram-check.php']],
         // WhatsApp service (app/WhatsApp.php).
         'whatsapp'       => ['شماره‌های واتس‌اپ',      '🟢', '/whatsapp-accounts.php', ['whatsapp-accounts.php']],
@@ -87,7 +87,7 @@ function menu_groups(): array {
         'send'         => ['ارسال پیامک',       ['new_send', 'send', 'p2p', 'smart', 'shared_service', 'regional_bulk', 'lba', 'aimed_bulk', 'schedules', 'autoreply', 'ai_secretary']],
         'voice'        => ['پیام صوتی',         ['voice', 'voice_files']],
         'bale'         => ['پیام‌رسان Bale',     ['bale']],
-        'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check']],
+        'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check', 'telegram_report']],
         'whatsapp'     => ['واتس‌اپ',           ['whatsapp', 'whatsapp_send']],
         'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report']],
         'contacts'     => ['مخاطبین',           ['contacts', 'blacklist', 'line_optouts']],

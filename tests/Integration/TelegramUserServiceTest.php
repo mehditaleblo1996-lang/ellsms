@@ -223,4 +223,138 @@ final class TelegramUserServiceTest extends IntegrationTestCase
         ksort($events);
         $this->assertSame(['telegram.message.failed' => 1, 'telegram.message.read' => 1, 'telegram.message.sent' => 1], array_map('intval', $events));
     }
+
+    /** Three messages today (sent, read, failed) and one 40 days ago, all settled. */
+    private function reportFixture(): int
+    {
+        $r = tg_campaign_create($this->user(), ['kind' => 'notify', 'content' => 'سلام', 'recipients' => ['989121111111', '989122222222', '989123333333']]);
+        $this->workerMarks($r['id'], ['989121111111' => 'sent', '989122222222' => 'read', '989123333333' => 'failed']);
+        $old = tg_campaign_create($this->user(), ['kind' => 'otp', 'source' => 'api', 'content' => 'code', 'recipients' => ['989121111111']]);
+        $this->workerMarks($old['id'], ['989121111111' => 'sent']);
+        tg_settle_pass();
+        db()->prepare('UPDATE ellsms_tg_messages SET created_at = ? WHERE campaign_id = ?')->execute([date('Y-m-d 23:59:59', strtotime('-40 day')), $old['id']]);
+        return (int)$r['id'];
+    }
+
+    public function testReportTotalsFiltersAndDays(): void
+    {
+        $this->reportFixture();
+        $all = tg_report_summary($this->user(), []);
+        $this->assertSame(['total' => 4, 'sent' => 3, 'read' => 1, 'failed' => 1, 'pending' => 0, 'cancelled' => 0, 'cost' => 30], $all);
+
+        $today = ['from' => date('Y-m-d'), 'to' => date('Y-m-d')];
+        $this->assertSame(3, tg_report_summary($this->user(), $today)['total']);
+        $oldDay = date('Y-m-d', strtotime('-40 day'));
+        $this->assertSame(1, tg_report_summary($this->user(), ['from' => $oldDay, 'to' => $oldDay])['total'], 'the last second of the last day is included');
+        $this->assertSame([date('Y-m-d'), $oldDay], array_column(tg_report_by_day($this->user(), []), 'date'));
+
+        $this->assertSame(1, tg_report_summary($this->user(), ['kind' => 'otp'])['total']);
+        $this->assertSame(1, tg_report_summary($this->user(), ['source' => 'api'])['total']);
+        $this->assertSame(1, tg_report_summary($this->user(), ['status' => 'failed'])['total']);
+        $this->assertSame(2, tg_report_summary($this->user(), ['phone' => '۰۹۱۲۱۱۱۱۱۱۱'])['total']);
+        $this->assertSame(1, tg_report_summary($this->user(), ['phone' => '3333'])['total']);
+        $this->assertSame(0, tg_report_summary($this->user(), ['phone' => 'abc'])['total'], 'a phone filter without digits matches nothing');
+    }
+
+    public function testReportIsScopedToTheOwnerAndReadsEveryChunk(): void
+    {
+        $this->reportFixture();
+        $other = ['id' => $this->makeUser(), 'role' => 'user', 'organization_id' => null];
+        $this->assertSame(0, tg_report_summary($other, ['user_id' => $this->userId])['total'], 'user_id cannot widen a customer\'s scope');
+        $this->assertSame([], tg_report_messages($other, ['user_id' => $this->userId], 10));
+        $admin = ['id' => $other['id'], 'role' => 'admin'];
+        $this->assertSame(4, tg_report_summary($admin, ['user_id' => $this->userId])['total']);
+        $this->assertContains($this->userId, array_column(tg_report_by_user($admin, []), 'user_id'));
+
+        $ids = [];
+        foreach (tg_report_each($this->user(), [], 2) as $row) $ids[] = (int)$row['id'];
+        $this->assertCount(4, $ids);
+        $sorted = $ids;
+        rsort($sorted);
+        $this->assertSame($sorted, array_values(array_unique($ids)));
+    }
+
+    public function testReportCountsTheNumberChecksOfTheRange(): void
+    {
+        $job = tg_lookup_create($this->user(), ['989121111111', '989122222222', '989123333333']);
+        db()->prepare("UPDATE ellsms_tg_lookup_items SET status = IF(phone = '989121111111', 'found', IF(phone = '989122222222', 'not_found', 'failed')), checked_at = ? WHERE job_id = ?")
+            ->execute([tg_now(), $job['id']]);
+        tg_settle_pass();
+        $today = date('Y-m-d');
+        $this->assertSame(['checked' => 2, 'found' => 1, 'cost' => 20], tg_report_lookups($this->user(), ['from' => $today, 'to' => $today]));
+        $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $this->assertSame(0, tg_report_lookups($this->user(), ['from' => $yesterday, 'to' => $yesterday])['checked']);
+    }
+
+    public function testTariffPricesAreParsedStrictly(): void
+    {
+        $this->assertSame(1500, tg_price_parse('۱,۵۰۰'));
+        $this->assertSame(0, tg_price_parse('0'));
+        $this->assertNull(tg_price_parse(' '));
+        foreach (['-5', '1.5', 'abc', '100000001', '99999999999'] as $bad) $this->assertFalse(tg_price_parse($bad), $bad);
+        $this->assertFalse(tg_tariff_save_defaults(['price_text' => 1, 'price_media' => null, 'price_check' => 1], 1)['ok']);
+        $this->assertSame(20, tg_defaults()['price_media'], 'an incomplete default tariff changes nothing');
+    }
+
+    public function testCustomerTariffOverridesTheDefaultAndLeavesLimitsAlone(): void
+    {
+        db()->prepare('UPDATE ellsms_tg_user_settings SET daily_send_limit = 77 WHERE user_id = ?')->execute([$this->userId]);
+        $before = tg_campaign_create($this->user(), ['content' => 'x', 'recipients' => ['989121111111']]);
+        tg_tariff_save_user($this->userId, ['price_text' => 35, 'price_media' => null, 'price_check' => 0], 1);
+        $this->assertTrue(tg_tariff_save_defaults(['price_text' => 11, 'price_media' => 22, 'price_check' => 33], 1)['ok']);
+        $config = tg_user_config($this->user());
+        $this->assertSame([35, 22, 0, 77, true], [$config['price_text'], $config['price_media'], $config['price_check'], $config['daily_send_limit'], $config['enabled']]);
+        $this->assertContains($this->userId, array_map('intval', array_column(tg_tariff_custom_rows(), 'user_id')));
+
+        $this->assertSame(35, tg_campaign_create($this->user(), ['content' => 'x', 'recipients' => ['989121111111']])['cost']);
+        $this->workerMarks($before['id'], ['989121111111' => 'sent']);
+        tg_settle_pass();
+        $this->assertSame(10, tg_campaign_counts($before['id'])['cost'], 'a queued send keeps the price it was created with');
+
+        tg_tariff_save_user($this->userId, [], 1);
+        $this->assertSame(11, tg_user_config($this->user())['price_text']);
+
+        $new = $this->makeUser();
+        tg_tariff_save_user($new, ['price_text' => 5, 'price_media' => null, 'price_check' => null], 1);
+        $this->assertFalse(tg_user_config(['id' => $new, 'role' => 'user'])['enabled'], 'pricing a customer does not switch the service on for them');
+    }
+
+    /** @return array{0:int, 1:array} */
+    private function api(callable $handler, array $query): array
+    {
+        ob_start();
+        $handler(['principal' => ['created_by_user_id' => $this->userId, 'organization_id' => null], 'query' => $query, 'params' => [], 'body' => []]);
+        return [(int)http_response_code(), json_decode((string)ob_get_clean(), true)];
+    }
+
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+    public function testReportAndTariffApi(): void
+    {
+        foreach (['Response.php', 'Handlers/Telegram.php'] as $file) require_once dirname(__DIR__, 2) . '/app/Api/' . $file;
+        $this->reportFixture();
+
+        [$status, $body] = $this->api('api_handle_telegram_messages_list', ['limit' => '3']);
+        $this->assertSame(200, $status);
+        $this->assertCount(3, $body['data']);
+        $this->assertSame((string)$body['data'][2]['id'], $body['meta']['next_cursor']);
+        [, $next] = $this->api('api_handle_telegram_messages_list', ['limit' => '3', 'after' => $body['meta']['next_cursor']]);
+        $this->assertCount(1, $next['data']);
+        $this->assertNull($next['meta']['next_cursor']);
+        $this->assertSame(['otp', 'api'], [$body['data'][0]['kind'], $body['data'][0]['source']], 'newest id first');
+
+        [$status, $body] = $this->api('api_handle_telegram_report', []);
+        $this->assertSame(200, $status);
+        $this->assertSame(3, $body['data']['messages']['total'], 'the last 30 days by default');
+        $this->assertCount(1, $body['data']['days']);
+
+        [$status, $body] = $this->api('api_handle_telegram_tariff', []);
+        $this->assertSame([200, 10, 20, 10], [$status, $body['data']['price_text'], $body['data']['price_media'], $body['data']['price_check']]);
+
+        foreach ([['from' => '2026-02-30'], ['status' => 'x'], ['kind' => ['otp']], ['phone' => 'abc'], ['from' => '2026-02-02', 'to' => '2026-02-01'],
+                  ['from' => '2024-01-01', 'to' => '2026-01-01']] as $bad) {
+            [$status, $body] = $this->api('api_handle_telegram_report', $bad);
+            $this->assertSame([422, 'validation_failed'], [$status, $body['error']['code']], json_encode($bad));
+        }
+    }
 }
