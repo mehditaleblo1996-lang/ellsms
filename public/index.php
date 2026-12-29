@@ -147,6 +147,7 @@ if (lazy_part_begin('chart')) {
 if (lazy_part_begin('recent')) {
     $recent = dashboard_recent_messages($scopeUserIds, 10);
     $usernames = is_admin() ? system_account_names(backend_usernames_by_ids(array_column($recent, 'user_id'))) : [];
+    $systemFor = is_admin() ? system_message_users(array_filter($recent, static fn(array $m): bool => $m['source'] === 'direct')) : [];
     ?>
 <?= lazy_part_tab_count('recent', '(' . to_persian_digits((string)count($recent)) . ')') ?>
 <div class="card">
@@ -160,7 +161,7 @@ if (lazy_part_begin('recent')) {
     <tbody>
     <?php foreach ($recent as $m): ?>
       <tr>
-        <?php if (is_admin()): ?><td><?= e($usernames[$m['user_id']] ?? ('#' . $m['user_id'])) ?></td><?php endif; ?>
+        <?php if (is_admin()): ?><td><?= e($usernames[$m['user_id']] ?? ('#' . $m['user_id'])) ?><?php if ($m['source'] === 'direct' && !empty($systemFor[(int)$m['id']])): ?><br><small class="muted"><?= e(system_message_users_text($systemFor[(int)$m['id']])) ?></small><?php endif; ?></td><?php endif; ?>
         <td class="msisdn"><?= e($m['destination'] !== '' ? $m['destination'] : '—') ?></td>
         <td class="msg-preview" title="<?= e($m['content']) ?>"><?= e($m['content'] !== '' ? mb_strimwidth($m['content'], 0, 60, '…') : '—') ?></td>
         <td><?php if ($m['source'] === 'bulk'): ?><a href="/messages/bulk-jobs?id=<?= (int)$m['job_id'] ?>"><?= e($m['job_title'] ?: ('ارسال #' . $m['job_id'])) ?></a><?php else: ?><?= e(report_reference_type_label($m['reference_type'])) ?><?php endif; ?></td>

@@ -4,7 +4,8 @@ The platform's own SMS — sign-in codes and low-credit alerts — are sent and 
 account, **«حساب سامانه» (id 0)**, not by the customer they go to. It has its own credit, its own line and
 its own tab in the sent-messages report.
 
-Code: `app/SystemAccount.php`, page `public/system-account.php`. No migration, no API route, no cron job.
+Code: `app/SystemAccount.php`, page `public/system-account.php`. Migration:
+`db/migrations/2027_01_09_system_message_users.sql` (who each message was for). No API route, no cron job.
 
 ## What it is
 
@@ -80,8 +81,14 @@ code and low-credit alert and nothing else; they are no longer in «عادی / A
 - old sign-in codes in the legacy `outbound_message` table, known by their fixed text
   (`LOGIN_CODE_TEXT_PREFIX`).
 
-With «نام مشتری» chosen, the messages of account 0 are matched by that customer's current mobile. The CSV
-download holds the same messages as the tab.
+**Who it was for.** The sender stays `notification`; under it an admin sees «برای <username>» — in «گزارش ارسال»,
+its message detail («برای کاربر», a link to the user's page), the CSV download, «آخرین پیامک‌ها» on the dashboard
+and the Android app. For a low-credit alert that is the organization's owner. `system_account_send()` stores it
+in `ellsms_system_message_users` (attempt id → user id). A message sent before that table existed is matched by
+the recipient's mobile instead; when several accounts have that mobile, all of them are named («ali / reza»).
+
+With «نام مشتری» chosen, the messages of account 0 are matched the same way. The CSV download holds the same
+messages as the tab.
 
 Customers never see these messages ([status-report.md](status-report.md), «Messages only admins see»).
 
@@ -98,6 +105,7 @@ Everything ELLSMS records — message, ledger, report — is under id 0. On the 
 
 ## Tests
 
-`tests/Integration/SharedOtpTest.php` (sending, charging, no credit, the sender id a gateway sees),
+`tests/Integration/SharedOtpTest.php` (sending, charging, no credit, the sender id a gateway sees, who it
+was for),
 `SystemAccountHttpTest.php` (the page, the line rule), `PlatformMessagesHttpTest.php` (the tab, the export, the
 customer filter, the counts, the users list).

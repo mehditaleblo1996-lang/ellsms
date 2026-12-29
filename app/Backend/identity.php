@@ -148,6 +148,28 @@ function backend_usernames_by_ids(array $userIds): array {
     return $out;
 }
 
+/**
+ * The accounts whose mobile is one of $mobiles (any written form), deleted ones left out.
+ *
+ * @return array<string, array<int,string>> normalized mobile => [user id => username]
+ */
+function backend_usernames_by_mobiles(array $mobiles): array {
+    $forms = [];
+    foreach ($mobiles as $mobile) {
+        $n = normalize_msisdn((string)$mobile);
+        if ($n === null) continue;
+        $local = str_starts_with($n, '98') ? substr($n, 2) : $n;
+        array_push($forms, $n, '+' . $n, '00' . $n, '0' . $local, $local);
+    }
+    $forms = array_values(array_unique($forms));
+    if (!$forms) return [];
+    $st = db()->prepare('SELECT id, username, mobile FROM user_ WHERE deleted = 0 AND mobile IN (' . implode(',', array_fill(0, count($forms), '?')) . ') ORDER BY id');
+    $st->execute($forms);
+    $out = [];
+    foreach ($st->fetchAll() as $row) $out[normalize_msisdn((string)$row['mobile']) ?? ''][(int)$row['id']] = (string)$row['username'];
+    return $out;
+}
+
 function backend_users_by_ids(array $userIds): array {
     $ids = array_values(array_unique(array_map('intval', $userIds)));
     if (!$ids) return [];

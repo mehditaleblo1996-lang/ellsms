@@ -214,7 +214,7 @@ if (lazy_part_begin('list')) {
         <td class="num"><?= to_persian_digits((string)($offset + $n + 1)) ?></td>
         <td class="ltr report-ref"><?= e($r['ref']) ?><?php if ($r['source'] === 'attempt' && isset($apiIds[(int)$r['id']])): ?><br><span class="report-api-id" title="شناسه‌ی API — همان id پاسخ ارسال">API <?= e($apiIds[(int)$r['id']]) ?></span><?php endif; ?></td>
         <td class="msisdn"><?= e(shared_line_mask((string)$r['originator'], $isAdmin)) ?: '—' ?></td>
-        <?php if ($showUser): ?><td><?= e($r['username']) ?><?= $isAdmin && $r['vip'] ? ' ' . vip_badge() : '' ?></td><?php endif; ?>
+        <?php if ($showUser): ?><td><?= e($r['username']) ?><?= $isAdmin && $r['vip'] ? ' ' . vip_badge() : '' ?><?php if ($isAdmin && $r['for_users'] !== []): ?><br><span class="report-for"><?= e(system_message_users_text($r['for_users'])) ?></span><?php endif; ?></td><?php endif; ?>
         <td><?= operator_label($r['operator_code'], $r['operator_name'], 18) ?></td>
         <td class="msisdn"><?= e($r['destination_display']) ?></td>
         <td class="msg-preview" dir="auto"><?= (string)$r['content'] !== '' ? e(mb_strimwidth((string)$r['content'], 0, 48, '…')) : '—' ?><?= $isHidden ? ' ' . hidden_messages_badge() : '' ?></td>

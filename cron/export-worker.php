@@ -136,6 +136,8 @@ function export_run_one(array $job, int $chunkRows, int $leaseSeconds, int $maxR
                     break;
                 }
                 $usernames = $kind === 'outbound' ? [] : system_account_names(backend_usernames_by_ids(array_column($rows, 'user_id')));
+                // An admin's file also says who a message of the system account was for.
+                $systemFor = $kind === 'gateway' && !empty($filters['is_admin']) ? system_message_users($rows) : [];
                 $delivery  = $kind === 'outbound' && $showDelivery ? export_delivery_for_page($db, $rows) : [];
 
                 foreach ($rows as $r) {
@@ -148,6 +150,9 @@ function export_run_one(array $job, int $chunkRows, int $leaseSeconds, int $maxR
                         $r['originator'] = shared_line_mask((string)$r['originator'], !empty($filters['is_admin']));
                     }
                     $csvRow = export_csv_row($kind, $r, $usernames, $delivery);
+                    if (!empty($systemFor[(int)$r['id']])) {
+                        $csvRow[1] .= ' (' . system_message_users_text($systemFor[(int)$r['id']]) . ')';
+                    }
                     if (!$showDelivery) {
                         $csvRow[6] = export_send_status($kind, $r);
                     }
