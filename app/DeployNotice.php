@@ -13,6 +13,7 @@ const DEPLOY_NOTICE_MAX_COMMITS = 12;
 const DEPLOY_NOTICE_ACTIONS = [
     'build_app'  => 'ساخت دوباره‌ی ایمیج پنل و ورکرها',
     'build_smpp' => 'ساخت دوباره‌ی ایمیج SMPP',
+    'build_monitor' => 'ساخت دوباره‌ی ایمیج پایش API',
     'build_tg'   => 'ساخت دوباره‌ی ایمیج تلگرام',
     'build_mock' => 'ساخت دوباره‌ی درگاه آزمایشی',
     'schema'     => 'اعمال اسکیمای پایه‌ی دیتابیس',

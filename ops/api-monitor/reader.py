@@ -13,6 +13,17 @@ CACHE_TTL=2
 TOP_TTL=15
 LIMITS=threading.BoundedSemaphore(2)
 
+# Message API calls of customers, for the watchdog's «slow for one customer» alert (docs/customer-latency-alerts.md).
+READ_ROUTES=("/api/v1/messages/{id}","/api/v1/messages/{id}/state","/api/v1/bulk-jobs/{id}","/api/v1/bulk-jobs/{id}/state","/api/v1/otp/{id}","/api/v1/otp/{id}/state","/api/v1/shared/messages/{id}")
+SEND_ROUTES=("/api/v1/messages","/api/v1/bulk-jobs","/api/v1/otp","/api/v1/shared/messages","/sms/url_send.html")
+
+def slow_limits(src):
+    bounds={"read_ms":(1,600000),"send_ms":(1,600000),"percent":(1,100),"min_slow":(1,100000),"window":(60,3600)}
+    if not isinstance(src,dict) or set(src)!=set(bounds):raise ValueError("invalid limits")
+    for k,(low,high) in bounds.items():
+        if type(src[k]) is not int or not low<=src[k]<=high:raise ValueError("invalid limits")
+    return src
+
 def normalized(src):
     if not isinstance(src,dict) or set(src)-{"range","route","method","status","ip","ip_hash","organization_id","api_key_id","user_id","authenticated_user_id","reveal"}:raise ValueError("invalid filters")
     out={"range":src.get("range","1h"),"route":src.get("route","all"),"method":src.get("method","all"),"status":src.get("status","all"),"reveal":src.get("reveal",False)}
@@ -191,6 +202,29 @@ class Analytics:
                 sr=self.ch.select(sql,sp)
                 second={"state":"ok","bucket":candidate,"rows":[table_ids(r) for r in sr]}
         return {"state":"ok","filter":f,"history":history,"live":live,"second":second,"totals":total,"window":{"start":start,"end":end,"bucket_seconds":step,"raw":raw,"coverage_complete":covered(start,end,status)},"snapshot_at":now}
+    def slow_customers(self,x):
+        # Who had to wait: per customer and kind of call, over the last window seconds. Refused
+        # requests (4xx) answer at once and would hide slow ones; 499 is a customer who gave up.
+        status=status_now(self.status_path);end=int(time.time())
+        user="authenticated_user_id" if self.ch.identity_schema() else "toUInt64(0)"
+        names=lambda routes:"("+",".join("'"+r+"'" for r in routes)+")"
+        sql=(f"SELECT if(route IN {names(READ_ROUTES)},'read','send') AS kind,organization_id,api_key_id,{user} AS user_id,"
+             "if(kind='read',{read_ms:Float64},{send_ms:Float64}) AS slow_ms,"
+             "count() AS n,countIf(total_ms>=slow_ms) AS slow,countIf(total_ms>=3*slow_ms) AS very_slow,countIf(status=499) AS gave_up,"
+             "round(quantileExact(0.5)(total_ms)) AS p50,round(quantileExact(0.95)(total_ms)) AS p95,"
+             "countIf(total_ms>=slow_ms AND ifNull(upstream_ms,total_ms)*2>=total_ms) AS slow_upstream,"
+             "topKIf(1)(route,total_ms>=slow_ms)[1] AS slow_route"
+             " FROM api_monitor.events FINAL WHERE ts >= toDateTime({start:String},'UTC') AND ts < toDateTime({end:String},'UTC')"
+             " AND minute >= toDateTime({start:String},'UTC') - INTERVAL 1 MINUTE"
+             f" AND (route IN {names(READ_ROUTES)} OR (route IN {names(SEND_ROUTES)} AND (method='POST' OR route='/sms/url_send.html')))"
+             " AND (status < 400 OR status >= 499)"
+             " GROUP BY kind,slow_ms,organization_id,api_key_id,user_id"
+             " HAVING slow >= {min_slow:UInt32} AND slow*100 >= n*{percent:UInt32} ORDER BY slow DESC LIMIT 200")
+        if not LIMITS.acquire(timeout=5):raise RuntimeError("analytics busy")
+        try:rows=self.ch.select(sql,{"read_ms":x["read_ms"],"send_ms":x["send_ms"],"percent":x["percent"],"min_slow":x["min_slow"],"start":fmt(end-x["window"]),"end":fmt(end)})
+        finally:LIMITS.release()
+        ints=("organization_id","api_key_id","user_id","n","slow","very_slow","gave_up","slow_upstream")
+        return {"state":"ok","collector":{"state":status.get("state")},"customers":[{"kind":r["kind"],"slow_route":r["slow_route"],"p50":int(float(r["p50"])),"p95":int(float(r["p95"])),**{k:int(r[k]) for k in ints}} for r in rows]}
     def top(self,f,now,identity_ready=True):
         # Top IPs/accounts are expressly a 1h raw window, even with 30d history. No cardinality
         # explosion or IP retention in aggregate table. Filters on private IDs use this same
@@ -226,16 +260,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path=="/health":return self.send(200,{"ok":True})
         self.send(404,{"error":"not_found"})
     def do_POST(self):
-        if self.path!="/snapshot":return self.send(404,{"error":"not_found"})
+        if self.path not in ("/snapshot","/slow-customers"):return self.send(404,{"error":"not_found"})
         token=self.headers.get("X-ELLSMS-Monitor-Reader","")
         if not hmac.compare_digest(token,self.server.token):return self.send(403,{"error":"forbidden"})
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=4096:raise ValueError("invalid length")
             self.connection.settimeout(4)
-            f=normalized(json.loads(self.rfile.read(n)))
+            slow=self.path=="/slow-customers"
+            f=(slow_limits if slow else normalized)(json.loads(self.rfile.read(n)))
         except (ValueError,TypeError,UnicodeError,KeyError,OSError):return self.send(400,{"error":"invalid_filter"})
-        try:return self.send(200,self.server.analytics.snapshot(f))
+        try:return self.send(200,self.server.analytics.slow_customers(f) if slow else self.server.analytics.snapshot(f))
         except RuntimeError:return self.send(503,{"error":"query_limit_or_disconnected","collector":status_now(self.server.analytics.status_path)})
         except (ValueError,TypeError,KeyError,OverflowError):return self.send(503,{"error":"analytics_unavailable"})
 class ReaderServer(http.server.ThreadingHTTPServer):

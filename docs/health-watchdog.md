@@ -63,6 +63,7 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `clock:database` | clock | the database server's clock is that far from this server's | warning / critical |
 | `load:*` | load | pressure: CPU load, memory, MySQL's running queries, slow app or API answers, 5xx share. Limits, settings and the «busiest customers» lines: [`docs/api-traffic-and-pressure.md`](api-traffic-and-pressure.md) | warning / critical |
 | `traffic:*` | load | one customer sends more than `HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE` (600) API requests in a minute; nothing is refused | warning |
+| `slow:*` | customers | one customer's message API calls are slow at nginx: [`docs/customer-latency-alerts.md`](customer-latency-alerts.md). Only with the API monitor | warning / critical |
 
 The `workers` checks need the database and are skipped while it is down; a skipped check keeps its
 state (it neither recovers nor re-alerts). SMS gateways themselves are watched by
@@ -70,7 +71,7 @@ state (it neither recovers nor re-alerts). SMS gateways themselves are watched b
 (`docs/scheduler.md`), so neither is repeated here.
 
 Turn a whole group off with `HEALTH_WATCHDOG_DISABLED_CHECKS` (comma-separated: `database`, `disk`,
-`network`, `workers`, `clock`, `load`).
+`network`, `workers`, `clock`, `load`, `customers`).
 
 ## Server clock
 
@@ -190,7 +191,7 @@ Log lines: `health_watchdog.started`, `health_watchdog.acknowledged`, `health_wa
 |---|---|---|
 | `HEALTH_WATCHDOG_INTERVAL_SECONDS` | 60 | time between passes (min 10) |
 | `HEALTH_WATCHDOG_CONFIRM_FAILURES` | 2 | failing passes before a non-emergency is announced |
-| `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers`, `load` |
+| `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers`, `clock`, `load`, `customers` |
 | `HEALTH_WATCHDOG_SERVER_NAME` | container hostname | the «سرور:» line of every message |
 | `HEALTH_WATCHDOG_TELEGRAM_CHAT_ID` | — | another chat for these alerts (default: the alert chat) |
 | `HEALTH_WATCHDOG_TELEGRAM_POLL` | 1 | fetch «دیدم» presses with `getUpdates` when the bot has no webhook; 0 = never |
@@ -206,6 +207,7 @@ Log lines: `health_watchdog.started`, `health_watchdog.acknowledged`, `health_wa
 | `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` | 10 | `scheduler` check |
 | `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` | 15 | `queue:*` checks |
 | `HEALTH_WATCHDOG_LOAD_*`, `_MEMORY_*`, `_DB_RUNNING_*`, `_APP_SLOW_MS`, `_API_*` | | `load:*` checks, see `docs/api-traffic-and-pressure.md` |
+| `HEALTH_WATCHDOG_CUSTOMER_*` | | `slow:*` checks, see `docs/customer-latency-alerts.md` |
 | `HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES` | 10 | the scheduler's `health-watchdog-heartbeat` job |
 | `HEALTH_WATCHDOG_STATE_DIR` | `storage/health-watchdog` | state file location |
 

@@ -424,6 +424,7 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 | `.env` — SMPP receipts | `SMPP_EVENTS_RETENTION_DAYS` (2; days a processed receipt is kept) — `docs/smpp-gateway.md` |
 | `.env` — web containers and deploy | `APP_PORT` (8080), `APP2_PORT` (8081), `DEPLOY_HEALTH_TIMEOUT` (180), `DEPLOY_WEB_PAUSE_SECONDS` (15) — `docs/zero-downtime-deploy.md` |
 | `.env` — service status | `HEALTH_WATCHDOG_IGNORED_SERVICES` (empty; services stopped on purpose, no alert) — `docs/system-status.md` |
+| `.env` — slow for one customer | `HEALTH_WATCHDOG_CUSTOMER_READ_SLOW_MS` (1000), `HEALTH_WATCHDOG_CUSTOMER_SEND_SLOW_MS` (3000), `HEALTH_WATCHDOG_CUSTOMER_SLOW_PERCENT` (20), `HEALTH_WATCHDOG_CUSTOMER_SLOW_MIN_REQUESTS` (5) — `docs/customer-latency-alerts.md` |
 | `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
 | Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the Telegram message for every sign-in (`login_alerts_enabled`, default `LOGIN_ALERTS`); the default low-credit limit of customers (`low_credit_default_*`) |
@@ -466,6 +467,7 @@ cd /opt/ellsms && ./deploy.sh
 | `db/migrations/` / `db/ellsms_extra.sql` | applies the migrations / the base schema, inside the running app container, before the new code is live |
 | `docker/` (Dockerfile, entrypoint, Apache config) | rebuilds the PHP image and recreates its containers: `app`, then `app2` once `app` is healthy, then the workers |
 | `smpp-bridge/`, `tg-worker/`, `mock/` | rebuilds and recreates that one service |
+| `ops/api-monitor/` | rebuilds the API monitor's reader and collector, where that overlay is switched on |
 | a compose file or `.env` | `docker compose up -d` recreates the containers whose definition changed |
 
 Recreating the `app` container does not sign anyone out: PHP sessions are kept in the named volume `ellsms_sessions` (mounted at `/var/lib/php/sessions`), so only the idle/absolute session timeouts end a login. See [`docs/production-hardening.md`](docs/production-hardening.md) §3.
@@ -594,7 +596,8 @@ app, smpp-bridge and any extra host:port answer; that the scheduler and the send
 moving (the API send queue within two minutes); that the clocks of this server and the database server
 are right; and that the servers are not under pressure (CPU, memory, MySQL's running queries, slow or
 failing API answers — the alert names the busiest API customers), and tells when one customer sends more than 600 API
-requests in a minute (`HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE`). A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
+requests in a minute (`HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE`). With the API monitor on, it also alerts when one customer's
+message API calls are slow, as nginx measured them ([`docs/customer-latency-alerts.md`](docs/customer-latency-alerts.md)). A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
 other alert**, repeats at the alert repeat interval while it lasts, and a ✅ message follows when it
 is fixed; a «✋ دیدم» button on each alert stops its repeats (until it gets worse or is fixed). It is independent of `AlertManager` and keeps alerting while the database is down; messages
 Telegram did not take are retried. The scheduler job `health-watchdog-heartbeat` alerts if the
@@ -1050,6 +1053,7 @@ updated in the same change** — see `CLAUDE.md`.
 [alerting](docs/alerting.md) ·
 [system-status](docs/system-status.md) ·
 [health-watchdog](docs/health-watchdog.md) ·
+[customer-latency-alerts](docs/customer-latency-alerts.md) ·
 [api-traffic-and-pressure](docs/api-traffic-and-pressure.md) ·
 [gateway-rejection-alerts](docs/gateway-rejection-alerts.md) ·
 [daily-report](docs/daily-report.md) ·
