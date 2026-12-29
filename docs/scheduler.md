@@ -30,6 +30,7 @@ Every job's last run, result and output is on «وضعیت سرویس‌ها» (
 | `usage-reconcile` | daily 04:10 | rebuilds usage counters' `reserved` from the live reservations |
 | `idempotency-prune` | daily 04:20 | deletes completed Idempotency-Key records past their TTL |
 | `webhook-prune` | daily 04:30 | deletes finished webhook deliveries/events past retention (never dead letters) |
+| `smpp-events-prune` | hourly | deletes SMPP receipts processed more than `SMPP_EVENTS_RETENTION_DAYS` (2) days ago (`docs/smpp-gateway.md`) |
 | `db-cleanup` | daily 04:40 | deletes expired 2FA codes and stale rate-limit rows |
 | `price-usage-profile` | daily 04:50 | rebuilds the last 30 days of sends the price-change preview prices (`docs/price-changes.md`) |
 | `wallet-audit` | daily 05:00 | fails if `user_.currentcredit` no longer matches a wallet — i.e. something besides ELLSMS changed a balance |
