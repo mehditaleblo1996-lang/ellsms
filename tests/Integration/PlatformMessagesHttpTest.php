@@ -8,6 +8,8 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/HttpServer.php';
 require_once dirname(__DIR__, 2) . '/app/Reports/SentMessages.php';
+require_once dirname(__DIR__, 2) . '/app/Reports/CustomerMessageCounts.php';
+require_once dirname(__DIR__, 2) . '/app/Reports/ExportJobs.php';
 
 /**
  * The platform's own SMS recorded under a customer — sign-in codes and low-credit alerts — are in the
@@ -92,7 +94,7 @@ final class PlatformMessagesHttpTest extends TestCase
 
         try {
             $list = $this->request('GET', '/reports.php?_part=list&type=system', $admin)['body'];
-            foreach (['777001', '777002', '123456', '654321', 'LOW-CREDIT-TEXT', 'حساب سامانه', 'کد ورود به پنل', 'هشدار اعتبار کم'] as $text) {
+            foreach (['777001', '777002', '123456', '654321', 'LOW-CREDIT-TEXT', 'notification', 'کد ورود به پنل', 'هشدار اعتبار کم'] as $text) {
                 $this->assertStringContainsString($text, $list);
             }
             $this->assertStringNotContainsString('OWN-MESSAGE-TEXT', $list);
@@ -122,6 +124,80 @@ final class PlatformMessagesHttpTest extends TestCase
         } finally {
             db()->prepare('DELETE FROM ellsms_message_attempts WHERE user_id = 0 AND reference_id LIKE ?')->execute(["platmsg-%-{$token}"]);
         }
+    }
+
+    /** user_id=notification picks the system account in every admin report, and never widens a customer's. */
+    public function testTheSystemAccountCanBePickedAndCounted(): void
+    {
+        $customer = $this->sessionFor($this->customerId, $this->organizationId);
+        $admin = $this->sessionFor($this->adminId);
+        $today = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Tehran')))->format('Y-m-d');
+        $token = bin2hex(random_bytes(4));
+        $sentCount = static fn(): int => array_column(customer_counts_sent($today, $today), 'interactive', 'user_id')[SYSTEM_ACCOUNT_ID] ?? 0;
+        $operatorCount = static function () use ($today): int {
+            $n = 0;
+            foreach (operator_report_counts(operator_report_scope([], true, SYSTEM_ACCOUNT_FILTER), $today, $today, null, null, false) as $encodings) {
+                $n += operator_report_derive(operator_report_statuses($encodings))['total_sent'];
+            }
+            return $n;
+        };
+        $before = [$sentCount(), $operatorCount()];
+        db()->prepare("INSERT INTO ellsms_message_attempts
+              (organization_id, user_id, reference_type, reference_id, status, destination, originator, content, send_channel, attempted_at)
+            VALUES (NULL, 0, 'direct_send', ?, 'accepted', '989121112233', '5000', 'SYSTEM-OWN-TEXT', 'login', UTC_TIMESTAMP())")->execute(["platmsg-pick-{$token}"]);
+
+        try {
+            $list = $this->request('GET', '/reports.php?_part=list&user_id=notification', $admin)['body'];
+            $this->assertStringContainsString('SYSTEM-OWN-TEXT', $list);
+            $this->assertStringNotContainsString('OWN-MESSAGE-TEXT', $list);
+            $this->assertStringContainsString('SYSTEM-OWN-TEXT', $this->request('GET', '/reports.php?_part=list&type=system&user_id=notification', $admin)['body']);
+            $this->assertStringContainsString('OWN-MESSAGE-TEXT', $this->request('GET', '/reports.php?_part=list&user_id=0', $admin)['body'], '0 is still everyone');
+
+            $list = $this->request('GET', '/reports.php?_part=list&user_id=notification', $customer)['body'];
+            $this->assertStringContainsString('OWN-MESSAGE-TEXT', $list);
+            $this->assertStringNotContainsString('SYSTEM-OWN-TEXT', $list);
+            $this->assertStringNotContainsString('value="notification"', $this->request('GET', '/reports.php', $customer)['body']);
+
+            foreach (['/reports.php', '/operator-reports.php', '/status-report.php'] as $page) {
+                $this->assertStringContainsString('<option value="notification" selected>', $this->request('GET', $page . '?user_id=notification', $admin)['body'], $page);
+            }
+            $this->assertSame([$before[0] + 1, $before[1] + 1], [$sentCount(), $operatorCount()]);
+            $counts = $this->request('GET', '/sent-count-report.php?_part=report', $admin)['body'];
+            $this->assertStringContainsString('حساب سامانه', $counts);
+            $this->assertStringContainsString('user_id=notification', $counts);
+
+            $export = static fn(array $q): array => report_export_filters_from_request(['id' => 1], $q, true);
+            [$where, $params] = report_export_gateway_filter_sql($export(['user_id' => 'notification']));
+            $texts = array_column(report_export_gateway_page($where, $params, 1000), 'content');
+            $this->assertContains('SYSTEM-OWN-TEXT', $texts);
+            $this->assertNotContains('OWN-MESSAGE-TEXT', $texts);
+            $this->assertSame(0, report_export_bulk_count(...report_export_bulk_filter_sql($export(['user_id' => 'notification']))));
+
+            $users = $this->request('GET', '/users.php', $admin)['body'];
+            $this->assertStringContainsString('<td>notification</td>', $users);
+            $this->assertFalse(backend_create_account(['username' => 'Notification'])[0], 'the username is reserved');
+        } finally {
+            db()->prepare('DELETE FROM ellsms_message_attempts WHERE reference_id = ?')->execute(["platmsg-pick-{$token}"]);
+        }
+    }
+
+    /** A send the gateway gave no clear answer to is in the cards, as it is in the list. */
+    public function testAnUnknownOutcomeIsCountedInTheCards(): void
+    {
+        db()->prepare("UPDATE ellsms_message_attempts SET status = 'unknown', delivery_status = NULL WHERE id = ?")->execute([$this->attempts['panel']]);
+        $f = sent_report_filters(['user_id' => $this->customerId], true, (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Tehran')))->format('Y-m-d'));
+        $summary = sent_report_summary($f, null, false, $parts);
+        $this->assertSame(1, $summary['unknown']);
+        $this->assertSame(sent_report_count($f, null, false), $summary['total']);
+
+        $admin = $this->sessionFor($this->adminId);
+        $this->assertStringContainsString('نامشخص', $this->request('GET', '/reports.php?_part=summary&user_id=' . $this->customerId, $admin)['body']);
+        $list = $this->request('GET', '/reports.php?_part=list&status=unknown&user_id=' . $this->customerId, $admin)['body'];
+        $this->assertStringContainsString('OWN-MESSAGE-TEXT', $list);
+        $this->assertStringNotContainsString('LOW-CREDIT-TEXT', $list);
+        $export = report_export_filters_from_request(['id' => 1], ['user_id' => $this->customerId, 'status' => 'unknown'], true);
+        $this->assertSame(1, report_export_gateway_count(...report_export_gateway_filter_sql($export)));
+        $this->assertSame(0, backend_outbound_export_count(...report_export_filter_sql($export)));
     }
 
     public function testTheStatusReportCountsAndFiltersFollowTheViewer(): void

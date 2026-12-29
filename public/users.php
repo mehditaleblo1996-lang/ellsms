@@ -1034,6 +1034,22 @@ if ($editOrganizationId > 0) {
   <div class="table-wrap">
   <table>
     <tr><th>نام کاربری</th><th>نام</th><th>نقش</th><th>نوع حساب</th><th>نوع مشتری</th><th>خط</th><th>اعتبار (ریال)</th><th>ارسال‌شده</th><th>۲مرحله‌ای</th><th>وضعیت</th><th></th></tr>
+    <?php if (!$vipOnly): // the system account (app/SystemAccount.php): shown here, managed on its own page ?>
+      <tr>
+        <td><?= e(SYSTEM_ACCOUNT_USERNAME) ?></td>
+        <td><?= e(SYSTEM_ACCOUNT_NAME) ?></td>
+        <td><span class="badge badge-user">سامانه</span></td>
+        <td>—</td><td>—</td>
+        <td class="msisdn"><?= e(system_account_line() ?? '—') ?></td>
+        <td class="num"><?= to_persian_digits(number_format(wallet_balance(SYSTEM_ACCOUNT_ID)['available'])) ?></td>
+        <td class="num">—</td><td>—</td>
+        <td><span class="badge badge-ok">فعال</span></td>
+        <td class="row-actions">
+          <a class="icon-act" href="/admin/system-account" data-tip="اعتبار و خط ارسال" aria-label="اعتبار و خط ارسال <?= e(SYSTEM_ACCOUNT_NAME) ?>"><?= panel_icon('wallet') ?></a>
+          <a class="icon-act" href="/reports.php?user_id=<?= e(SYSTEM_ACCOUNT_USERNAME) ?>" data-tip="پیام‌های ارسالی" aria-label="پیام‌های ارسالی <?= e(SYSTEM_ACCOUNT_NAME) ?>"><?= panel_icon('send') ?></a>
+        </td>
+      </tr>
+    <?php endif; ?>
     <?php foreach ($listedUsers as $u): ?>
       <tr<?= (int)$u['is_vip'] === 1 ? ' class="row-vip"' : '' ?>>
         <td><?= e($u['username']) ?><?= (int)$u['is_vip'] === 1 ? ' ' . vip_badge() : '' ?></td>

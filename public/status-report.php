@@ -158,6 +158,8 @@ $lines = [];
 try {
     if (!$admin) {
         $lines = array_merge(allowed_originators($me), array_column(user_shared_numbers($me), 'number'));
+    } elseif ($f['user_id'] === SYSTEM_ACCOUNT_FILTER) {
+        $lines = array_filter([system_account_line()]);
     } elseif ($f['user_id'] > 0) {
         $st = db()->prepare('SELECT number FROM ellsms_numbers WHERE assigned_user_id = ? ORDER BY number');
         $st->execute([$f['user_id']]);
@@ -233,6 +235,7 @@ require __DIR__ . '/../app/views/header.php';
     <label>کاربر
       <select name="user_id"<?= $admin ? ' data-sr-resubmit' : '' ?>>
         <option value="">همه‌ی کاربران</option>
+        <?php if ($admin && $f['org_id'] === 0): ?><?= system_account_option($f['user_id']) ?><?php endif; ?>
         <?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>"<?= $f['user_id'] === (int)$u['id'] ? ' selected' : '' ?>><?= e(($admin && vip_is((int)$u['id']) ? '★ ' : '') . (string)$u['username']) ?></option><?php endforeach; ?>
       </select>
     </label>

@@ -115,7 +115,7 @@ final class SentMessagesReportTest extends IntegrationTestCase
         self::assertSame(['989351000002'], $refs(['dest' => '935']));
 
         $summary = sent_report_summary($this->filters([]), [$this->owner], true);
-        self::assertSame(['queued' => 1, 'sent' => 1, 'delivered' => 2, 'failed' => 2, 'cancelled' => 0, 'total' => 6], $summary);
+        self::assertSame(['queued' => 1, 'sent' => 1, 'delivered' => 2, 'failed' => 2, 'cancelled' => 0, 'unknown' => 0, 'total' => 6], $summary);
     }
 
     public function testTheTimeOfDayNarrowsTheWindowInTehranTime(): void

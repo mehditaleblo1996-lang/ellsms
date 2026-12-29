@@ -78,6 +78,7 @@ function sent_report_statuses(): array {
             'sent'      => 'ارسال‌شده',
             'failed'    => 'ناموفق',
             'cancelled' => 'لغوشده',
+            'unknown'   => 'نامشخص', // the gateway gave no clear answer: it may have been sent
         ];
     }
     return [
@@ -86,6 +87,7 @@ function sent_report_statuses(): array {
         'delivered' => 'تحویل‌شده',
         'failed'    => 'ناموفق',
         'cancelled' => 'لغوشده',
+        'unknown'   => 'نامشخص',
     ];
 }
 
@@ -281,7 +283,7 @@ function sent_report_filters(array $query, bool $isAdmin, string $today): array 
         'from' => $from, 'to' => $to, 'from_time' => $fromTime, 'to_time' => $toTime,
         'from_utc' => sent_report_local_to_utc($from, $fromTime, false),
         'to_utc' => sent_report_local_to_utc($to, $toTime, true),
-        'user_id' => $isAdmin ? max(0, (int)($query['user_id'] ?? 0)) : 0,
+        'user_id' => $isAdmin ? report_user_filter($query['user_id'] ?? 0) : 0, // SYSTEM_ACCOUNT_FILTER: the system account
         'ref' => mb_substr(trim(report_latin_digits((string)($query['ref'] ?? ''))), 0, 190),
         'sender' => $digits('sender'),
         'dest' => $digits('dest'),
@@ -417,9 +419,9 @@ function sent_report_source_query(string $source, array $f, ?array $scope, bool 
     if ($f['user_id'] > 0 && $f['type'] === 'system' && $source === 'attempt') {
         [$where[], $userParams] = system_account_customer_sql('a', $f['user_id']);
         array_push($params, ...$userParams);
-    } elseif ($f['user_id'] > 0) {
+    } elseif ($f['user_id'] !== 0) {
         $where[] = "{$userCol} = ?";
-        $params[] = $f['user_id'];
+        $params[] = report_user_filter_id($f['user_id']);
     }
     if (($f['vip'] ?? '') !== '') {
         [$vipSql, $vipIds] = vip_condition_sql($f['vip'], vip_user_ids(), $userCol);
@@ -670,9 +672,9 @@ function sent_report_decorate(array $rows): array {
     $statuses = sent_report_statuses();
     foreach ($rows as &$row) {
         $user = $users[(int)$row['user_id']] ?? null;
-        $row['username'] = $user ? (string)$user['username'] : ((int)$row['user_id'] === SYSTEM_ACCOUNT_ID ? SYSTEM_ACCOUNT_NAME : '#' . $row['user_id']);
+        $row['username'] = $user ? (string)$user['username'] : ((int)$row['user_id'] === SYSTEM_ACCOUNT_ID ? SYSTEM_ACCOUNT_USERNAME : '#' . $row['user_id']);
         $row['vip'] = vip_is((int)$row['user_id']); // shown to admins only (public/reports-v2.php)
-        $row['user_full_name'] = $user ? trim($user['first_name'] . ' ' . $user['last_name']) : '';
+        $row['user_full_name'] = $user ? trim($user['first_name'] . ' ' . $user['last_name']) : ((int)$row['user_id'] === SYSTEM_ACCOUNT_ID ? SYSTEM_ACCOUNT_NAME : '');
         $destination = (string)($row['destination'] ?? '');
         $row['destination_display'] = bulk_recipient_display($destination, !empty($row['masked']));
         $opId = (int)($row['operator_id'] ?? 0);
