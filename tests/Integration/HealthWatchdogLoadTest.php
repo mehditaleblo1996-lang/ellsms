@@ -66,6 +66,17 @@ final class HealthWatchdogLoadTest extends IntegrationTestCase
         $this->assertSame([1234], array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)));
     }
 
+    public function testASlowCustomerIsNamedByKeyOrUser(): void
+    {
+        $user = 'slow_' . bin2hex(random_bytes(4));
+        db()->prepare('INSERT INTO user_ (username, active, deleted) VALUES (?, 1, 0)')->execute([$user]);
+        $userId = (int)db()->lastInsertId();
+        $org = (int)create_organization($userId, 'Slow')['organization_id'];
+        $keyId = (int)api_key_create($org, $userId, 'shop', [\ApiScopes::BALANCE_READ])['id'];
+        $this->assertSame(["key:{$keyId}" => "{$user} (کلید {$keyId}، shop)", "user:{$userId}" => "{$user} (url_send)"],
+            \health_watchdog_customer_names(db(), [['api_key_id' => $keyId, 'user_id' => 0], ['api_key_id' => 0, 'user_id' => $userId], ['api_key_id' => 0, 'user_id' => 0]]));
+    }
+
     public function testThePlansOwnRequestLimitAppliesInAlertMode(): void
     {
         require_once dirname(__DIR__, 2) . '/app/Api/RateLimit.php';

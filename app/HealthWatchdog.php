@@ -107,6 +107,14 @@ function health_watchdog_config(): array {
         'db_running_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_DB_RUNNING_CRITICAL', 100, 1),
         // One customer's API requests per minute above which the admin is told (0 = never).
         'traffic_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE', 600),
+        // One customer's message API calls as nginx saw them (docs/customer-latency-alerts.md); 0 ms = off.
+        'customer_slow' => [
+            'read_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_CUSTOMER_READ_SLOW_MS', 1000),
+            'send_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_CUSTOMER_SEND_SLOW_MS', 3000),
+            'percent' => min(100, health_watchdog_env_int('HEALTH_WATCHDOG_CUSTOMER_SLOW_PERCENT', 20, 1)),
+            'min_slow' => health_watchdog_env_int('HEALTH_WATCHDOG_CUSTOMER_SLOW_MIN_REQUESTS', 5, 1),
+            'window' => 300,
+        ],
         'app_slow_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_APP_SLOW_MS', 2000, 1),
         'api_slow_ms' => health_watchdog_env_int('HEALTH_WATCHDOG_API_SLOW_MS', 3000, 1),
         'api_error_warn' => health_watchdog_env_int('HEALTH_WATCHDOG_API_ERROR_WARN_PERCENT', 5, 1),
@@ -823,6 +831,100 @@ function health_watchdog_check_load(?PDO $pdo, array &$runtime, array $nodeMetri
     return $results;
 }
 
+/* ---------------------------------------------------------------- slow for one customer */
+
+/** More slow customers than this in one pass is one problem of ours: one message, not one for each. */
+const HEALTH_WATCHDOG_SLOW_CUSTOMERS_MAX = 5;
+
+/**
+ * Customers whose message API calls took long, measured by nginx: what the customer itself waited, and
+ * how much of it was our server. Needs the API monitor (docs/api-monitor-production-fa.md); without it
+ * there is nothing to read and nothing is reported.
+ */
+function health_watchdog_check_slow_customers(?PDO $pdo, array $incidents, array $cfg): array {
+    $limits = $cfg['customer_slow'];
+    $off = ['read' => $limits['read_ms'] === 0, 'send' => $limits['send_ms'] === 0];
+    if (getenv('API_MONITOR_ENABLED') !== '1' || ($off['read'] && $off['send'])) {
+        return [];
+    }
+    require_once __DIR__ . '/Observability/ApiMonitor.php';
+    $answer = api_monitor_slow_customers(['read_ms' => max(1, $limits['read_ms']), 'send_ms' => max(1, $limits['send_ms'])] + $limits);
+    $state = ($answer['state'] ?? '') === 'ok' ? (string)($answer['collector']['state'] ?? 'unavailable') : (string)($answer['state'] ?? 'unavailable');
+    if ($state !== 'healthy') {
+        // Blind, not fine: open incidents keep their state.
+        if (in_array($state, ['catching_up', 'draining'], true)) {
+            return [];
+        }
+        return [health_watchdog_fail('slow:monitor', 'warning', 'هشدار کندی مشتری‌ها کار نمی‌کند',
+            'زمان درخواست‌ها از nginx خوانده نمی‌شود (' . $state . '). ' . ($state === 'outdated'
+                ? 'سرویس api-monitor-reader قدیمی است و باید دوباره ساخته شود.'
+                : 'سرویس‌های api-monitor و اتصال به سرور nginx را بررسی کنید.'))];
+    }
+    $customers = array_values(array_filter($answer['customers'] ?? [], static fn(array $c): bool => empty($off[$c['kind']])));
+    $names = health_watchdog_customer_names($pdo, $customers);
+    $slow = [];
+    foreach ($customers as $c) {
+        $who = $c['api_key_id'] > 0 ? "key:{$c['api_key_id']}" : ($c['user_id'] > 0 ? "user:{$c['user_id']}" : 'unknown');
+        $key = "slow:{$c['kind']}:{$who}";
+        $limit = (int)$limits[$c['kind'] . '_ms'];
+        $name = $names[$who] ?? ($who === 'unknown' ? 'مشتری نامشخص' : str_replace(['key:', 'user:'], ['کلید ', 'کاربر '], $who));
+        $critical = $c['very_slow'] >= $limits['min_slow'] && $c['very_slow'] * 100 >= $c['n'] * $limits['percent'];
+        // Slow requests that spent at least half of their time in our app, against the rest: nginx, or the customer's own line.
+        $ours = $c['slow_upstream'] * 2 >= $c['slow'];
+        $slow[$key] = [
+            'line' => "{$name}: " . number_format($c['slow']) . ' از ' . number_format($c['n']) . ' درخواست، ۹۵٪ تا ' . number_format($c['p95']) . ' ms',
+            'result' => health_watchdog_fail($key, $critical ? 'critical' : 'warning',
+                ($c['kind'] === 'read' ? 'استعلام وضعیت پیام کند است: ' : 'ارسال پیام با API کند است: ') . $name,
+                number_format($c['slow']) . ' از ' . number_format($c['n']) . ' درخواست ۵ دقیقه‌ی گذشته بیشتر از ' . number_format($limit) . " میلی‌ثانیه طول کشید.\n"
+                . 'زمان معمول: ' . number_format($c['p50']) . ' ms · کندترین ۵٪: از ' . number_format($c['p95']) . " ms\n"
+                . "کندترین مسیر: {$c['slow_route']}\n"
+                . ($c['gave_up'] > 0 ? 'مشتری ' . number_format($c['gave_up']) . " بار پیش از رسیدن جواب قطع کرد.\n" : '')
+                . ($ours ? 'بیشتر این زمان در سرور ما گذشته است.' : 'سرور ما زود جواب داده؛ کندی از اینترنت مشتری یا nginx است.')
+                . ($who === 'unknown' ? "\nnginx این درخواست‌ها را به هیچ مشتری نسبت نداده است." : '')),
+        ];
+    }
+    $results = [health_watchdog_ok('slow:monitor', 'پایش زمان پاسخ از nginx')];
+    $many = count($slow) > HEALTH_WATCHDOG_SLOW_CUSTOMERS_MAX;
+    if ($many) {
+        $severe = array_filter($slow, static fn(array $s): bool => $s['result']['severity'] === 'critical') !== [];
+        $results[] = health_watchdog_fail('slow:many', $severe ? 'critical' : 'warning', 'API پیام برای ' . count($slow) . ' مشتری کند است',
+            "وقتی هم‌زمان برای چند مشتری کند است، مشکل معمولاً از سمت ماست.\n• " . implode("\n• ", array_column(array_slice($slow, 0, 10), 'line')));
+    } else {
+        $results[] = health_watchdog_ok('slow:many', 'سرعت API پیام مشتری‌ها');
+        $results = array_merge($results, array_column($slow, 'result'));
+    }
+    foreach ($incidents as $key => $incident) {
+        // While «many» stands, a customer that is still slow keeps its incident as it is.
+        if (preg_match('/^slow:(read|send):/', (string)$key) && !isset($slow[$key])) {
+            $results[] = health_watchdog_ok((string)$key, (string)$incident['title']);
+        }
+    }
+    return $results;
+}
+
+/** @return array<string, string> «key:11» / «user:5» => who that is */
+function health_watchdog_customer_names(?PDO $pdo, array $customers): array {
+    $names = [];
+    if ($pdo === null) {
+        return $names;
+    }
+    try {
+        $byKey = $pdo->prepare('SELECT k.id AS api_key_id, k.name, u.username FROM ellsms_api_keys k LEFT JOIN user_ u ON u.id = k.created_by_user_id WHERE k.id = ?');
+        $byUser = $pdo->prepare('SELECT 0 AS api_key_id, username FROM user_ WHERE id = ?');
+        foreach ($customers as $c) {
+            $isKey = $c['api_key_id'] > 0;
+            $id = $isKey ? $c['api_key_id'] : $c['user_id'];
+            if ($id <= 0) continue;
+            $st = $isKey ? $byKey : $byUser;
+            $st->execute([$id]);
+            if ($row = $st->fetch()) $names[($isKey ? 'key:' : 'user:') . $id] = health_watchdog_traffic_sender($row);
+        }
+    } catch (Throwable $e) {
+        Logger::info('health_watchdog.customer_names_unavailable', ['message' => $e->getMessage()]);
+    }
+    return $names;
+}
+
 /* ---------------------------------------------------------------- Telegram */
 
 /**
@@ -1171,6 +1273,9 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
     }
     if ($enabled('load')) {
         $results = array_merge($results, health_watchdog_check_load($pdo, $runtime, $nodeMetrics, $appMs, time(), $cfg));
+    }
+    if ($enabled('customers')) {
+        $results = array_merge($results, health_watchdog_check_slow_customers($pdo, $runtime['incidents'] ?? [], $cfg));
     }
     if ($pdo !== null && !$dryRun) {
         service_status_save_checks($pdo, $results); // for /admin/system-status

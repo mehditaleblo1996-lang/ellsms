@@ -214,7 +214,7 @@ fi
 # ---------- what does this deploy need? ----------
 
 # Prints the plan for the files listed on stdin, one per line: the words build_app build_smpp
-# build_tg build_mock schema migrations workers dispatch_supervisor, each only when needed.
+# build_tg build_mock build_monitor schema migrations workers dispatch_supervisor, each only when needed.
 deploy_plan_for_files() {
   local plan="" f
   while IFS= read -r f; do
@@ -225,13 +225,14 @@ deploy_plan_for_files() {
       smpp-bridge/*)                 plan="$plan build_smpp" ;;
       tg-worker/*)                   plan="$plan build_tg" ;;
       mock/*)                        plan="$plan build_mock" ;;
+      ops/api-monitor/*)             plan="$plan build_monitor" ;;
       db/ellsms_extra.sql)           plan="$plan schema" ;;
       db/migrations/*)               plan="$plan migrations" ;;
       cron/api-dispatch-supervisor.php) plan="$plan workers dispatch_supervisor" ;;
       app/*|cron/*|composer.json)    plan="$plan workers" ;;
     esac
   done
-  for word in build_app build_smpp build_tg build_mock schema migrations workers dispatch_supervisor; do
+  for word in build_app build_smpp build_tg build_mock build_monitor schema migrations workers dispatch_supervisor; do
     case " $plan " in *" $word "*) printf '%s ' "$word" ;; esac
   done
 }
@@ -289,6 +290,10 @@ else
   needs build_smpp && BUILD_SERVICES="$BUILD_SERVICES smpp-bridge"
   needs build_tg   && BUILD_SERVICES="$BUILD_SERVICES tg-worker"
   needs build_mock && BUILD_SERVICES="$BUILD_SERVICES mock-sms-gateway"
+  # Optional overlay (docker-compose.api-monitor.yml): only where it is switched on.
+  if needs build_monitor && docker compose config --services </dev/null | grep -qx api-monitor-reader; then
+    BUILD_SERVICES="$BUILD_SERVICES api-monitor-reader api-monitor-collector"
+  fi
   if [ -n "$BUILD_SERVICES" ]; then
     echo "==> Building:$BUILD_SERVICES"
     # shellcheck disable=SC2086
