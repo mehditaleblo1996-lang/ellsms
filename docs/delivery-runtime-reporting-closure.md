@@ -77,6 +77,28 @@ Requests go out one after another, so the provider's answer time is the next lim
 asks about one message per request and gains far less. Repeated checks of undelivered messages use the
 same capacity.
 
+### Large tables
+
+Migration `db/migrations/2027_01_08_delivery_status_indexes.sql` (online: `INPLACE`, `LOCK=NONE`; on a large
+table run it off-peak). `deploy.sh` applies it before the new code goes live.
+
+| Index | Used by |
+|---|---|
+| `ellsms_message_attempts.idx_attempt_status_poll`, `ellsms_bulk_items.idx_bulk_items_status_poll` | the worker's «which messages are due?» query |
+| `ellsms_message_attempts.idx_attempt_provider_msg` | `/delivery` reports without `?gateway=` ([`sms-callbacks.md`](sms-callbacks.md)) |
+
+The due query used to read every accepted message ever sent, so it slowed down every day. It now asks only
+about gateways that can be polled, about the non-final states (`GATEWAY_PENDING_STORED_SQL`), and no further
+back than the largest `poll_max_age_seconds` among them. Each source picks its batch from the index alone. A
+gateway with `poll_max_age_seconds = 0` (no limit) removes the time bound for all of them: give every polled
+gateway a limit. The index is named with an optimizer hint, which MySQL ignores while the index is missing.
+
+One pass of 100 messages, 10 million messages in `ellsms_message_attempts` of which about one million still
+wait for a report, mock provider at 200 ms, 4-core VM: **67 s before, 2.1 s after**. With
+`SMS_GATEWAY_STATUS_BATCH=1000` and `SMS_GATEWAY_STATUS_REQUEST_MAX=200` a pass takes about 6 s: roughly 160
+messages a second while a tick runs, about 90 with the sleep between ticks. (Default settings: about 26.) A
+bigger batch matters here: the query costs the same for 100 rows as for 1,000.
+
 ### Graceful shutdown
 
 `SIGTERM`/`SIGINT` set a flag; the worker finishes the pass it is in, skips the next, and exits 0.
@@ -196,7 +218,7 @@ per row. A 50-row recipient table costs three lookups. CSV export enriches in ch
 100k-row export issues neither 100k queries nor loads every attempt into memory.
 
 An index was added for the one access path that had none: `idx_attempt_reference (reference_type,
-reference_id)`. The poller's own path was already covered by `idx_attempt_delivery_polling`.
+reference_id)`. The poller's own path has its own indexes since 2027-01-08 (§Large tables).
 
 ---
 

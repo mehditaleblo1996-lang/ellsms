@@ -210,6 +210,70 @@ final class GatewayStatusPollTest extends IntegrationTestCase
         $this->assertSame('delivered', $this->item($itemId)['delivery_status'], 'older rows nobody can poll must not take its place');
     }
 
+    /**
+     * The due query lists the non-final states (NOT IN cannot use an index): a state added to the ENUM but to
+     * neither list would never be polled again, silently.
+     */
+    public function testThePendingAndTerminalListsCoverEveryStoredDeliveryState(): void {
+        $listed = array_merge(...array_map(
+            static fn(string $sql): array => explode(',', str_replace("'", '', $sql)),
+            [GATEWAY_PENDING_STORED_SQL, GATEWAY_TERMINAL_STORED_SQL]
+        ));
+        sort($listed);
+        foreach (['ellsms_bulk_items', 'ellsms_message_attempts'] as $table) {
+            $type = (string)db()->query("SELECT COLUMN_TYPE FROM information_schema.columns
+                WHERE table_schema = DATABASE() AND table_name = '{$table}' AND column_name = 'delivery_status'")->fetchColumn();
+            preg_match_all("/'([^']+)'/", $type, $m);
+            sort($m[1]);
+            $this->assertSame($m[1], $listed, $table);
+        }
+    }
+
+    public function testEveryPendingStateAndARowWithoutAStateIsPolled(): void {
+        $gatewayId = $this->makeStatusGateway('/status/delivered');
+        $itemIds = [];
+        foreach (['accepted', 'queued', 'sent', 'unknown'] as $state) {
+            $itemIds[$state] = $this->makeSentItem($gatewayId, 'pmid-state-' . $state, $state);
+        }
+        $itemIds['none'] = $this->makeSentItem($gatewayId, 'pmid-state-none');
+        db()->prepare('UPDATE ellsms_bulk_items SET delivery_status = NULL WHERE id = ?')->execute([$itemIds['none']]);
+
+        gateway_status_poll_pass();
+
+        foreach ($itemIds as $state => $itemId) {
+            $this->assertSame('delivered', $this->item($itemId)['delivery_status'], $state);
+        }
+    }
+
+    /** The oldest send time in the query is the most patient gateway's; the other gateways keep their own. */
+    public function testAGatewaysAgeLimitDoesNotApplyToTheOthers(): void {
+        $short = $this->makeStatusGateway('/status/delivered');
+        $long = $this->makeStatusGateway('/status/delivered');
+        $unlimited = $this->makeStatusGateway('/status/delivered');
+        $age = db()->prepare('UPDATE ellsms_sms_gateway_status_connectors SET poll_max_age_seconds = ? WHERE gateway_id = ?');
+        $age->execute([60, $short]);
+        $age->execute([864000, $long]);
+        $old = db()->prepare('UPDATE ellsms_bulk_items SET created_at = DATE_SUB(NOW(), INTERVAL ? DAY) WHERE id = ?');
+        $shortItem = $this->makeSentItem($short, 'pmid-age-short');
+        $longItem = $this->makeSentItem($long, 'pmid-age-long');
+        $unlimitedItem = $this->makeSentItem($unlimited, 'pmid-age-unlimited');
+        $old->execute([2, $shortItem]);
+        $old->execute([2, $longItem]);
+        $old->execute([30, $unlimitedItem]);
+        gateway_cache_reset();
+
+        gateway_status_poll_pass();
+        $this->assertSame('sent', $this->item($shortItem)['delivery_status']);
+        $this->assertSame('delivered', $this->item($longItem)['delivery_status']);
+        $this->assertSame('sent', $this->item($unlimitedItem)['delivery_status'], 'older than every limit');
+
+        $age->execute([0, $unlimited]);
+        gateway_cache_reset();
+        gateway_status_poll_pass();
+        $this->assertSame('delivered', $this->item($unlimitedItem)['delivery_status'], '0 = no age limit');
+        $this->assertSame('sent', $this->item($shortItem)['delivery_status']);
+    }
+
     /* ================= draining a full queue ================= */
 
     public function testADrainKeepsPassingUntilTheQueueIsEmpty(): void {

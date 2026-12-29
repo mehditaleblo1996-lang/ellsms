@@ -143,6 +143,9 @@ const GATEWAY_TERMINAL_STATES = ['delivered', 'failed', 'rejected', 'expired', '
  */
 const GATEWAY_TERMINAL_STORED_SQL = "'delivered','failed','rejected','expired','undelivered'";
 
+/** The other stored states: every value of the delivery_status ENUM that is not final. */
+const GATEWAY_PENDING_STORED_SQL = "'accepted','queued','sent','unknown'";
+
 function gateway_state_is_terminal(string $state): bool {
     return in_array($state, GATEWAY_TERMINAL_STATES, true);
 }
