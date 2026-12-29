@@ -1,6 +1,13 @@
 <?php
+const BALE_ICON_PATHS = '<path fill="#17B897" d="M12 2a10 10 0 1 1-4.6 18.9L3.2 22a.9.9 0 0 1-1.1-1.1l1-4.3A10 10 0 0 1 12 2Z"/>'
+    . '<path d="m7.4 12.3 3.3 3.3 6-6.6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+
 /** Small, local SVGs for the panel chrome. No font, script or remote icon dependency. */
 function panel_icon(string $name): string {
+    // Bale's own colours and mark: a check inside a speech bubble (also public/assets/img/bale.svg).
+    if (in_array($name, ['bale', 'bale_gateways', 'bale_legacy'], true)) {
+        return '<svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">' . BALE_ICON_PATHS . '</svg>';
+    }
     $paths = [
         'grid' => '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
         'bell' => '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
@@ -68,7 +75,7 @@ function panel_icon(string $name): string {
         'new_send'=>'spark', 'send'=>'send', 'p2p'=>'users', 'smart'=>'spark', 'schedules'=>'clock',
         'autoreply'=>'message', 'ai_secretary'=>'spark', 'reports'=>'chart', 'reports_bulk'=>'chart', 'operator_reports'=>'chart', 'operator_reports_number'=>'chart', 'operator_reports_route'=>'chart', 'sent_count_report'=>'chart', 'status_report'=>'chart', 'received_count_report'=>'inbox', 'inbox'=>'inbox',
         'contacts'=>'users', 'blacklist'=>'ban', 'line_optouts'=>'ban', 'tickets'=>'help',
-        'buy_credit'=>'wallet', 'invoices'=>'receipt', 'financial_log'=>'receipt', 'bale'=>'message', 'telegram'=>'send', 'telegram_send'=>'send', 'telegram_check'=>'users', 'telegram_admin'=>'settings', 'voice'=>'speaker', 'voice_files'=>'mic', 'voice_settings'=>'speaker', 'regional_bulk'=>'globe', 'lba'=>'globe', 'lba_gateways'=>'globe',
+        'buy_credit'=>'wallet', 'invoices'=>'receipt', 'financial_log'=>'receipt', 'telegram'=>'send', 'telegram_send'=>'send', 'telegram_check'=>'users', 'telegram_admin'=>'settings', 'voice'=>'speaker', 'voice_files'=>'mic', 'voice_settings'=>'speaker', 'regional_bulk'=>'globe', 'lba'=>'globe', 'lba_gateways'=>'globe',
         'api_keys'=>'key', 'otp_templates'=>'key', 'shared_otp'=>'key', 'shared_service'=>'send', 'shared_service_admin'=>'send', 'integrations'=>'link', 'remote_db'=>'database', 'webhooks'=>'link',
         'number_forwards'=>'send', 'billing'=>'wallet', 'subaccounts'=>'users', 'menu_roles'=>'shield',
         'reseller_profits'=>'chart', 'user_send_policies'=>'shield', 'registration_requests'=>'user',

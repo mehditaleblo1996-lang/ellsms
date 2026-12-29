@@ -28,6 +28,10 @@ UPDATE ellsms_schedule               SET status = 'cancelled' WHERE status IN ('
 UPDATE ellsms_direct_send_queue      SET status = 'failed'    WHERE status IN ('queued', 'processing');
 UPDATE ellsms_import_jobs            SET status = 'cancelled' WHERE status IN ('uploaded', 'analyzing', 'ready_for_confirmation', 'queued', 'sending');
 UPDATE ellsms_regional_bulk_requests SET status = 'cancelled' WHERE status IN ('draft', 'priced', 'confirmed', 'sending');
+UPDATE ellsms_bale_messages          SET status = 'cancelled' WHERE status IN ('queued', 'sending');
+UPDATE ellsms_bale_sends             SET status = 'cancelled' WHERE status = 'queued';
+UPDATE ellsms_bale_gateways          SET enabled = 0 WHERE enabled <> 0;
+DELETE FROM ellsms_bale_gateway_secrets;
 
 -- 3. Outbound integrations owned by customers: off.
 UPDATE ellsms_webhook_endpoints   SET enabled = 0, disabled_reason = 'staging copy' WHERE enabled <> 0;

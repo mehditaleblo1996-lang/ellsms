@@ -7,12 +7,18 @@
  *   $previewFormFields — HTML string of hidden inputs carrying the original submission forward,
  *                        so confirming resubmits the IDENTICAL inputs the estimate was computed from
  *
+ * Optional: $costPreviewExtras — extra_channels_costs() of the copies to Bale / Telegram, whose cost is
+ * separate from the SMS estimate.
+ *
  * Renders read-only figures only; the confirm button posts back to the same page, where every value
  * is recomputed server-side. Nothing here is authoritative (Invariant D: UI is not authorization).
  */
 $cp = $costPreview;
 $estimatedCost = (int)$cp['pricing']['estimated_cost'];
-$walletOk = (bool)$cp['wallet']['sufficient'];
+$extraCosts = $costPreviewExtras ?? [];
+$extraTotal = array_sum(array_column($extraCosts, 'cost'));
+$remaining = (int)$cp['wallet']['estimated_remaining'] - $extraTotal;
+$walletOk = (bool)$cp['wallet']['sufficient'] && ($extraTotal === 0 || $remaining >= 0);
 $quotaOk  = (bool)$cp['quota']['sufficient'];
 $canSend  = $walletOk && $quotaOk;
 $dist = $cp['segments']['distribution'] ?? [];
@@ -139,15 +145,21 @@ $rialFigure = static fn(int $millis): string => to_persian_digits(rtrim(rtrim(nu
       <?php endif; ?>
       <tr><th><strong>هزینه‌ی تقریبی</strong></th><td class="num"><strong><?= to_persian_digits(number_format($estimatedCost)) ?> ریال</strong></td></tr>
     <?php endif; ?>
+    <?php foreach ($extraCosts as $x): ?>
+      <tr><th>ارسال همزمان به <?= e($x['label']) ?></th><td class="num"><?= to_persian_digits(number_format($x['count'])) ?> گیرنده × <?= to_persian_digits(number_format($x['price'])) ?> ریال = <?= to_persian_digits(number_format($x['cost'])) ?> ریال</td></tr>
+    <?php endforeach; ?>
+    <?php if ($extraTotal > 0): ?>
+      <tr><th><strong>جمع کل</strong></th><td class="num"><strong><?= to_persian_digits(number_format($estimatedCost + $extraTotal)) ?> ریال</strong></td></tr>
+    <?php endif; ?>
     <tr><th>اعتبار فعلی</th><td><span class="num"><?= to_persian_digits(number_format((int)$cp['wallet']['balance'])) ?></span> ریال</td></tr>
     <tr><th>اعتبار پس از ارسال</th><td class="num" style="color:<?= $walletOk ? 'inherit' : '#c0392b' ?>">
-      <?= to_persian_digits(number_format((int)$cp['wallet']['estimated_remaining'])) ?> ریال
+      <?= to_persian_digits(number_format($remaining)) ?> ریال
     </td></tr>
   </table>
   </div>
 
   <?php if (!$walletOk): ?>
-    <div class="flash flash-error">اعتبار کافی نیست — این ارسال به <?= to_persian_digits(number_format($estimatedCost)) ?> ریال اعتبار نیاز دارد.</div>
+    <div class="flash flash-error">اعتبار کافی نیست — این ارسال به <?= to_persian_digits(number_format($estimatedCost + $extraTotal)) ?> ریال اعتبار نیاز دارد.</div>
   <?php endif; ?>
   <?php if (!$quotaOk): ?>
     <div class="flash flash-error">سهمیه‌ی پلن سازمان برای این تعداد پیام کافی نیست.</div>

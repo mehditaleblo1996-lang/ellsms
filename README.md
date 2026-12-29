@@ -230,6 +230,16 @@ swapped by enabling and disabling lines, invisible to customers. Prohibited word
 yet approved for that customer, or any message of a customer under supervision, waits for a human
 reviewer. Each kind has its own row in the price matrix. See [`docs/shared-service.md`](docs/shared-service.md).
 
+## Bale gateways (درگاه‌های Bale)
+
+A copy of an SMS or a one-time code to the recipient's **Bale** messenger through a provider (first
+PishgamRayan), at its own price: «به Bale هم ارسال شود» on the send pages (with «به تلگرام هم ارسال شود» beside
+it for customers with a connected Telegram account), `"bale": true` on `POST /messages` and `POST /otp`,
+and Bale-only `/api/v1/bale/*` (scopes `bale:send`, `bale:read`). Admins manage gateways on
+`/admin/bale-gateways` and prices on `/admin/sms/pricing?tab=bale`; `/messages/bale` is the report, by
+customer and provider for admins. Sent by the `bale-worker` container; the token is encrypted with
+`SMS_GATEWAY_MASTER_KEY`. See [`docs/bale-gateways.md`](docs/bale-gateways.md).
+
 ## Telegram user-account service (ارسال با تلگرام)
 
 Customers connect their **own Telegram accounts** (phone, login code, 2FA password). The panel can then
@@ -987,6 +997,7 @@ updated in the same change** — see `CLAUDE.md`.
 [shared-service](docs/shared-service.md) ·
 [lba](docs/lba.md) ·
 [voice-messages](docs/voice-messages.md) ·
+[bale-gateways](docs/bale-gateways.md) ·
 [bale-channel](docs/bale-channel.md) ·
 [telegram-user-service](docs/telegram-user-service.md) ·
 [ai-engines](docs/ai-engines.md) ·

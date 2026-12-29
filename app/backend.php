@@ -1014,6 +1014,10 @@ function run_due_schedules(): int {
                     $user, $s['originator'], $dests, $s['content'],
                     'schedule', $s['id'] . ':' . $s['run_count'], $attemptCount, (int)$s['id'], null
                 );
+                if ($ok && ($s['extra_channels'] ?? '') !== '') {
+                    $info = trim($info . ' ' . extra_channels_send($user, (string)$s['extra_channels'], ['recipients' => $dests, 'content' => (string)$s['content'],
+                        'originator' => (string)$s['originator'], 'source' => 'schedule', 'ref' => 'schedule:' . $s['id'] . ':' . $s['run_count']]));
+                }
             } else {
                 [$ok, $info] = [false, $orgUsable
                     ? 'حساب کاربری وجود ندارد، غیرفعال است، یا دیگر دسترسی پنل ندارد.'

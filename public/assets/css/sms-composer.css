@@ -152,3 +152,9 @@
   .meter-fill, .composer-mode, .composer-cost .cost-body { transition: none; }
   .composer-cost[data-state="loading"]::after { animation: none; background: var(--indigo); opacity: .4; }
 }
+
+/* «به Bale / تلگرام هم ارسال شود» (app/ExtraChannels.php) */
+.extra-channels { margin: 14px 0; padding: 12px 14px 0; border: 1px solid var(--line); border-radius: 12px; }
+.extra-channel-icon { display: inline-flex; vertical-align: middle; }
+.extra-channel.is-disabled { opacity: .6; cursor: not-allowed; }
+.panel label.check.extra-channel-ack { margin-inline-start: 28px; }

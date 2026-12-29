@@ -1,19 +1,16 @@
 <?php
 /**
- * #42 — the Bale messenger channel: settings (platform admin) and the record of Bale messages.
- * A customer sees only their own organization's (or, without one, their own) Bale messages.
+ * «پنل قبلی بله» (#42, app/BaleChannel.php): the older channel that talks to Bale's own business API —
+ * its settings and its message record. Platform admins only; customers use the Bale gateways
+ * (public/bale-gateways.php, public/bale-report.php).
  */
 require_once __DIR__ . '/../app/bootstrap.php';
-$me = require_login();
-$pageTitle = 'پیام‌رسان بله';
-$active = 'bale';
+$me = require_admin();
+$pageTitle = 'پنل قبلی بله';
+$active = 'bale_legacy';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
-    if (!is_admin()) {
-        http_response_code(403);
-        exit('فقط مدیر سامانه می‌تواند تنظیمات بله را تغییر دهد.');
-    }
     $baseUrl = trim((string)($_POST['bale_base_url'] ?? ''));
     $botId = preg_replace('/\D/', '', from_persian_digits((string)($_POST['bale_bot_id'] ?? ''))) ?? '';
     if ($baseUrl !== '' && preg_match('#^https://#i', $baseUrl) !== 1 && app_env() === 'production') {
@@ -32,28 +29,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('/bale-messages.php');
 }
 
-$where = ['1=1'];
-$params = [];
-if (!is_admin()) {
-    $orgId = (int)($me['organization_id'] ?? 0);
-    if ($orgId > 0) { $where[] = 'organization_id = ?'; $params[] = $orgId; }
-    else { $where[] = 'user_id = ?'; $params[] = (int)$me['id']; }
-}
 $per = 100;
-$count = db()->prepare('SELECT COUNT(*) FROM ellsms_channel_messages WHERE ' . implode(' AND ', $where));
-$count->execute($params);
-$total = (int)$count->fetchColumn();
+$total = (int)db()->query('SELECT COUNT(*) FROM ellsms_channel_messages')->fetchColumn();
 [$page, $offset] = pager_offset($total, $per);
-$st = db()->prepare('SELECT id, destination, content, status, provider_message_id, error, cost_credits, created_at
-                     FROM ellsms_channel_messages WHERE ' . implode(' AND ', $where) . " ORDER BY id DESC LIMIT {$per} OFFSET {$offset}");
-$st->execute($params);
-$rows = $st->fetchAll();
+$rows = db()->query("SELECT id, destination, content, status, provider_message_id, error, cost_credits, created_at
+                     FROM ellsms_channel_messages ORDER BY id DESC LIMIT {$per} OFFSET {$offset}")->fetchAll();
 
 require __DIR__ . '/../app/views/header.php';
 ?>
-<?php if (is_admin()): ?>
 <div class="card">
-  <h2>تنظیمات کانال بله</h2>
+  <h2>تنظیمات پنل قبلی بله</h2>
+  <p class="hint">این کانال قدیمی مستقیم به API کسب‌وکاری خود بله وصل است و فقط مدیر آن را می‌بیند. برای ارسال از سرویس‌دهنده‌ها از <a href="/bale-gateways.php">درگاه‌های Bale</a> استفاده کنید.</p>
   <p class="hint">
     پیام از طریق API کسب‌وکاری بله به حساب بله‌ی شماره‌ی گیرنده می‌رسد. کلید دسترسی در متغیر محیطی
     <span class="ltr">BALE_API_ACCESS_KEY</span> نگه داشته می‌شود و هرگز در پایگاه‌داده ذخیره یا اینجا نمایش داده نمی‌شود —
@@ -72,7 +58,6 @@ require __DIR__ . '/../app/views/header.php';
     <button class="btn btn-primary">ذخیره</button>
   </form>
 </div>
-<?php endif; ?>
 
 <div class="card" style="margin-top:18px">
   <h2>پیام‌های ارسال‌شده از طریق بله</h2>
@@ -84,7 +69,7 @@ require __DIR__ . '/../app/views/header.php';
         <td class="num"><?= jdate((string)$r['created_at']) ?></td>
         <td class="msisdn"><?= e((string)$r['destination']) ?></td>
         <td class="msg-preview" title="<?= e((string)$r['content']) ?>"><?= e(mb_strimwidth((string)$r['content'], 0, 60, '…')) ?></td>
-        <td><?= $r['status'] === 'accepted' ? 'ارسال شد' : 'ناموفق' ?><?php if ($r['status'] !== 'accepted' && is_admin()): ?> <span class="muted ltr"><?= e(mb_strimwidth((string)$r['error'], 0, 80, '…')) ?></span><?php endif; ?></td>
+        <td><?= $r['status'] === 'accepted' ? 'ارسال شد' : 'ناموفق' ?><?php if ($r['status'] !== 'accepted'): ?> <span class="muted ltr"><?= e(mb_strimwidth((string)$r['error'], 0, 80, '…')) ?></span><?php endif; ?></td>
         <td class="num"><?= to_persian_digits(number_format((int)$r['cost_credits'])) ?></td>
       </tr>
     <?php endforeach; ?>

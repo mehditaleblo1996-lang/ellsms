@@ -63,6 +63,9 @@ that explicitly opt in and while the global permission is on (`docs/line-optouts
 The `worker` container's auto-reply pass also takes the unpaid «۱۱» / «۱۲» confirmation charges of accounts
 that have credit again, about every 15 seconds (`line_optout_charges_collect()`, `docs/line-optouts.md`).
 
+The `bale-worker` container (`cron/bale-worker.php`) sends the queue of the Bale gateways, polling every
+second while idle (`docs/bale-gateways.md`).
+
 The `worker` container also sends the due low-credit alerts every `LOW_CREDIT_ALERT_CHECK_SECONDS`
 (`docs/low-credit-alerts.md`).
 

@@ -47,7 +47,8 @@ function menu_catalog(): array {
         'invoices'      => ['فاکتورها',             '🧾', '/invoices.php',      ['invoices.php']],
         // «صورت‌حساب ماهانه» (public/statement.php) is the same ledger by month, so it opens with this menu.
         'financial_log' => ['تاریخچه مالی',         '📒', '/financial-log.php', ['financial-log.php', 'statement.php']],
-        'bale'          => ['پیام‌رسان بله',         '💬', '/bale-messages.php', ['bale-messages.php']],
+        // Bale gateways (app/BaleGateways.php): closing it also closes the option on the send pages and the API.
+        'bale'          => ['ارسال و گزارش Bale',   '💬', '/bale-report.php',  ['bale-report.php']],
         // Telegram user-account service (app/TelegramUser.php).
         'telegram'       => ['اکانت‌های تلگرام',       '✈', '/telegram-accounts.php', ['telegram-accounts.php']],
         'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php']],
@@ -82,8 +83,9 @@ function menu_groups(): array {
         'general'      => ['عمومی',            ['dashboard', 'notifications', 'onboarding', 'guide']],
         'send'         => ['ارسال پیامک',       ['new_send', 'send', 'p2p', 'smart', 'shared_service', 'regional_bulk', 'lba', 'aimed_bulk', 'schedules', 'autoreply', 'ai_secretary']],
         'voice'        => ['پیام صوتی',         ['voice', 'voice_files']],
+        'bale'         => ['پیام‌رسان Bale',     ['bale']],
         'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check']],
-        'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report', 'bale']],
+        'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report']],
         'contacts'     => ['مخاطبین',           ['contacts', 'blacklist', 'line_optouts']],
         'finance'      => ['مالی',              ['my_tariff', 'buy_credit', 'my_numbers', 'reseller_packages', 'invoices', 'financial_log', 'statement', 'billing']],
         'integrations' => ['یکپارچه‌سازی',       ['api_keys', 'otp_templates', 'integrations', 'remote_db', 'webhooks', 'number_forwards']],
@@ -255,6 +257,7 @@ function menu_key_for_api_path(string $path): ?string {
         str_starts_with($path, '/api/v1/contacts')  => 'contacts',
         str_starts_with($path, '/api/v1/voice')     => 'voice',
         str_starts_with($path, '/api/v1/otp')       => 'otp_templates',
+        str_starts_with($path, '/api/v1/bale')      => 'bale',
         str_starts_with($path, '/api/v1/shared')    => 'shared_service',
         str_starts_with($path, '/api/v1/telegram/lookups') => 'telegram_check',
         str_starts_with($path, '/api/v1/telegram')  => 'telegram_send',

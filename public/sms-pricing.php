@@ -25,7 +25,7 @@ $pageTitle = 'تعرفه‌ی پیامک';
 $active = 'sms_pricing';
 
 $tab = $_GET['tab'] ?? 'operators';
-$validTabs = ['matrix', 'operators', 'prefixes', 'providers', 'routes', 'senders', 'operator_routes', 'prices'];
+$validTabs = ['matrix', 'operators', 'prefixes', 'providers', 'routes', 'senders', 'operator_routes', 'prices', 'bale'];
 if (!in_array($tab, $validTabs, true)) $tab = 'operators';
 
 /** Audit helper — one shape for every pricing mutation, so the trail is greppable. */
@@ -360,6 +360,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 price_change_handle_post((string)$do, 0, $me, 'matrix_save');
                 break;
 
+            // Bale gateways (docs/bale-gateways.md): a gateway's prices, and one customer's own gateway and prices.
+            case 'bale_gateway_prices': {
+                $g = balegw_get((int)($_POST['gateway_id'] ?? 0));
+                if ($g === null) { flash('error', 'درگاه Bale پیدا نشد.'); break; }
+                $new = ['price_otp' => balegw_number($_POST['price_otp'] ?? ''), 'price_text' => balegw_number($_POST['price_text'] ?? '')];
+                $db->prepare('UPDATE ellsms_bale_gateways SET price_otp = ?, price_text = ? WHERE id = ?')->execute([$new['price_otp'], $new['price_text'], (int)$g['id']]);
+                pricing_audit($me, 'bale_gateway_prices', ['gateway_id' => (int)$g['id'], 'old' => [$g['price_otp'], $g['price_text']], 'new' => array_values($new)]);
+                flash('success', 'تعرفه‌ی درگاه Bale ذخیره شد.');
+                break;
+            }
+            case 'bale_user_save': {
+                $ref = trim(from_persian_digits((string)($_POST['user_ref'] ?? '')));
+                $targetId = backend_find_user_id_by_username($ref) ?? (ctype_digit($ref) ? (int)$ref : 0);
+                if (!balegw_ready() || $targetId <= 0 || backend_find_user_by_id($targetId) === null) { flash('error', 'کاربری با این نام کاربری یا شناسه پیدا نشد.'); break; }
+                $gatewayId = (int)($_POST['gateway_id'] ?? 0);
+                balegw_user_settings_save($targetId, balegw_get($gatewayId) !== null ? $gatewayId : null, balegw_number($_POST['price_otp'] ?? ''), balegw_number($_POST['price_text'] ?? ''), (int)$me['id']);
+                flash('success', 'تعرفه‌ی Bale این کاربر ذخیره شد.');
+                break;
+            }
+
             case 'fallback_toggle': {
                 $defaultMillis = sms_pricing_credits_to_millicredits((string)($_POST['default_price_rial'] ?? ''));
                 if ($defaultMillis === null || $defaultMillis <= 0) {
@@ -442,7 +462,7 @@ require __DIR__ . '/../app/views/header.php';
   <div class="toolbar">
     <?php foreach ([
       'matrix' => 'تعرفه‌ی درگاه‌ها', 'operators' => 'اپراتورها', 'prefixes' => 'پیش‌شماره‌ها', 'providers' => 'ارائه‌دهنده‌ها',
-      'routes' => 'مسیرها', 'senders' => 'خط ← مسیر', 'operator_routes' => 'اپراتور ← مسیر', 'prices' => 'تعرفه‌ها',
+      'routes' => 'مسیرها', 'senders' => 'خط ← مسیر', 'operator_routes' => 'اپراتور ← مسیر', 'prices' => 'تعرفه‌ها', 'bale' => 'Bale',
     ] as $key => $label): ?>
       <a class="btn<?= $tab === $key ? ' btn-primary' : '' ?>" href="/sms-pricing.php?tab=<?= $key ?>"><?= $label ?></a>
     <?php endforeach; ?>
@@ -736,6 +756,57 @@ require __DIR__ . '/../app/views/header.php';
     <?php endforeach; ?>
   </table></div>
 </div>
+
+<?php elseif ($tab === 'bale'): ?>
+<?php if (!balegw_ready()): ?>
+<div class="card"><p class="empty">جدول‌های درگاه Bale هنوز ساخته نشده‌اند (مایگریشن 2027_01_10_bale_gateways.sql).</p></div>
+<?php else:
+    $baleGateways = balegw_list(false);
+    $baleUsers = $db->query('SELECT * FROM ellsms_bale_user_settings ORDER BY updated_at DESC LIMIT 500')->fetchAll();
+    $baleNames = backend_usernames_by_ids(array_column($baleUsers, 'user_id'));
+    $baleGatewayNames = array_column(balegw_list(), 'name', 'id');
+    $balePrice = static fn($v): string => $v === null ? '<span class="muted">تعرفه‌ی درگاه</span>' : to_persian_digits(number_format((int)$v));
+?>
+<div class="card">
+  <h2>تعرفه‌ی Bale</h2>
+  <p class="hint">قیمت هر پیام Bale به ریال برای هر گیرنده (نه هر بخش پیامک)، جدا برای کد تایید و پیام متنی. نوعی که تعرفه ندارد برای مشتری‌ها غیرفعال است.
+    توکن و فرستنده‌ها در <a href="/bale-gateways.php">درگاه‌های Bale</a> تنظیم می‌شوند.</p>
+  <div class="table-wrap"><table>
+    <tr><th>درگاه</th><th>هر کد تایید (ریال)</th><th>هر پیام متنی (ریال)</th><th></th></tr>
+    <?php foreach ($baleGateways as $g): $f = 'baleGateway' . (int)$g['id']; ?>
+      <tr>
+        <td><?= e($g['name']) ?><?= (int)$g['is_default'] ? ' <span class="badge badge-ok">پیش‌فرض</span>' : '' ?></td>
+        <td><input form="<?= $f ?>" type="text" inputmode="numeric" name="price_otp" class="ltr" size="8" aria-label="تعرفه‌ی کد تایید" value="<?= e((string)$g['price_otp']) ?>"></td>
+        <td><input form="<?= $f ?>" type="text" inputmode="numeric" name="price_text" class="ltr" size="8" aria-label="تعرفه‌ی پیام متنی" value="<?= e((string)$g['price_text']) ?>"></td>
+        <td><form method="post" id="<?= $f ?>" style="margin:0"><?= csrf_field() ?><input type="hidden" name="do" value="bale_gateway_prices"><input type="hidden" name="tab" value="bale"><input type="hidden" name="gateway_id" value="<?= (int)$g['id'] ?>"><button class="btn">ذخیره</button></form></td>
+      </tr>
+    <?php endforeach; ?>
+    <?php if (!$baleGateways): ?><tr><td colspan="4" class="empty">هنوز درگاه Bale تعریف نشده است.</td></tr><?php endif; ?>
+  </table></div>
+</div>
+<div class="card">
+  <h2>تعرفه و درگاه اختصاصی مشتری</h2>
+  <p class="hint">خانه‌ی خالی یعنی همان تعرفه‌ی درگاه. ذخیره‌ی همه‌ی خانه‌ها به شکل خالی، تنظیم اختصاصی کاربر را حذف می‌کند.</p>
+  <form method="post" class="toolbar">
+    <?= csrf_field() ?><input type="hidden" name="do" value="bale_user_save"><input type="hidden" name="tab" value="bale">
+    <label>نام کاربری یا شناسه <input type="text" name="user_ref" class="ltr" required></label>
+    <label>درگاه <select name="gateway_id"><option value="">پیش‌فرض</option><?php foreach ($baleGateways as $g): ?><option value="<?= (int)$g['id'] ?>"><?= e($g['name']) ?></option><?php endforeach; ?></select></label>
+    <label>هر کد تایید (ریال) <input type="text" inputmode="numeric" name="price_otp" class="ltr" size="8"></label>
+    <label>هر پیام متنی (ریال) <input type="text" inputmode="numeric" name="price_text" class="ltr" size="8"></label>
+    <button class="btn btn-primary">ذخیره</button>
+  </form>
+  <div class="table-wrap"><table>
+    <tr><th>کاربر</th><th>درگاه</th><th>هر کد تایید (ریال)</th><th>هر پیام متنی (ریال)</th><th></th></tr>
+    <?php foreach ($baleUsers as $u): ?>
+      <tr><td><?= e($baleNames[(int)$u['user_id']] ?? '#' . (int)$u['user_id']) ?></td>
+        <td><?= $u['gateway_id'] === null ? '<span class="muted">پیش‌فرض</span>' : e($baleGatewayNames[(int)$u['gateway_id']] ?? '#' . (int)$u['gateway_id']) ?></td>
+        <td class="num"><?= $balePrice($u['price_otp']) ?></td><td class="num"><?= $balePrice($u['price_text']) ?></td>
+        <td><form method="post" style="margin:0" onsubmit="return confirm('تنظیم اختصاصی این کاربر حذف شود؟');"><?= csrf_field() ?><input type="hidden" name="do" value="bale_user_save"><input type="hidden" name="tab" value="bale"><input type="hidden" name="user_ref" value="<?= e($baleNames[(int)$u['user_id']] ?? (string)(int)$u['user_id']) ?>"><button class="btn btn-sm btn-danger">حذف</button></form></td></tr>
+    <?php endforeach; ?>
+    <?php if (!$baleUsers): ?><tr><td colspan="5" class="empty">هیچ کاربری تنظیم اختصاصی ندارد.</td></tr><?php endif; ?>
+  </table></div>
+</div>
+<?php endif; ?>
 
 <?php else: ?>
 <div class="card">

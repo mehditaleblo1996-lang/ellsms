@@ -364,6 +364,13 @@ function shared_otp_render(string $content, array $variables, array $params): ar
     return ['ok' => true, 'content' => $out];
 }
 
+/** Pure: the code among a template's values — the variable named `code`, or the only one — if it is one Bale takes. */
+function shared_otp_code_value(array $variables, array $params): ?string {
+    if (array_is_list($params)) $params = count($params) === count($variables) ? array_combine($variables, $params) : [];
+    $value = $params[in_array('code', $variables, true) ? 'code' : (count($variables) === 1 ? $variables[0] : '')] ?? null;
+    return is_scalar($value) ? balegw_code_normalize((string)$value) : null;
+}
+
 function shared_otp_fail(string $code, string $message, array $extra = []): array {
     return ['ok' => false, 'error_code' => $code, 'error' => $message] + $extra;
 }

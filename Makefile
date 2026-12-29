@@ -36,7 +36,7 @@
         maintenance-on maintenance-off maintenance-status \
         release-preflight release-plan release-apply \
         api-keys-status webhooks-status webhook-retry-failed \
-        smpp-backlog smpp-backlog-start smpp-backlog-run smpp-backlog-drop webhook-prune-dry-run webhook-prune webhook-worker-once number-forward-worker-once ai-worker-once idempotency-prune-dry-run idempotency-prune \
+        smpp-backlog smpp-backlog-start smpp-backlog-run smpp-backlog-drop webhook-prune-dry-run webhook-prune webhook-worker-once number-forward-worker-once ai-worker-once bale-worker-once idempotency-prune-dry-run idempotency-prune \
         billing-backfill billing-backfill-dry-run billing-plans subscription-integrity-check \
         subscription-lifecycle subscription-lifecycle-dry-run usage-status usage-reconcile usage-reconcile-apply \
         sms-pricing-integrity-check sms-pricing-status sms-pricing-status-json sms-price-simulate \
@@ -166,6 +166,7 @@ help:
 	@echo "  make webhook-worker-once  run one webhook-delivery pass in a throwaway container"
 	@echo "  make number-forward-worker-once  run one MO/DLR URL-forwarding pass (docs/number-forwarding.md)"
 	@echo "  make ai-worker-once     run one AI secretary pass (docs/ai-secretary.md)"
+	@echo "  make bale-worker-once   run one pass over the Bale gateways' queue (docs/bale-gateways.md)"
 	@echo "  make idempotency-prune-dry-run  read-only: reports which COMPLETED idempotency records retention would delete"
 	@echo "  make idempotency-prune    MUTATION: deletes them -- see docs/public-api.md"
 	@echo ""
@@ -884,6 +885,10 @@ number-forward-worker-once:
 # See docs/ai-secretary.md.
 ai-worker-once:
 	docker compose run --rm worker php cron/ai-worker.php --once
+
+# One pass over the Bale gateways' queue; safe alongside the bale-worker service (atomic claims).
+bale-worker-once:
+	docker compose run --rm worker php cron/bale-worker.php --once
 
 # Read-only. Reports how many COMPLETED Idempotency-Key records are older than API_IDEMPOTENCY_TTL_HOURS.
 idempotency-prune-dry-run:

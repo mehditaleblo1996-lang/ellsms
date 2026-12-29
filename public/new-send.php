@@ -159,6 +159,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // «به Bale / تلگرام هم ارسال شود» (app/ExtraChannels.php): checked before anything goes out, so a copy
+    // that cannot be made is said now and not after the SMS was sent.
+    $extraChannels = extra_channels_from_post($_POST);
+    $extraError = $dests && $content !== '' ? extra_channels_error($me, $extraChannels, count($dests), $content) : null;
+    if ($extraError !== null && ($_POST['do'] ?? '') === 'preview') {
+        flash('error', $extraError);
+        $costPreview = null;
+    }
+    $extraWhat = ['recipients' => $dests, 'content' => $content, 'originator' => (string)$originator];
+
     $blockedNote = $blockedCount ? ' (' . to_persian_digits((string)$blockedCount) . ' شماره از لیست سیاه حذف شد)' : '';
 
     if (($_POST['do'] ?? '') === 'preview') {
@@ -169,6 +179,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'شماره مقصد معتبری وجود ندارد.' . $blockedNote);
     } elseif ($content === '') {
         flash('error', 'متن پیام خالی است.');
+    } elseif ($extraError !== null) {
+        flash('error', $extraError);
     } elseif (in_array($mode, ['direct', 'gradual'], true) && count($dests) > import_sync_max_recipients()) {
         // Large recipient list: write to a temporary CSV and use the async import pipeline
         // instead of building a giant PHP array / synchronous bulk job.
@@ -192,6 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // as one request in «لیست پیام‌های ارسالی» and never listed on the P2P page.
             $created = import_create_job($me, $mode === 'gradual' ? 'gradual' : 'onetomany', $originator, $title, $storageKey, $throttleCount, $throttleMinutes);
             if ($created['ok']) {
+                extra_channels_store('ellsms_import_jobs', (int)$created['job_id'], $extraChannels);
                 $recordBlocked($mode === 'gradual' ? 'gradual' : 'onetomany', ['import_job_id' => (int)$created['job_id']]);
                 audit((int)$me['id'], 'new_send.' . $mode . '.large', count($dests) . ' dest');
                 redirect('/import.php?id=' . $created['job_id']);
@@ -201,9 +214,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($mode === 'direct') {
-        // #42 — the Bale channel is offered only while it is configured; 'sms' is the unchanged path.
-        $channel = in_array($_POST['channel'] ?? '', MESSAGE_CHANNELS, true) ? (string)$_POST['channel'] : 'sms';
+        // #42 — the older Bale channel («پنل قبلی بله») is offered to admins only; 'sms' is the ordinary path.
+        $channel = is_admin() && in_array($_POST['channel'] ?? '', MESSAGE_CHANNELS, true) ? (string)$_POST['channel'] : 'sms';
         [$ok, $info] = dispatch_with_channel($me, $originator, $dests, $content, $channel);
+        if ($ok) $info = trim($info . ' ' . extra_channels_send($me, $extraChannels, $extraWhat + ['source' => 'panel', 'ref' => 'panel:' . bin2hex(random_bytes(12))]));
         $recordBlocked('panel');
         flash($ok ? 'success' : 'error', $info . $blockedNote);
         audit((int)$me['id'], 'new_send.direct', count($dests) . ' dest, ok=' . (int)$ok);
@@ -227,10 +241,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // A schedule is a send that happens later — blocked in support mode exactly like an
             // immediate one (docs/admin-impersonation.md).
         } else {
-            $slot = entitlement_with_resource_slot((int)($me['organization_id'] ?? 0), Limits::ACTIVE_SCHEDULES, static function (PDO $db) use ($me, $notes, $originator, $dests, $content, $runAt, $repeat) {
+            $slot = entitlement_with_resource_slot((int)($me['organization_id'] ?? 0), Limits::ACTIVE_SCHEDULES, static function (PDO $db) use ($me, $notes, $originator, $dests, $content, $runAt, $repeat, $extraChannels) {
                 $db->prepare('INSERT INTO ellsms_schedule (user_id, organization_id, title, originator, destinations, content, run_at, repeat_type)
                               VALUES (?,?,?,?,?,?,?,?)')
                    ->execute([$me['id'], $me['organization_id'] ?? null, $notes, $originator, json_encode($dests), $content, $runAt, $repeat]);
+                extra_channels_store('ellsms_schedule', (int)$db->lastInsertId(), $extraChannels);
                 return true;
             });
             if (!$slot['ok']) {
@@ -249,6 +264,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         [$ok, $info, $jobId] = bulk_queue_job($me, 'gradual', $notes ?: 'ارسال تدریجی', $originator, null, $items, $throttleCount, $throttleMinutes);
         if ($ok) {
+            $info = trim($info . ' ' . extra_channels_send($me, $extraChannels, ['bulk_job_id' => (int)$jobId, 'originator' => (string)$originator, 'source' => 'bulk',
+                'ref' => 'bulk:' . $jobId, 'throttle' => [$throttleCount, $throttleMinutes]]));
             $recordBlocked('gradual');
             audit((int)$me['id'], 'new_send.gradual', count($dests) . " dest, {$throttleCount}/{$throttleMinutes}min");
             flash('success', $info . " — {$throttleCount} پیام هر {$throttleMinutes} دقیقه." . $blockedNote);
@@ -273,7 +290,7 @@ if (!empty($costPricingFailure)) {
 if (isset($costPreview) && $costPreview) {
     $previewFormFields = '';
     foreach (['originator', 'destinations', 'content', 'notes', 'group', 'category', 'mode',
-              'repeat', 'throttle_count', 'throttle_minutes', 'use_blacklist', 'channel',
+              'repeat', 'throttle_count', 'throttle_minutes', 'use_blacklist', 'channel', 'also_bale', 'also_telegram', 'also_telegram_ack',
               'save_campaign', 'campaign_name'] as $field) {
         if (isset($_POST[$field])) {
             $previewFormFields .= '<input type="hidden" name="' . $field . '" value="' . e((string)$_POST[$field]) . '">';
@@ -284,6 +301,7 @@ if (isset($costPreview) && $costPreview) {
             $previewFormFields .= '<input type="hidden" name="' . $field . '" value="' . e((string)$_POST[$field]) . '">';
         }
     }
+    $costPreviewExtras = extra_channels_costs($me, $extraChannels, (int)$costPreview['recipients']['eligible_count']);
     require __DIR__ . '/../app/views/cost_preview.php';
 }
 $sharedOtpOpen = !$myNumbers;
@@ -455,8 +473,8 @@ $postedMode = in_array($_POST['mode'] ?? 'direct', ['direct', 'recurring', 'grad
 
     <div id="directPanel" class="composer-mode-panel">
       <p class="hint">پیام بلافاصله پس از ثبت فرم ارسال می‌شود.</p>
-      <?php if (bale_configured()): ?>
-        <label class="composer-channel">کانال ارسال
+      <?php if (is_admin() && bale_configured()): ?>
+        <label class="composer-channel">کانال ارسال (پنل قبلی بله)
           <select name="channel">
             <option value="sms">پیامک</option>
             <option value="bale">پیام‌رسان بله</option>
@@ -486,6 +504,8 @@ $postedMode = in_array($_POST['mode'] ?? 'direct', ['direct', 'recurring', 'grad
       </div>
       <p class="hint">مثال بالا: هر ۵ دقیقه، ۱۰ پیام ارسال می‌شود تا تمام شود.</p>
     </div>
+
+    <?= extra_channels_html($me, extra_channels_from_post($_POST)) ?>
 
     <label>توضیحات <input type="text" name="notes" placeholder="یادداشت داخلی برای این ارسال"></label>
   </section>

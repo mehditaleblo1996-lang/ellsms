@@ -381,7 +381,7 @@ function import_sync_max_recipients(): int {
  * import-level quota, and promote the bulk job to 'pending' so the send worker
  * takes over.
  *
- * @return array{ok:bool, bulk_job_id:?int, error:?string}
+ * @return array{ok:bool, bulk_job_id:?int, error:?string, extra?:string} extra: what was said about the Bale / Telegram copies
  */
 function import_confirm_job(int $jobId, array $user): array {
     $db = db();
@@ -471,7 +471,14 @@ function import_confirm_job(int $jobId, array $user): array {
         usage_release_messages('import_job', (string)$jobId);
 
         Logger::info('import.confirmed', ['import_job_id' => $jobId, 'bulk_job_id' => $bulkJobId, 'row_count' => $rowCount, 'cost' => $totalCost]);
-        return ['ok' => true, 'bulk_job_id' => $bulkJobId, 'error' => null];
+        $extra = '';
+        if (($job['extra_channels'] ?? '') !== '') {
+            // The copies belong to the file's owner, also when an admin confirms for them.
+            $owner = $ownerId === $userId ? $user : ['id' => $ownerId, 'role' => 'user', 'organization_id' => $job['organization_id']];
+            $extra = extra_channels_send($owner, (string)$job['extra_channels'], ['bulk_job_id' => $bulkJobId, 'originator' => (string)$job['originator'], 'source' => 'bulk',
+                'ref' => 'bulk:' . $bulkJobId, 'throttle' => $job['throttle_count'] !== null ? [(int)$job['throttle_count'], (int)$job['throttle_minutes']] : []]);
+        }
+        return ['ok' => true, 'bulk_job_id' => $bulkJobId, 'error' => null, 'extra' => $extra];
     } catch (QuotaExceededException) {
         return ['ok' => false, 'bulk_job_id' => null, 'error' => 'سهمیه‌ی سازمان برای این ارسال کافی نیست.'];
     } catch (WalletInsufficientBalanceException) {

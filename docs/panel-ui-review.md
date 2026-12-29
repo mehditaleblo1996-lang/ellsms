@@ -101,7 +101,7 @@ Each row passed all six viewport widths. Customer-only onboarding is listed sepa
 | گزارش ارسال | `/reports.php` | admin, customer | 320–1440px: pass |
 | گزارش ارسال حجیم | `/reports-bulk.php` | admin, customer | 320–1440px: pass |
 | صندوق دریافت | `/inbox.php` | admin, customer | 320–1440px: pass |
-| پیام‌رسان بله | `/bale-messages.php` | admin | 320–1440px: pass |
+| پنل قبلی بله | `/bale-messages.php` | admin | 320–1440px: pass |
 | مخاطبین | `/contacts.php` | admin, customer | 320–1440px: pass |
 | لیست سیاه | `/blacklist.php` | admin, customer | 320–1440px: pass |
 | لغو عضویت (۱۱) | `/line-optouts.php` | admin, customer | 320–1440px: pass |

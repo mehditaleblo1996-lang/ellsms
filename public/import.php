@@ -160,6 +160,9 @@ $canCancelCurrent = in_array((string)$job['status'], $cancellableStatuses, true)
   </div>
 
   <p><strong>هزینه‌ی تخمینی:</strong> <span id="estimatedCost"><?= to_persian_digits(number_format((int)$job['estimated_cost_credits'])) ?></span> ریال</p>
+  <?php foreach (extra_channels_costs($me, (string)($job['extra_channels'] ?? ''), (int)$job['queued_rows'] ?: (int)$job['valid_rows']) as $x): ?>
+    <p><strong>ارسال همزمان به <?= e($x['label']) ?>:</strong> هر گیرنده <?= to_persian_digits(number_format($x['price'])) ?> ریال، تا <?= to_persian_digits(number_format($x['cost'])) ?> ریال (جدا از هزینه‌ی بالا)</p>
+  <?php endforeach; ?>
 
   <?php if ($job['error_message']): ?><div class="alert alert-error"><?= e((string)$job['error_message']) ?></div><?php endif; ?>
 
