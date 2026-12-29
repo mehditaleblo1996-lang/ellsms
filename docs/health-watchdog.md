@@ -53,7 +53,7 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `node_exporter:<name>` | disk | a configured node-exporter (another server) does not answer — the server or the network to it is down, and its disk is no longer watched | critical |
 | `disk:<name>:<mount>` | disk | a real filesystem on that server is ≥ 80% / ≥ 90% full (tmpfs, overlay, `/run`, Docker layers skipped) | warning / critical |
 | `net:<name>` | network | a `HEALTH_WATCHDOG_TCP_TARGETS` host:port does not accept a TCP connection | critical |
-| `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the app's `/health` and smpp-bridge's `/health`. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical |
+| `http:<name>` | network | a `HEALTH_WATCHDOG_HTTP_TARGETS` URL does not answer 2xx. Default: the `/health` of app, app2 (the second web container) and smpp-bridge. A 503 from `/health` that only reports the database counts as the app being up (the database has its own alert) | critical; `http:app2` warning |
 | `scheduler` | workers | no scheduler job has started for `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` (10) — the scheduler container is stopped or stuck, so backups and reconciliation are not running | critical |
 | `service:<name>` | workers | a background container stopped, is stuck, keeps restarting, keeps failing or runs fewer copies than configured: [`docs/system-status.md`](system-status.md) | critical / warning |
 | `queue:bulk`, `queue:schedule` | workers | an item the worker would claim right now has waited more than `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` (15) — the send worker is stopped or stuck. Bulk: only items of jobs that are waiting to start or running (`pending` / `processing`); leftover `pending` rows of a `done` / `cancelled` job are ignored (the worker never sends them), and a gradual job's items count from when its next batch window opened. Scheduled sends: `active` rows past their due time | critical |
@@ -201,7 +201,7 @@ Log lines: `health_watchdog.started`, `health_watchdog.acknowledged`, `health_wa
 | `HEALTH_WATCHDOG_DISK_PATHS` | `app=/var/www/html,server=/hostfs` | `name=path` inside the container |
 | `HEALTH_WATCHDOG_NODE_EXPORTERS` | — | `name=http://host:9100/metrics` of other servers |
 | `HEALTH_WATCHDOG_TCP_TARGETS` | — | `name=host:port`, e.g. a gateway's SMPP port or an internal service |
-| `HEALTH_WATCHDOG_HTTP_TARGETS` | app and smpp-bridge `/health` | `name=url`, 2xx expected |
+| `HEALTH_WATCHDOG_HTTP_TARGETS` | app, app2 and smpp-bridge `/health` | `name=url`, 2xx expected |
 | `HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS` | 5 | TCP / HTTP timeout |
 | `HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES` | 10 | `scheduler` check |
 | `HEALTH_WATCHDOG_QUEUE_STALE_MINUTES` | 15 | `queue:*` checks |

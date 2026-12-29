@@ -419,6 +419,7 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 |---|---|
 | `.env` | `APP_ENV` (production forcibly disables debug output regardless of `APP_DEBUG`), `APP_DEBUG`, `APP_URL` (canonical base URL, used as a safer fallback than the request's Host header for deriving callback URLs), `APP_VERSION` (build identifier shown in logs, `/health`, and the panel footer — falls back to the baked-in `ELLSMS_VERSION` constant), `WORKER_POLL_INTERVAL_SECONDS` (worker container tick rate, default 8), `WORKER_JOB_LEASE_SECONDS`/`JOB_MAX_ATTEMPTS`/`JOB_RETRY_BASE_SECONDS`/`JOB_RETRY_MAX_SECONDS` (Phase 4 job-queue claim lease and retry policy — see `docs/job-queue-architecture.md`), `BACKEND_NETWORK`, `BACKEND_DB_*` (must match the backend's own DB config), `API_BASE_URL` default (legacy transport), `SMS_GATEWAY_TRANSPORT` / `SMS_LEGACY_BACKEND_ENABLED` / `SMS_GATEWAY_MASTER_KEY` / `BULK_WORKER_REPLICAS` (see [Sending transports](#sending-transports-gateway-vs-legacy-backend-api)), `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_PROXY` / `TELEGRAM_SESSION_KEY` (Telegram user-account service, see [`docs/telegram-user-service.md`](docs/telegram-user-service.md)), `AI_MASTER_KEY` (vault of AI provider API keys; empty = derived from `SMS_GATEWAY_MASTER_KEY`, see [`docs/ai-engines.md`](docs/ai-engines.md)), `AI_WORKER_PROCESSES` (parallel answerers in the `ai-worker` container, default 2, see [`docs/ai-secretary.md`](docs/ai-secretary.md)), `PASSWORD_HASH_MODE` (`legacy` = the backend's SHA-256 in `user_.password`, the default; `argon2id` = Argon2id verifiers, one way) and `RATE_LIMIT_PASSWORD_CHECK_MAX` / `RATE_LIMIT_PASSWORD_CHECK_WINDOW_SECONDS` (attempts at the current password; see [`docs/password-security.md`](docs/password-security.md)), `FAILED_RESEND_MAX_ITEMS` (most failed rows one «ارسال مجدد ناموفق‌ها» click may queue, default 10000, see [`docs/failed-resend.md`](docs/failed-resend.md)), `DAILY_REPORT_AT` / `DAILY_REPORT_ENABLED` (time of the admin's daily Telegram report, HH:MM Tehran, default 08:00, and its default on/off, see [`docs/daily-report.md`](docs/daily-report.md)), `DEPLOY_NOTIFY` / `DEPLOY_TELEGRAM_BOT_TOKEN` / `DEPLOY_TELEGRAM_CHAT_ID` / `DEPLOY_SETTLE_SECONDS` (Telegram messages of `./deploy.sh`: on/off, their own bot and chat, wait before the service check, see [`docs/telegram-messages.md`](docs/telegram-messages.md)), `GATEWAY_REJECTION_ALERTS` (Telegram alert when a gateway rejects even one message, default `1`, see [`docs/gateway-rejection-alerts.md`](docs/gateway-rejection-alerts.md)), `API_RATE_LIMIT_MODE` (`alert` = a valid API key is never refused for its request rate and pressure on the servers is alerted, the default; `enforce` = 429 above `API_RATE_LIMIT_PER_MINUTE` / `API_RATE_LIMIT_BURST`; see [`docs/api-traffic-and-pressure.md`](docs/api-traffic-and-pressure.md)), `HEALTH_WATCHDOG_*` (the infrastructure watchdog: interval, disk / connection / pressure thresholds, the database server's node-exporter, extra TCP/HTTP targets, alert chat — see [`docs/health-watchdog.md`](docs/health-watchdog.md)), `MOBILE_API_ENABLED` / `MOBILE_TOKEN_TTL_DAYS` / `MOBILE_API_RATE_LIMIT_PER_MINUTE` (the Android app's API: on/off, days a device stays signed in after its last use, requests per minute per IP — see [`docs/mobile-app.md`](docs/mobile-app.md)), `LOW_CREDIT_ALERT_CHECK_SECONDS` / `LOW_CREDIT_ALERT_PERIOD_HOURS` / `LOW_CREDIT_ALERT_MAX_COUNT` (low-credit alerts: how often the worker checks, hours between two alerts, most alerts until a top-up — see [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md)) |
 | `.env` — API send queue | `API_ASYNC_SMS` (0; 1 = `POST /messages` goes through the queue), `API_DISPATCH_REPLICAS` (0; 1 starts the worker container, before turning the queue on), `API_DISPATCH_MAX_INFLIGHT` (8; connections of a gateway without its own setting in the panel), `API_DISPATCH_JOBS_PER_SECOND` (1000 requests per organization), `API_DISPATCH_IDLE_MS` (200), `API_DISPATCH_LAG_SECONDS` (300, container health) — `docs/api-async-send.fa.md` |
+| `.env` — web containers and deploy | `APP_PORT` (8080), `APP2_PORT` (8081), `DEPLOY_HEALTH_TIMEOUT` (180), `DEPLOY_WEB_PAUSE_SECONDS` (15) — `docs/zero-downtime-deploy.md` |
 | `.env` — service status | `HEALTH_WATCHDOG_IGNORED_SERVICES` (empty; services stopped on purpose, no alert) — `docs/system-status.md` |
 | `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
@@ -453,14 +454,14 @@ Every later update:
 ```bash
 cd /opt/ellsms && ./deploy.sh
 ```
-`deploy.sh` pulls and then does only what the files changed since the last deploy need — it does not rebuild and restart the whole stack every time:
+`deploy.sh` does only what the files changed since the last deploy need — it does not rebuild and restart the whole stack every time. The image layers and the database are made ready before the new code goes live, and the two web containers (`app`, and `app2` on `APP2_PORT`) are replaced one after the other, so the site stays up once nginx knows both: [`docs/zero-downtime-deploy.md`](docs/zero-downtime-deploy.md).
 
-| Changed since the last deploy | What `deploy.sh` does after the pull |
+| Changed since the last deploy | What `deploy.sh` does |
 |---|---|
 | docs, tests, guides, the PDF, SDK sources, `public/` pages and assets | nothing — the web container reads the checkout through its bind mount and serves the new files within seconds |
 | `app/` or `cron/` | restarts the PHP workers (they hold the old code in memory); the web container keeps running |
-| `db/migrations/` / `db/ellsms_extra.sql` | applies the migrations / the base schema, inside the running app container, before the workers restart |
-| `docker/` (Dockerfile, entrypoint, Apache config) | rebuilds the PHP image and recreates its containers |
+| `db/migrations/` / `db/ellsms_extra.sql` | applies the migrations / the base schema, inside the running app container, before the new code is live |
+| `docker/` (Dockerfile, entrypoint, Apache config) | rebuilds the PHP image and recreates its containers: `app`, then `app2` once `app` is healthy, then the workers |
 | `smpp-bridge/`, `tg-worker/`, `mock/` | rebuilds and recreates that one service |
 | a compose file or `.env` | `docker compose up -d` recreates the containers whose definition changed |
 
@@ -882,7 +883,7 @@ of it needs either a test database or a mocked backend API, neither of which exi
 
 ## Production notes
 
-- Put the panel behind HTTPS (Caddy/nginx reverse proxy in front of port 8080), **and set
+- Put the panel behind HTTPS (Caddy/nginx reverse proxy in front of ports 8080 and 8081, see `docs/zero-downtime-deploy.md`), **and set
   `TRUSTED_PROXY_IPS`** to that proxy's address/CIDR (`.env`) — without it, HTTPS detection and
   rate-limit IP resolution fall back to trusting only the direct connection (safe, but not what a
   reverse-proxied deployment wants). See `docs/production-hardening.md`.
@@ -1039,6 +1040,7 @@ updated in the same change** — see `CLAUDE.md`.
 [production-runbook](docs/production-runbook.md) ·
 [production-hardening](docs/production-hardening.md) ·
 [production-deployment-handoff](docs/production-deployment-handoff.md) ·
+[zero-downtime-deploy](docs/zero-downtime-deploy.md) ·
 [staging](docs/staging.md) ·
 [backup-and-disaster-recovery](docs/backup-and-disaster-recovery.md) ·
 [alerting](docs/alerting.md) ·

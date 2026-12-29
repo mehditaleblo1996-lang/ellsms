@@ -8,8 +8,13 @@
 # Why a deploy does not have to restart everything: every PHP container bind-mounts this checkout
 # (docker-compose.yml, ./:/var/www/html), so the code a container RUNS is the code on disk, not the
 # copy baked into its image.
-#   - The web container (app) serves the new files as soon as `git pull` has written them (PHP
-#     re-checks a file's timestamp every couple of seconds). It is never restarted for a code change.
+#   - The web containers (app, app2) serve the new files as soon as the pull has written them (PHP
+#     re-checks a file's timestamp every couple of seconds). They are never restarted for a code change.
+#   - So what the new code needs is made ready BEFORE the pull: the image layers are built and the
+#     schema and migrations applied from the fetched commit, while the old code keeps serving. If that
+#     fails, the deploy stops with the old code untouched.
+#   - When the web containers must be recreated, app goes first; app2 follows only once app answers
+#     /health. nginx sends requests to the one that is up (docs/zero-downtime-deploy.md).
 #   - The workers are long-running PHP processes that loaded the old code into memory: they are
 #     restarted when app/ or cron/ changed. The API dispatcher replaces its children every few
 #     seconds, so its supervisor only needs a code restart when its own file changed.
@@ -40,7 +45,7 @@ done
 
 DEPLOYED_REV_FILE="$(git rev-parse --git-dir)/ellsms-deployed-rev"
 # Services that do not run the PHP code of this checkout: never restarted for an app/ or cron/ change.
-NON_PHP_SERVICES=" app mysql mongo mock-sms-gateway smpp-bridge tg-worker prometheus node-exporter cadvisor grafana "
+NON_PHP_SERVICES=" app app2 mysql mongo mock-sms-gateway smpp-bridge tg-worker prometheus node-exporter cadvisor grafana "
 
 # ---------- Telegram notice ----------
 STEP=pull
@@ -108,14 +113,72 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-stack_running() {
-  docker compose ps --status running --services 2>/dev/null </dev/null | grep -qx app
+stack_running() { service_running app; }
+
+service_running() {
+  docker compose ps --status running --services 2>/dev/null </dev/null | grep -qx "$1"
+}
+
+# --ssl-verify-server-cert=0 by default, same reasoning and same BACKEND_DB_SSL_VERIFY=1 opt-out as
+# app/bootstrap.php's db(): the server may offer TLS with a self-signed/internal-CA certificate
+# (common on an internal network) independent of whether it's mandatory, and the client otherwise
+# aborts on an unverifiable chain rather than just connecting encrypted-but-unverified.
+#
+# apply_schema RUNNER...: feeds the schema on stdin to the mysql CLI of an app container.
+apply_schema() {
+  local ssl=()
+  if [ "${BACKEND_DB_SSL_VERIFY:-0}" != "1" ]; then ssl=(--ssl-verify-server-cert=0); fi
+  "$@" mysql "${ssl[@]}" -h"${BACKEND_DB_HOST}" -P"${BACKEND_DB_PORT:-3306}" -u"${BACKEND_DB_USER}" -p"${BACKEND_DB_PASS}" "${BACKEND_DB_NAME}"
+}
+
+# prepare_release COMMIT: builds and migrates for a fetched commit that is not checked out yet. The
+# steps after the pull stay as they are: the build is then a cache hit and the migrations a no-op.
+prepare_release() {
+  local new="$1" base files next=/tmp/ellsms-next
+  git merge-base --is-ancestor "$new" HEAD && return 0   # nothing to pull
+  stack_running || return 0                               # nobody is being served
+  if [ -f .env ]; then set -a; . ./.env; set +a; fi
+  base="$(cat "$DEPLOYED_REV_FILE" 2>/dev/null || true)"
+  if [ "$MODE" = full ] || [ -z "$base" ] || ! git merge-base --is-ancestor "$base" "$new" 2>/dev/null; then
+    files="$(git ls-tree -r --name-only "$new")"
+  else
+    files="$(git diff --name-only "$base" "$new")"
+  fi
+
+  if grep -qE '^(docker/(Dockerfile|entrypoint\.sh|apache)|\.dockerignore$)' <<<"$files"; then
+    STEP=prebuild
+    echo "==> Building the new image while the current version keeps serving..."
+    git archive "$new" | docker build -t "${ELLSMS_APP_IMAGE:-ellsms-app:latest}-next" -f docker/Dockerfile -
+  fi
+  if grep -qx 'db/ellsms_extra.sql' <<<"$files"; then
+    STEP=premigrate
+    echo "==> Applying the new schema before the new code..."
+    git show "$new:db/ellsms_extra.sql" | apply_schema docker compose exec -T app
+    ELLSMS_SCHEMA_APPLIED="$(git rev-parse "$new:db/ellsms_extra.sql")"
+    export ELLSMS_SCHEMA_APPLIED
+  fi
+  if grep -q '^db/migrations/' <<<"$files"; then
+    STEP=premigrate
+    echo "==> Applying the new migrations before the new code..."
+    git archive "$new" db/migrations | docker compose exec -T app sh -c "rm -rf $next && mkdir -p $next && tar -x -C $next"
+    docker compose exec -T -e "DB_MIGRATIONS_DIR=$next/db/migrations" app php cron/db-migrate.php --apply </dev/null
+  fi
+  STEP=pull
 }
 
 if [ "$MODE" != "plan" ]; then
-  echo "==> Pulling latest code..."
+  echo "==> Fetching latest code..."
   SELF_BEFORE="$(git rev-parse HEAD:deploy.sh 2>/dev/null || true)"
-  git pull --ff-only
+  git fetch || exit 1
+  NEW_REV="$(git rev-parse '@{u}')"
+  # Checked before anything is migrated for a commit that could not be checked out anyway.
+  if ! git merge-base --is-ancestor HEAD "$NEW_REV" && ! git merge-base --is-ancestor "$NEW_REV" HEAD; then
+    echo "!! This checkout and its upstream branch have diverged; nothing was changed." >&2
+    exit 1
+  fi
+  prepare_release "$NEW_REV"
+  echo "==> Switching to the new code..."
+  git merge --ff-only "$NEW_REV"
   # The pull may have brought a newer deploy.sh: run that one, not the copy bash already has open.
   if [ -z "${ELLSMS_DEPLOY_REEXEC:-}" ] && [ "$SELF_BEFORE" != "$(git rev-parse HEAD:deploy.sh 2>/dev/null || true)" ]; then
     echo "==> deploy.sh itself changed; continuing with the new one."
@@ -242,15 +305,6 @@ fi
 # the equally common case of a separate/managed/remote database host, which is exactly what
 # BACKEND_DB_HOST is FOR (a hostname or IP, not a container name). Also now honors
 # BACKEND_DB_PORT, silently ignored before.
-#
-# --ssl-verify-server-cert=0 by default, same reasoning and same BACKEND_DB_SSL_VERIFY=1 opt-out as
-# app/bootstrap.php's db(): the server may offer TLS with a self-signed/internal-CA certificate
-# (common on an internal network) independent of whether it's mandatory, and the client otherwise
-# aborts on an unverifiable chain rather than just connecting encrypted-but-unverified.
-MYSQL_SSL_OPTS=()
-if [ "${BACKEND_DB_SSL_VERIFY:-0}" != "1" ]; then
-  MYSQL_SSL_OPTS=(--ssl-verify-server-cert=0)
-fi
 
 # A full deploy uses a throwaway container of the image just built. A quick one runs inside the
 # app container that is already up: no container start, and the code it runs is this checkout.
@@ -263,10 +317,9 @@ in_app() {
 }
 
 STEP=schema
-if needs schema; then
+if needs schema && [ "${ELLSMS_SCHEMA_APPLIED:-}" != "$(git rev-parse HEAD:db/ellsms_extra.sql)" ]; then
   echo "==> Applying ELLSMS supplementary schema (safe to re-run)..."
-  in_app mysql "${MYSQL_SSL_OPTS[@]}" -h"${BACKEND_DB_HOST}" -P"${BACKEND_DB_PORT:-3306}" -u"${BACKEND_DB_USER}" -p"${BACKEND_DB_PASS}" "${BACKEND_DB_NAME}" \
-    < db/ellsms_extra.sql
+  apply_schema in_app < db/ellsms_extra.sql
 fi
 
 # cron/db-migrate.php --apply globs db/migrations/*.sql by each file's ACTUAL current name and
@@ -293,7 +346,66 @@ if needs migrations; then
     || echo "!! gateway-status-reopen failed — run it again: docker compose exec app php cron/gateway-status-reopen.php --gateway=pishgamrayan --apply --once"
 fi
 
-# ---------- containers ----------
+# ---------- web containers, one after the other ----------
+# Changes when the container was recreated or started again.
+web_instance() {
+  local id
+  id="$(docker compose ps -q "$1" 2>/dev/null </dev/null || true)"
+  [ -z "$id" ] || docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$id" 2>/dev/null </dev/null || true
+}
+
+# Apache, PHP and the database all answer inside this container.
+web_healthy() {
+  docker compose exec -T "$1" php -r \
+    'exit(@file_get_contents("http://127.0.0.1/health", false, stream_context_create(["http" => ["timeout" => 5]])) === false ? 1 : 0);' \
+    >/dev/null 2>&1 </dev/null
+}
+
+wait_web_healthy() {
+  local deadline=$(( $(date +%s) + ${DEPLOY_HEALTH_TIMEOUT:-180} ))
+  until web_healthy "$1"; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "!! $1 did not answer /health within ${DEPLOY_HEALTH_TIMEOUT:-180}s. See: docker compose logs --tail=100 $1" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  echo "==> $1 is up and healthy."
+}
+
+roll_web() {
+  local before
+  # The first deploy with two web containers (or app2 was down): app2 must serve before app is touched.
+  if stack_running && ! service_running app2; then
+    echo "==> Starting app2, to serve while app is replaced..."
+    docker compose up -d app2
+    wait_web_healthy app2 || return 1
+  fi
+
+  before="$(web_instance app)"
+  docker compose up -d app
+  if ! wait_web_healthy app; then
+    # app may accept connections and answer errors, which nginx would pass on. With app2 (still the
+    # previous container) healthy, stopping app sends every request there.
+    if web_healthy app2; then
+      echo "!! app2 still works: stopping app, so that nginx uses app2. app2 was not touched." >&2
+      docker compose stop app
+    fi
+    return 1
+  fi
+  if [ "$before" != "$(web_instance app)" ]; then
+    # Let nginx see app again (its fail_timeout is 10 seconds by default) before app2 goes away.
+    sleep "${DEPLOY_WEB_PAUSE_SECONDS:-15}"
+  fi
+
+  docker compose up -d app2
+  wait_web_healthy app2 || return 1
+}
+
+STEP=web
+roll_web
+
+# ---------- the other containers ----------
 STEP=containers
 if [ -n "$FULL_REASON" ]; then
   echo "==> Restarting containers on the new code..."

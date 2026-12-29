@@ -1,6 +1,6 @@
 # Explicit optional overlay; default stack unchanged. See docs/api-monitor-fa.md.
 services:
-  app:
+  app: &app_monitor
     environment:
       API_MONITOR_ENABLED: "1"
       API_MONITOR_ALERTS_ENABLED: ${API_MONITOR_ALERTS_ENABLED:-0}
@@ -10,6 +10,7 @@ services:
       - ${API_MONITOR_SECRETS_ROOT:?required}/app:/run/ellsms-api-monitor:ro
     networks:
       - monitor_net
+  app2: *app_monitor
   api-monitor-db:
     image: clickhouse/clickhouse-server:26.8.70.13
     profiles: ["api-monitor"]
