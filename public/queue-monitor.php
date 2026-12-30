@@ -54,13 +54,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Send speed and state requests: from the counter files (app/SendMeter.php, app/StateMeter.php), so they can
 // refresh faster than the queues below.
 if (lazy_part_begin('speed')) {
+    require_once __DIR__ . '/../app/views/meter-charts.php';
     $meter = send_meter_snapshot();
     $state = state_meter_snapshot($meter['at']);
     $num = static fn(int $n): string => to_persian_digits(number_format($n));
     $rate = static fn(float $r): string => to_persian_digits(number_format($r, $r > 0 && $r < 10 ? 1 : 0));
-    $stats = static function (string $rateLabel, string $done, array $total) use ($num, $rate): void { ?>
-    <div class="grid grid-4">
-      <div class="stat stat-accent"><div class="stat-label"><?= e($rateLabel) ?></div><div class="stat-value"><?= $rate($total['rate']) ?></div></div>
+    $stats = static function (string $id, string $unit, string $done, array $total) use ($num, $meter): void { ?>
+    <div class="meter-hero">
+      <?= meter_gauge_html($id, $total, $unit) ?>
+      <?= meter_chart_html($id, $total, $meter['at'], $unit) ?>
+    </div>
+    <div class="grid grid-3 meter-stats">
       <div class="stat"><div class="stat-label"><?= e($done) ?> در ۶۰ ثانیه‌ی گذشته</div><div class="stat-value"><?= $num($total['minute']) ?></div></div>
       <div class="stat"><div class="stat-label"><?= e($done) ?> در یک ساعت گذشته</div><div class="stat-value"><?= $num($total['hour']) ?></div></div>
       <div class="stat"><div class="stat-label"><?= e($done) ?> امروز</div><div class="stat-value"><?= $num($total['today']) ?></div></div>
@@ -94,7 +98,7 @@ if (lazy_part_begin('speed')) {
     <div class="card">
       <h2 style="margin-bottom:4px"><span class="qm-live-dot" aria-hidden="true"></span> سرعت ارسال لحظه‌ای</h2>
       <p class="muted" style="margin:0 0 14px">هر <?= to_persian_digits((string)SEND_METER_POLL_SECONDS) ?> ثانیه به‌روز می‌شود. این اعداد از شمارنده‌ی فایلی خوانده می‌شوند، نه از جدول پیام‌ها. سرعت، میانگین <?= to_persian_digits((string)SEND_METER_RATE_SECONDS) ?> ثانیه‌ی گذشته است.</p>
-      <?php $stats('سرعت همین حالا (پیام در ثانیه)', 'ارسال‌شده', $meter['total']); ?>
+      <?php $stats('send', 'پیام در ثانیه', 'ارسال‌شده', $meter['total']); ?>
       <?php if ($meter['gateways'] === []): ?><p class="muted" style="margin-top:14px">امروز هنوز پیامی به درگاه‌ها داده نشده است.</p><?php endif; ?>
       <?php
       $table('درگاه', 'پیام در ثانیه', 'پذیرفته‌نشده', $meter['gateways'], static fn(int $id): string => $id === SEND_METER_LEGACY_GATEWAY ? 'مسیر قدیمی (API بک‌اند)' : (string)($gatewayNames[$id] ?? 'درگاه #' . $id));
@@ -110,7 +114,7 @@ if (lazy_part_begin('speed')) {
     <div class="card">
       <h2 style="margin-bottom:4px"><span class="qm-live-dot" aria-hidden="true"></span> استعلام وضعیت لحظه‌ای <bdi class="ltr">(message state)</bdi></h2>
       <p class="muted" style="margin:0 0 14px">درخواست‌هایی که مشتریان با API برای گرفتن وضعیت پیام می‌فرستند؛ این هم از شمارنده‌ی فایلی.</p>
-      <?php $stats('سرعت همین حالا (درخواست در ثانیه)', 'پاسخ‌داده‌شده', $state['total']); ?>
+      <?php $stats('state', 'درخواست در ثانیه', 'پاسخ‌داده‌شده', $state['total']); ?>
       <?php if ($state['routes'] === []): ?><p class="muted" style="margin-top:14px">امروز هنوز درخواست وضعیتی نرسیده است.</p><?php endif; ?>
       <?php
       $table('مسیر', 'درخواست در ثانیه', 'خطا', $state['routes'], static fn(string $route): string => state_meter_route_label($route));
@@ -246,7 +250,7 @@ if (lazy_part_begin('live')) {
 require __DIR__ . '/../app/views/header.php';
 ?>
 
-<?= lazy_part_live_placeholder('speed', SEND_METER_POLL_SECONDS, 420, shape: 'stats') ?>
+<?= lazy_part_live_placeholder('speed', SEND_METER_POLL_SECONDS, 420, shape: 'chart') ?>
 
 <div class="card qm-head">
   <div>
@@ -259,6 +263,68 @@ require __DIR__ . '/../app/views/header.php';
 <div id="qmStatus" role="status" aria-live="polite"></div>
 
 <?= lazy_part_live_placeholder('live', QUEUE_MONITOR_POLL_SECONDS, 420, shape: 'table') ?>
+
+<script>
+// The live cards: the gauge moves from its previous value, and the chart shows the point under the pointer. The
+// cards are replaced on every refresh, so both live on the box and pick up where they were.
+(function () {
+  'use strict';
+  var box = document.querySelector('[data-lazy-part="speed"]');
+  var gauges = {};
+  var hover = null; // {id, x}: the chart under the pointer and where, 0..1
+
+  function show() {
+    box.querySelectorAll('.meter-tip, .meter-cross').forEach(function (el) { el.remove(); });
+    var canvas = hover && box.querySelector('[data-meter-chart="' + hover.id + '"]');
+    if (!canvas) return;
+    var points = JSON.parse(canvas.getAttribute('data-points'));
+    var i = Math.round(Math.min(1, Math.max(0, hover.x)) * (points.length - 1));
+    var left = i / (points.length - 1) * 100;
+    var cross = document.createElement('i');
+    cross.className = 'meter-cross';
+    cross.style.left = left + '%';
+    var dot = document.createElement('i');
+    dot.className = 'meter-dot';
+    dot.style.top = points[i].y + '%';
+    cross.appendChild(dot);
+    var tip = document.createElement('div');
+    tip.className = 'meter-tip';
+    tip.dir = 'rtl';
+    tip.style[left > 50 ? 'right' : 'left'] = 'calc(' + (left > 50 ? 100 - left : left) + '% + 10px)';
+    var value = document.createElement('strong');
+    value.textContent = points[i].v + ' ' + canvas.getAttribute('data-unit');
+    var time = document.createElement('span');
+    time.textContent = 'ساعت ' + points[i].t;
+    tip.append(value, time);
+    canvas.append(cross, tip);
+  }
+
+  function track(event) {
+    var canvas = event.target.closest('[data-meter-chart]');
+    if (!canvas) { if (hover) { hover = null; show(); } return; }
+    var rect = canvas.getBoundingClientRect();
+    hover = { id: canvas.getAttribute('data-meter-chart'), x: (event.clientX - rect.left) / rect.width };
+    show();
+  }
+  box.addEventListener('pointermove', track);
+  box.addEventListener('pointerdown', track);
+  box.addEventListener('pointerleave', function () { hover = null; show(); });
+
+  box.addEventListener('lazy-part:loaded', function () {
+    box.querySelectorAll('[data-meter-gauge]').forEach(function (path) {
+      var id = path.getAttribute('data-meter-gauge');
+      var next = parseFloat(path.getAttribute('data-value')) || 0;
+      var before = gauges[id] || 0;
+      gauges[id] = next;
+      if (before === next) return;
+      path.style.strokeDasharray = before + ' 200';
+      path.getBoundingClientRect(); // start the transition from the previous value
+      path.style.strokeDasharray = next + ' 200';
+    });
+    show();
+  });
+})();
+</script>
 
 <div class="modal-overlay" id="qmPurgeOverlay" role="dialog" aria-modal="true" aria-labelledby="qmPurgeTitle">
   <div class="modal-dialog"><div class="card" style="border:2px solid var(--err)">
