@@ -3,8 +3,8 @@
 `/admin/queue/monitor` (`public/queue-monitor.php`, logic in `app/QueueMonitor.php`) shows every
 background queue live and lets an admin empty one. Admin only (`require_admin()`).
 
-The first card, «سرعت ارسال لحظه‌ای» (messages per second, last minute, hour and today), is a separate part
-that reads counter files instead of the database: [send-meter](send-meter.md).
+The first two cards, «سرعت ارسال لحظه‌ای» and «استعلام وضعیت لحظه‌ای» (the API's message state requests), are a
+separate part that reads counter files instead of the database: [send-meter](send-meter.md).
 
 ## What it shows
 

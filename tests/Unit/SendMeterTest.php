@@ -71,6 +71,28 @@ final class SendMeterTest extends TestCase
         self::assertSame([], glob($this->dir . '/20261227.*'), 'files older than yesterday are deleted');
     }
 
+    public function testStateRequestsAreCountedApartFromTheSends(): void
+    {
+        $now = strtotime('2026-12-30 14:00:00');
+        send_meter_record(3, 7, 0, $now - 2);
+        for ($i = 1; $i <= 20; $i++) state_meter_record('api_handle_messages_state', 12, 200, 10.0, $now - 2);
+        state_meter_record('api_handle_messages_state', 12, 404, 30.0, $now - 2);
+        state_meter_record('api_handle_bulk_jobs_state', 40, 200, 40.0, $now - 100);
+        state_meter_record('api_handle_messages_state', null, 401, 9.0, $now - 100); // unknown key: no customer
+        state_meter_record('api_handle_balance', 12, 200, 5.0, $now - 2);            // not a state route
+
+        $state = state_meter_snapshot($now);
+        self::assertSame(2.0, round($state['total']['rate'], 3));
+        self::assertSame([20, 1], [$state['total']['minute'], $state['total']['minute_refused']]);
+        self::assertSame([21, 2], [$state['total']['today'], $state['total']['today_refused']]);
+        self::assertSame(['messages', 'bulk'], array_keys($state['routes']));
+        self::assertSame([12, 40], array_keys($state['organizations']));
+        self::assertEqualsWithDelta(230 / 21, $state['avg_ms'], 0.001);
+
+        self::assertSame(7, send_meter_snapshot($now)['total']['today'], 'state requests never count as sends');
+        self::assertSame([3], array_keys(send_meter_snapshot($now)['gateways']));
+    }
+
     public function testNothingRecordedAndAnUnwritableFolder(): void
     {
         self::assertSame(0, send_meter_snapshot()['total']['today']);

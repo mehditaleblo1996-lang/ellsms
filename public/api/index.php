@@ -158,13 +158,15 @@ $metricRoute = is_string($route['handler']) ? $route['handler'] : 'closure';
 // round trip per query instead of two, and their counters go through a buffer.
 $isStateRoute = in_array($route['handler'], API_DELIVERY_STATE_HANDLERS, true);
 if ($isStateRoute) db()->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
-register_shutdown_function(static function () use ($metricRoute, $metricMethod, $startedAt, $isStateRoute): void {
+$principal = null;
+register_shutdown_function(static function () use ($metricRoute, $metricMethod, $startedAt, $isStateRoute, &$principal): void {
     $statusCode = http_response_code();
     $statusBucket = is_int($statusCode) ? ((int)($statusCode / 100) . 'xx') : 'unknown';
     $durationMs = (microtime(true) - $startedAt) * 1000;
     Metrics::increment('api.request', 1, ['route' => $metricRoute, 'method' => $metricMethod, 'status' => $statusBucket]);
     Metrics::timing('api.request.duration', $durationMs, ['route' => $metricRoute]);
     if ($isStateRoute) {
+        state_meter_record($metricRoute, isset($principal['organization_id']) ? (int)$principal['organization_id'] : null, (int)$statusCode, $durationMs);
         $label = "{$metricRoute}|{$metricMethod}|{$statusBucket}";
         api_counters_add(['requests' => [$label => 1], 'duration_ms' => [$label => (int)round($durationMs)]]);
     } else {

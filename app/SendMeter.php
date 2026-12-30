@@ -12,6 +12,8 @@
  * A count is one short locked read-add-write of 16 + 8 bytes at a known offset, so a file is at most
  * 700 KB however many messages pass, and reading a window costs the same with ten messages or ten million.
  *
+ * app/StateMeter.php counts the API's delivery state requests in the same way (api* files).
+ *
  * Best effort: a counting problem is swallowed and never delays or fails a send. The reports stay the
  * source of truth.
  */
@@ -119,12 +121,12 @@ function send_meter_empty_row(): array {
 }
 
 /**
- * Speed and totals, from the files only. Windows end at the last finished second.
+ * Speed and totals of every counter whose key matches $keys, from the files only. Windows end at the last
+ * finished second.
  *
- * @return array{at:int,total:array,gateways:array<int,array>,sources:array<string,array>}
+ * @return array<string,array> counter key => row
  */
-function send_meter_snapshot(?int $now = null): array {
-    $now ??= time();
+function send_meter_rows(int $now, string $keys): array {
     $end = $now - 1;
     $start = $end - 3599;
     $today = date('Ymd', $now);
@@ -139,6 +141,7 @@ function send_meter_snapshot(?int $now = null): array {
     foreach ($days as $day => $window) {
         foreach (glob(send_meter_dir() . '/' . $day . '.*.bin') ?: [] as $path) {
             $key = explode('.', basename($path))[1];
+            if (!preg_match($keys, $key)) continue;
             $row = $rows[$key] ?? send_meter_empty_row();
             if ((string)$day === $today) {
                 $head = @file_get_contents($path, false, null, 0, SEND_METER_HEADER_BYTES);
@@ -164,34 +167,61 @@ function send_meter_snapshot(?int $now = null): array {
             $rows[$key] = $row;
         }
     }
-
-    $total = send_meter_empty_row();
-    $gateways = $sources = [];
-    foreach ($rows as $key => $row) {
-        if (str_starts_with($key, 's-')) {
-            $sources[substr($key, 2)] = $row;
-            continue;
-        }
-        $gateways[(int)substr($key, 1)] = $row;
-        foreach ($row as $field => $value) {
-            $total[$field] = $field === 'last_at' ? (($value ?? 0) > ($total['last_at'] ?? 0) ? $value : $total['last_at']) : $total[$field] + $value;
-        }
-    }
-    $busiest = static fn(array $a, array $b): int => [$b['rate'], $b['hour'], $b['today']] <=> [$a['rate'], $a['hour'], $a['today']];
-    uasort($gateways, $busiest);
-    uasort($sources, $busiest);
-    return ['at' => $now, 'total' => $total, 'gateways' => $gateways, 'sources' => $sources];
+    return $rows;
 }
 
-/** Gateway id => name, read from the database at most once per SEND_METER_NAMES_TTL per web container. @return array<int,string> */
+/** @param array<int|string,array> $rows */
+function send_meter_total(array $rows): array {
+    $total = send_meter_empty_row();
+    foreach ($rows as $row) {
+        $last = max($total['last_at'] ?? 0, $row['last_at'] ?? 0);
+        foreach ($row as $field => $value) $total[$field] += $value;
+        $total['last_at'] = $last > 0 ? $last : null;
+    }
+    return $total;
+}
+
+/** uasort() callback: the busiest counter first. */
+function send_meter_busiest(array $a, array $b): int {
+    return [$b['rate'], $b['hour'], $b['today']] <=> [$a['rate'], $a['hour'], $a['today']];
+}
+
+/**
+ * The sends: in total, per gateway and per kind of send.
+ *
+ * @return array{at:int,total:array,gateways:array<int,array>,sources:array<string,array>}
+ */
+function send_meter_snapshot(?int $now = null): array {
+    $now ??= time();
+    $gateways = $sources = [];
+    foreach (send_meter_rows($now, '/^(g\d+$|s-)/') as $key => $row) {
+        if (str_starts_with($key, 's-')) $sources[substr($key, 2)] = $row;
+        else $gateways[(int)substr($key, 1)] = $row;
+    }
+    uasort($gateways, 'send_meter_busiest');
+    uasort($sources, 'send_meter_busiest');
+    return ['at' => $now, 'total' => send_meter_total($gateways), 'gateways' => $gateways, 'sources' => $sources];
+}
+
+/** Gateway id => name. @return array<int,string> */
 function send_meter_gateway_names(): array {
-    $path = sys_get_temp_dir() . '/ellsms-send-meter-names-' . substr(hash('sha256', APP_ROOT . '|' . (string)env('BACKEND_DB_NAME', '')), 0, 12) . '.json';
+    return send_meter_names('gateways', 'SELECT id, name FROM ellsms_sms_gateways');
+}
+
+/** Organization id => name. @return array<int,string> */
+function send_meter_organization_names(): array {
+    return send_meter_names('organizations', 'SELECT id, name FROM ellsms_organizations');
+}
+
+/** An id => name list, read from the database at most once per SEND_METER_NAMES_TTL per web container. */
+function send_meter_names(string $list, string $sql): array {
+    $path = sys_get_temp_dir() . '/ellsms-send-meter-' . $list . '-' . substr(hash('sha256', APP_ROOT . '|' . (string)env('BACKEND_DB_NAME', '')), 0, 12) . '.json';
     $cached = json_decode((string)@file_get_contents($path), true);
     if (is_array($cached) && (int)@filemtime($path) > time() - SEND_METER_NAMES_TTL) return $cached;
     try {
-        $names = db()->query('SELECT id, name FROM ellsms_sms_gateways')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $names = db()->query($sql)->fetchAll(PDO::FETCH_KEY_PAIR);
     } catch (Throwable $e) {
-        Logger::warning('send_meter.names_failed', ['exception' => $e]);
+        Logger::warning('send_meter.names_failed', ['list' => $list, 'exception' => $e]);
         $names = is_array($cached) ? $cached : [];
     }
     $tmp = $path . '.' . getmypid() . '.tmp';
