@@ -6,7 +6,8 @@
  * a light shell; its numbers are one live lazy part (?_part=live, app/LazyParts.php) re-fetched in
  * place every QUEUE_MONITOR_POLL_SECONDS while the tab is visible, from the shared cached snapshot
  * (queue_monitor_snapshot()), so an open monitor never reloads the page or queries the database
- * once per tab. Emptying a queue posts here; the page repeats the call until the queue reports done.
+ * once per tab. The send speed on top (?_part=speed) comes from counter files, not the database
+ * (app/SendMeter.php, docs/send-meter.md). Emptying a queue posts here; the page repeats the call until the queue reports done.
  */
 
 require_once __DIR__ . '/../app/bootstrap.php';
@@ -48,6 +49,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             . ($result['done'] ? '.' : ' — هنوز تمام نشده؛ برای ادامه دوباره «خالی کردن» را بزنید.'));
     }
     redirect('/admin/queue/monitor');
+}
+
+// «سرعت ارسال»: from the counter files (app/SendMeter.php), so it can refresh faster than the queues below.
+if (lazy_part_begin('speed')) {
+    $meter = send_meter_snapshot();
+    $names = $meter['gateways'] !== [] ? send_meter_gateway_names() : [];
+    $total = $meter['total'];
+    $num = static fn(int $n): string => to_persian_digits(number_format($n));
+    $rate = static fn(float $r): string => to_persian_digits(number_format($r, $r > 0 && $r < 10 ? 1 : 0));
+    $refusedCell = static fn(int $n): string => $n > 0 ? '<strong class="qm-warn-text">' . $num($n) . '</strong>' : $num(0);
+    $tables = [
+        'درگاه' => array_map(null, array_map(static fn(int $id): string => $id === SEND_METER_LEGACY_GATEWAY ? 'مسیر قدیمی (API بک‌اند)' : (string)($names[$id] ?? 'درگاه #' . $id), array_keys($meter['gateways'])), array_values($meter['gateways'])),
+        'نوع ارسال' => array_map(null, array_map(static fn(string|int $s): string => send_meter_source_label((string)$s), array_keys($meter['sources'])), array_values($meter['sources'])),
+    ];
+    ?>
+    <div class="grid grid-4">
+      <div class="stat stat-accent"><div class="stat-label">سرعت همین حالا (پیام در ثانیه)</div><div class="stat-value"><?= $rate($total['rate']) ?></div></div>
+      <div class="stat"><div class="stat-label">ارسال‌شده در ۶۰ ثانیه‌ی گذشته</div><div class="stat-value"><?= $num($total['minute']) ?></div></div>
+      <div class="stat"><div class="stat-label">ارسال‌شده در یک ساعت گذشته</div><div class="stat-value"><?= $num($total['hour']) ?></div></div>
+      <div class="stat"><div class="stat-label">ارسال‌شده‌ی امروز</div><div class="stat-value"><?= $num($total['today']) ?></div></div>
+    </div>
+    <?php if ($meter['gateways'] === []): ?>
+      <p class="muted" style="margin-top:14px">امروز هنوز پیامی به درگاه‌ها داده نشده است.</p>
+    <?php else: ?>
+      <?php foreach ($tables as $heading => $lines): ?>
+      <div class="table-wrap" style="margin-top:14px"><table>
+        <thead><tr><th><?= e($heading) ?></th><th>پیام در ثانیه</th><th>۶۰ ثانیه</th><th>پذیرفته‌نشده در ۶۰ ثانیه</th><th>یک ساعت</th><th>امروز</th><th>پذیرفته‌نشده‌ی امروز</th></tr></thead>
+        <tbody>
+        <?php foreach ($lines as [$label, $row]): ?>
+          <tr>
+            <td><strong><?= e($label) ?></strong></td>
+            <td class="ltr"><?= $rate($row['rate']) ?></td>
+            <td class="ltr"><?= $num($row['minute']) ?></td>
+            <td class="ltr"><?= $refusedCell($row['minute_refused']) ?></td>
+            <td class="ltr"><?= $num($row['hour']) ?></td>
+            <td class="ltr"><?= $num($row['today']) ?></td>
+            <td class="ltr"><?= $refusedCell($row['today_refused']) ?></td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table></div>
+      <?php endforeach; ?>
+    <?php endif; ?>
+    <p class="hint qm-footnote">
+      ساعت <?= e(to_persian_digits(date('H:i:s', $meter['at']))) ?>
+      · آخرین ارسال: <?= $total['last_at'] !== null ? e(queue_monitor_age_label($meter['at'] - $total['last_at'])) . ' پیش' : 'بیش از یک ساعت پیش' ?>
+      · «ارسال‌شده» یعنی درگاه پیام را پذیرفته است، نه رسیدن به گوشی
+    </p>
+    <?php
+    exit;
 }
 
 if (lazy_part_begin('live')) {
@@ -169,6 +220,12 @@ if (lazy_part_begin('live')) {
 
 require __DIR__ . '/../app/views/header.php';
 ?>
+
+<div class="card">
+  <h2 style="margin-bottom:4px"><span class="qm-live-dot" aria-hidden="true"></span> سرعت ارسال لحظه‌ای</h2>
+  <p class="muted" style="margin:0 0 14px">هر <?= to_persian_digits((string)SEND_METER_POLL_SECONDS) ?> ثانیه به‌روز می‌شود. این اعداد از شمارنده‌ی فایلی خوانده می‌شوند، نه از جدول پیام‌ها. سرعت، میانگین <?= to_persian_digits((string)SEND_METER_RATE_SECONDS) ?> ثانیه‌ی گذشته است.</p>
+  <?= lazy_part_live_placeholder('speed', SEND_METER_POLL_SECONDS, 260, shape: 'stats') ?>
+</div>
 
 <div class="card qm-head">
   <div>
