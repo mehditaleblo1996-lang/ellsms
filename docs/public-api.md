@@ -494,6 +494,8 @@ before). Measured the same way, 1 ms added between the web server and the databa
 - The request counters of the three state routes (`ellsms_api_traffic`, `ellsms_api_request_metrics`) are
   collected in a local file and written every 5 seconds (`app/Api/CounterBuffer.php`). With a limit on the
   organization's plan, or `API_RATE_LIMIT_MODE=enforce`, each request is counted in the database at once.
+- Admins watch the state requests live (per second, per customer, answer time) on `/admin/queue/monitor`; that
+  counter is a file too ([send-meter](send-meter.md)).
 - A key's `last_used_at` is written at most once a minute.
 - The answer of the three state routes is sent, with its `Content-Length`, before the MongoDB audit record and
   the counters are written, so the client does not wait for them. The audit indexes are requested once an

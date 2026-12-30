@@ -75,6 +75,8 @@ final class ApiStateSpeedTest extends TestCase
         if (!isset($this->tmp)) return;
         array_map('unlink', array_filter(array_merge(glob($this->tmp . '/*') ?: [], glob($this->tmp . '/sessions/*') ?: []), 'is_file'));
         @rmdir($this->tmp . '/sessions');
+        array_map('unlink', glob($this->tmp . '/ellsms-send-meter-test/*') ?: []);
+        @rmdir($this->tmp . '/ellsms-send-meter-test');
         @rmdir($this->tmp);
         $db = \db();
         $db->exec("DELETE FROM ellsms_hidden_messages WHERE source = 'attempt' AND message_id = {$this->attemptId}");
@@ -99,6 +101,24 @@ final class ApiStateSpeedTest extends TestCase
     private function counters(): array
     {
         return array_map('intval', \db()->query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Com_select','Com_stmt_prepare','Com_insert','Com_update')")->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    /** app/StateMeter.php: the live counter of /admin/queue/monitor sees each request, its customer and its errors. */
+    public function testEveryStateRequestIsCountedInTheLiveMeter(): void
+    {
+        $this->assertSame(200, $this->state($this->publicId)[0]);
+        $this->assertSame(200, $this->state($this->publicId)[0]);
+        $this->assertSame(404, $this->state('4026740600623808506')[0]);
+        usleep(200000); // counted after the answer went out
+        $GLOBALS['__send_meter_dir'] = $dir = $this->tmp . '/ellsms-send-meter-test';
+        try {
+            $snap = state_meter_snapshot(time() + 1);
+            $this->assertSame([2, 1], [$snap['routes']['messages']['today'], $snap['routes']['messages']['today_refused']]);
+            $this->assertSame(2, $snap['organizations'][$this->orgId]['today']);
+            $this->assertGreaterThan(0, $snap['avg_ms']);
+        } finally {
+            unset($GLOBALS['__send_meter_dir']);
+        }
     }
 
     public function testOneStateRequestStaysWithinItsDatabaseBudget(): void
