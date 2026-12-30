@@ -55,3 +55,6 @@ storage/dr-drill-status.json
 .taste-skill/
 # Infrastructure watchdog state (app/HealthWatchdog.php): holds the Telegram bot token.
 storage/health-watchdog/
+
+# Live send counters (app/SendMeter.php).
+storage/send-meter/

@@ -361,6 +361,7 @@ function smpp_gateway_send(array $connector, array $input, ?int $routeId, ?int $
         $lastHttp = $r['http'];
         $tags = ['gateway' => $connector['gateway_code'], 'connector' => 'smpp'];
         if (!$r['ok']) {
+            send_meter_record((int)$connector['gateway_id'], 0, count($chunk));
             Logger::error('gateway.smpp.submit_failed', ['gateway_id' => $connector['gateway_id'], 'http' => $r['http'], 'error' => $r['error'], 'elapsed_ms' => $elapsed, 'not_sent' => !empty($r['not_sent'])]);
             if (!empty($r['not_sent']) || $r['http'] === 503) {
                 // The bridge was not reached, or it does not run this gateway (yet): nothing was submitted.
@@ -376,6 +377,7 @@ function smpp_gateway_send(array $connector, array $input, ?int $routeId, ?int $
             continue;
         }
         $answered = [];
+        $sentBefore = count($sent);
         foreach ((array)($r['data']['results'] ?? []) as $result) {
             $to = (string)($result['recipient'] ?? '');
             if (!in_array($to, $chunk, true)) continue;
@@ -407,6 +409,8 @@ function smpp_gateway_send(array $connector, array $input, ?int $routeId, ?int $
             // A recipient the bridge did not answer for is uncertain, never assumed unsent.
             if (!isset($answered[$to])) $rejected[$to] = 'smpp_no_result';
         }
+        $accepted = count($sent) - $sentBefore;
+        send_meter_record((int)$connector['gateway_id'], $accepted, count($chunk) - $accepted);
         Logger::info('gateway.request_completed', ['gateway_id' => $connector['gateway_id'], 'config_version' => $connector['config_version'], 'connector' => 'smpp', 'recipients' => count($chunk), 'accepted' => count($sent), 'not_sent' => count($notSent), 'elapsed_ms' => $elapsed, 'timeout_ms' => $timeoutMs]);
         Metrics::timing('gateway_request', $elapsed, $tags + ['result' => $sent !== [] ? 'success' : 'failed']);
         Metrics::increment('gateway_send_total', 1, $tags);

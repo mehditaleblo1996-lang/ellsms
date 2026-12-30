@@ -120,6 +120,8 @@ require_once __DIR__ . '/BulkArchive.php';
 require_once __DIR__ . '/Reports/SendDimensionLog.php';
 require_once __DIR__ . '/Observability/QueueSnapshot.php';
 require_once __DIR__ . '/QueueMonitor.php';
+// Live send counter in files (docs/send-meter.md): recorded by the gateway transport below.
+require_once __DIR__ . '/SendMeter.php';
 require_once __DIR__ . '/Observability/ApiRequestMetrics.php';
 require_once __DIR__ . '/Observability/PrometheusExporter.php';
 require_once __DIR__ . '/telegram.php';

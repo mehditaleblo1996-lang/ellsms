@@ -1,0 +1,60 @@
+# Live send speed (سرعت ارسال لحظه‌ای)
+
+The first card of «مانیتورینگ صف‌ها» (`/admin/queue/monitor`, `public/queue-monitor.php`) shows how fast
+messages are going out right now, without reading or writing the database for it. Platform admins only.
+
+Code: `app/SendMeter.php`. No migration, setting, container, scheduled job or API route.
+
+## What it shows
+
+Refreshed every 2 seconds while the tab is visible, in total, per gateway and per kind of send
+(«ارسال انبوه و کمپین‌ها», API, panel, scheduled, …):
+
+| Number | Meaning |
+|---|---|
+| پیام در ثانیه | average of the last 10 finished seconds (one batch answers for hundreds of messages at once, so a single second would jump) |
+| ۶۰ ثانیه / یک ساعت | messages the gateway accepted in that window |
+| امروز | since midnight, in the server's time zone (Tehran) |
+| پذیرفته‌نشده | recipients the gateway refused, or whose request failed or got no answer |
+
+- «ارسال‌شده» means **accepted by the gateway**, not delivered to the handset.
+- Messages are counted, not SMS parts.
+- A message that fails and is retried counts as «پذیرفته‌نشده» on every failed try.
+- Counted: everything sent through an HTTP or SMPP gateway or the legacy backend API. Not counted: Bale, Telegram,
+  voice, LBA and regional bulk, and recipients dropped before any request (blacklist, opt-out, an
+  operator the gateway does not carry, no time left for the request).
+- The counters are for watching. Reports and billing keep using the database and are the source of truth.
+
+## How it works
+
+`send_meter_record()` is called once per answered gateway request, in `gateway_send()` (HTTP),
+`smpp_gateway_send()` and the legacy path of `dispatch_message_raw()` / `system_sms_send()`. It adds to two
+files in `storage/send-meter`, the folder all containers share through the bind mount:
+
+- `<day>.g<gateway id>.bin` (gateway 0 = legacy backend)
+- `<day>.s-<source>.bin`
+
+Each file is a 16-byte header with the day's two totals, then 8 bytes for every second of the day. Counting
+is a locked read-add-write at a known offset; reading a window is one read. A file never exceeds 700 KB,
+whatever the traffic. Files older than yesterday are deleted when a new day's file is created.
+
+Measured on a small VM: about 12 µs per gateway request to count, and 3 ms to build the card from 16 files.
+
+**Database use.** Counting: none. Each refresh of the card: only the panel's ordinary sign-in check (five
+indexed one-row lookups). Gateway names are read at most once every 5 minutes. The queue tables lower on
+the page do query the database, within the limits described in [queue-monitor](queue-monitor.md).
+
+## Limits
+
+- It works for containers on **one server**. A worker on another machine would count into its own folder.
+- Counting never delays a send: if a file is locked for more than 10 ms or cannot be written, that count
+  is skipped. If the card stays at zero while messages go out, check that `storage/send-meter` is writable
+  by the workers and by Apache (`www-data`).
+- Workers count only once they run this code; `deploy.sh` restarts them when `app/` changes.
+- To reset the counters, delete the files in `storage/send-meter`.
+
+## Tests
+
+`tests/Unit/SendMeterTest.php` (windows, midnight, pruning, parallel processes),
+`GatewayDispatchTest::testEveryGatewayRequestIsCountedInTheSendMeter` and
+`GatewayAdminHttpTest::testTheLiveSendSpeedIsForAdminsOnly`.
