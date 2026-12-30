@@ -301,6 +301,7 @@ function system_sms_send(int $senderUserId, string $originator, array $destinati
     if ($ok && is_array($rows)) {
         foreach ($rows as $row) if (is_array($row) && (($row['status'] ?? '') === 'sent')) $sent++;
     }
+    send_meter_record(SEND_METER_LEGACY_GATEWAY, $sent, $total - $sent);
     return ['ok' => $sent > 0, 'sent' => $sent, 'total' => $total, 'http' => $http];
 }
 
@@ -425,7 +426,9 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
     // The configured-gateway path (docs/sms-gateway-connectors.md). Returns null when the gateway
     // transport is switched off or no gateway is configured for this route, in which case the legacy
     // client below runs exactly as it always has — this seam is additive, and the default is legacy.
-    $gatewayResult = gateway_send_for_dispatch($user, $originator, $destinations, $content, null, $perDestinationContent, $perDestinationIdempotencyKeys);
+    $meterSource = !$recordTransport ? 'bulk' : $dropChannel['channel']; // only bulk rows skip the transport record
+    $gatewayResult = send_meter_from($meterSource, static fn(): ?array =>
+        gateway_send_for_dispatch($user, $originator, $destinations, $content, null, $perDestinationContent, $perDestinationIdempotencyKeys));
     if ($gatewayResult !== null) {
         // Who a later "11" on a shared line is charged to (app/LineOptoutCharges.php); no-op while no gateway charges it.
         line_optout_remember_sender((int)($user['id'] ?? 0), $originator, array_map('strval', $gatewayResult['sent'] ?? []));
@@ -457,6 +460,7 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
     $err     = $apiResult['error'];
 
     if (!$reached) {
+        send_meter_from($meterSource, static fn() => send_meter_record(SEND_METER_LEGACY_GATEWAY, 0, $total));
         // Phase 8 (Invariant E, STEP 16): no longer writes fallback rows into outbound_message (a
         // backend-owned table) — recorded in ELLSMS's own ellsms_message_attempts instead, so the
         // attempt stays locally visible (cron/jobs-status.php) without fabricating backend history.
@@ -514,6 +518,7 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
         }
     }
     $allOk = $sentCount === $total;
+    send_meter_from($meterSource, static fn() => send_meter_record(SEND_METER_LEGACY_GATEWAY, $sentCount, $total - $sentCount));
 
     Logger::log($allOk ? 'info' : ($sentCount > 0 ? 'warning' : 'error'), 'sms.send.completed', [
         'user_id' => $user['id'] ?? null,

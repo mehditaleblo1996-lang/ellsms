@@ -105,6 +105,20 @@ final class GatewayAdminHttpTest extends TestCase
 
     /* ================= tests ================= */
 
+    /** «سرعت ارسال لحظه‌ای» on /admin/queue/monitor (docs/send-meter.md). */
+    public function testTheLiveSendSpeedIsForAdminsOnly(): void
+    {
+        send_meter_from('bulk', static fn() => send_meter_record(987654, 1234, 0, time() - 2));
+
+        $page = $this->request('GET', '/queue-monitor.php', $this->sessionFor($this->adminId));
+        $this->assertStringContainsString('data-lazy-part="speed"', $page['body']);
+        $part = $this->request('GET', '/queue-monitor.php?_part=speed', $this->sessionFor($this->adminId));
+        $this->assertSame(200, $part['code']);
+        $this->assertStringContainsString('درگاه #987654', $part['body']);
+        $this->assertStringContainsString('ارسال انبوه و کمپین‌ها', $part['body']);
+        $this->assertSame(403, $this->request('GET', '/queue-monitor.php?_part=speed', $this->sessionFor($this->customerId))['code']);
+    }
+
     public function testAPlatformAdminCanOpenTheGatewayPage(): void
     {
         $response = $this->request('GET', '/sms-gateways.php', $this->sessionFor($this->adminId));

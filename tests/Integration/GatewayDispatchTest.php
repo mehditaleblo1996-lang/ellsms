@@ -339,4 +339,25 @@ final class GatewayDispatchTest extends IntegrationTestCase
         $this->assertSame(2, $result[3]);
         $this->assertSame(['989121234567'], $result[6], 'WHICH destinations sent drives settlement, not merely how many');
     }
+
+    /** The live send counter (app/SendMeter.php) sees every gateway request, by gateway and by source. */
+    public function testEveryGatewayRequestIsCountedInTheSendMeter(): void {
+        $GLOBALS['__send_meter_dir'] = $dir = sys_get_temp_dir() . '/ellsms-send-meter-' . bin2hex(random_bytes(6));
+        try {
+            $gatewayId = $this->makeGateway('gw_meter', '/gw/partial');
+            $this->makeRoute($gatewayId);
+            dispatch_message_raw($this->actor(), $this->sender, ['989121234567', '989120001111'], 'meter');
+            // Bulk items are the sends that keep their own transport record ($recordTransport false).
+            dispatch_message_raw($this->actor(), $this->sender, ['989121234568'], 'meter', null, false);
+
+            $snap = send_meter_snapshot(time() + 1);
+            $this->assertSame([2, 1], [$snap['gateways'][$gatewayId]['today'], $snap['gateways'][$gatewayId]['today_refused']]);
+            $this->assertSame(1, $snap['sources']['panel']['today']);
+            $this->assertSame(1, $snap['sources']['bulk']['today']);
+        } finally {
+            unset($GLOBALS['__send_meter_dir']);
+            foreach (glob($dir . '/*') ?: [] as $file) unlink($file);
+            @rmdir($dir);
+        }
+    }
 }

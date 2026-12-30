@@ -778,6 +778,12 @@ queue, unknown outcomes and refusals are alerted on Telegram. Migrations
 `2027_01_05_gateway_send_limits.sql`. See
 [`docs/api-async-send.fa.md`](docs/api-async-send.fa.md).
 
+**Live send speed (سرعت ارسال لحظه‌ای).** The top card of «مانیتورینگ صف‌ها» (`/admin/queue/monitor`, admins
+only) shows how many messages per second are going out now, and the last minute, hour and today, per gateway
+and per kind of send, refreshed every 2 seconds. Sending counts into small files in `storage/send-meter`, so
+neither counting nor watching queries the message tables. No API route, no migration, no setting. See
+[`docs/send-meter.md`](docs/send-meter.md).
+
 **Per-line MO / delivery-report forwarding.** Separately from webhooks, every line can call the
 customer's own `http(s)` URL template — Vesal-compatible `${originator}`/`${content}`/`${status}`/
 `${dl_time}` placeholders — for each message received on it and each final delivery report of a
@@ -974,6 +980,7 @@ updated in the same change** — see `CLAUDE.md`.
 [failed-resend](docs/failed-resend.md) ·
 [onetomany-sends](docs/onetomany-sends.md) ·
 [queue-monitor](docs/queue-monitor.md) ·
+[send-meter](docs/send-meter.md) ·
 [bulk-archive-workflow](docs/bulk-archive-workflow.md) ·
 [prohibited-words](docs/prohibited-words.md) ·
 [line-optouts](docs/line-optouts.md) ·
