@@ -93,6 +93,31 @@ final class SendMeterTest extends TestCase
         self::assertSame([3], array_keys(send_meter_snapshot($now)['gateways']));
     }
 
+    public function testGaugeAndTrendChart(): void
+    {
+        require_once dirname(__DIR__, 2) . '/app/views/meter-charts.php';
+        $now = strtotime('2026-12-30 14:00:00');
+        send_meter_record(1, 500, 0, $now - 1200);  // the hour's peak: 50 per second, older than the chart
+        send_meter_record(1, 100, 0, $now - 5);     // now: 10 per second
+        send_meter_record(2, 100, 0, $now - 8);     // the same ten seconds, another gateway
+        $total = send_meter_snapshot($now)['total'];
+
+        $gauge = meter_gauge_html('send', $total, 'پیام در ثانیه');
+        self::assertStringContainsString('data-value="40"', $gauge);
+        self::assertStringContainsString('اوج یک ساعت گذشته: ۵۰', $gauge);
+
+        preg_match('/data-points="([^"]+)"/', meter_chart_html('send', $total, $now, 'پیام در ثانیه'), $m);
+        $points = json_decode(html_entity_decode($m[1]), true);
+        self::assertCount(60, $points);
+        self::assertSame(['t' => '۱۳:۵۹:۵۰', 'v' => '۲۰', 'y' => 0], $points[59]);
+        self::assertSame('۰', $points[0]['v']);
+
+        $empty = send_meter_empty_row();
+        self::assertStringContainsString('data-value="0"', meter_gauge_html('send', $empty, 'x'));
+        self::assertStringContainsString('0,100', meter_chart_html('send', $empty, $now, 'x'));
+        self::assertSame([1.0, 5.0, 500.0, 1000.0], array_map('meter_chart_top', [0.0, 3.2, 500.0, 501.0]));
+    }
+
     public function testNothingRecordedAndAnUnwritableFolder(): void
     {
         self::assertSame(0, send_meter_snapshot()['total']['today']);

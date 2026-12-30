@@ -6,6 +6,15 @@ or writing the database for it. Platform admins only.
 
 Code: `app/SendMeter.php`, `app/StateMeter.php`. No migration, setting, container, scheduled job or API route.
 
+## Gauge and trend
+
+Both cards start with the same two pictures (`app/views/meter-charts.php`, plain SVG, no library):
+
+- **Gauge**: the speed now. Its full scale is the highest ten-second speed of the last hour, printed under it, so
+  a full gauge means «as fast as it has been in the last hour», not the capacity of the system.
+- **«روند ۱۰ دقیقه‌ی گذشته»**: the speed of each finished ten seconds of the clock, with the value and time of a
+  point under the pointer or finger. The scale on the left follows the highest point shown.
+
 ## «سرعت ارسال لحظه‌ای»
 
 Refreshed every 2 seconds while the tab is visible, in total, per gateway and per kind of send
