@@ -800,7 +800,7 @@ queue, unknown outcomes and refusals are alerted on Telegram. Migrations
 
 **Live send speed (سرعت ارسال لحظه‌ای).** The top card of «مانیتورینگ صف‌ها» (`/admin/queue/monitor`, admins
 only) shows how many messages per second are going out now, and the last minute, hour and today, per gateway
-and per kind of send, refreshed every 2 seconds. The card under it, «استعلام وضعیت لحظه‌ای», does the same for the
+and per kind of send, refreshed every 2 seconds. Each card has a gauge and a ten-minute trend chart. The card under it, «استعلام وضعیت لحظه‌ای», does the same for the
 API's message state requests: per route, the busiest customers, errors and the average answer time. Both count into small files in `storage/send-meter`, so
 neither counting nor watching queries the message tables. No new API route, no migration, no setting. See
 [`docs/send-meter.md`](docs/send-meter.md).

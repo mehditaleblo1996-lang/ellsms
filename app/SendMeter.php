@@ -116,8 +116,9 @@ function send_meter_slots(string $path, int $from, int $to): array {
     return array_values(unpack('V*', $raw));
 }
 
+/** 'buckets': the last hour's accepted count per ten seconds of the clock, keyed by unix time / 10; empty ones are absent. */
 function send_meter_empty_row(): array {
-    return ['rate' => 0.0, 'minute' => 0, 'minute_refused' => 0, 'hour' => 0, 'hour_refused' => 0, 'today' => 0, 'today_refused' => 0, 'last_at' => null];
+    return ['rate' => 0.0, 'minute' => 0, 'minute_refused' => 0, 'hour' => 0, 'hour_refused' => 0, 'today' => 0, 'today_refused' => 0, 'last_at' => null, 'buckets' => []];
 }
 
 /**
@@ -163,6 +164,8 @@ function send_meter_rows(int $now, string $keys): array {
                 }
                 if ($at > $end - SEND_METER_RATE_SECONDS) $row['rate'] += $accepted / SEND_METER_RATE_SECONDS;
                 $row['last_at'] = max($row['last_at'] ?? 0, $at);
+                $bucket = intdiv($at, SEND_METER_RATE_SECONDS);
+                $row['buckets'][$bucket] = ($row['buckets'][$bucket] ?? 0) + $accepted;
             }
             $rows[$key] = $row;
         }
@@ -175,6 +178,8 @@ function send_meter_total(array $rows): array {
     $total = send_meter_empty_row();
     foreach ($rows as $row) {
         $last = max($total['last_at'] ?? 0, $row['last_at'] ?? 0);
+        foreach ($row['buckets'] as $bucket => $count) $total['buckets'][$bucket] = ($total['buckets'][$bucket] ?? 0) + $count;
+        unset($row['buckets']);
         foreach ($row as $field => $value) $total[$field] += $value;
         $total['last_at'] = $last > 0 ? $last : null;
     }
