@@ -487,6 +487,7 @@ before). Measured the same way, 1 ms added between the web server and the databa
   a session file behind, and PHP's cleanup of that directory (one request in 100) held up the request it ran in.
 - `cron/perf-state-api.php` measures a running server with the newest messages of one API key. It only reads;
   `docker compose exec -T -e ELLSMS_API_KEY app php cron/perf-state-api.php` (options at the top of the file).
+  `--csv=FILE` takes the ids from saved `POST /messages` answers, `--ramp` looks for the most the server answers.
 - `tests/Integration/ApiStateSpeedTest.php` fails when a request goes over this budget.
 
 **How the rows are found.** Read-only. A `/messages` send made since
