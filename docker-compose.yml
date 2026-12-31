@@ -64,6 +64,8 @@ services:
       # #46 — SMPP gateways send through the smpp-bridge container (panel: monitoring, test, reconnect).
       SMPP_BRIDGE_URL: ${SMPP_BRIDGE_URL:-http://smpp-bridge:8090}
       SMPP_BRIDGE_TOKEN: ${SMPP_BRIDGE_TOKEN:-}
+      # «گزارش شماره‌های فرستنده» (docs/sender-report.md).
+      SENDER_REPORT_CACHE_SECONDS: ${SENDER_REPORT_CACHE_SECONDS:-300}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
       # The admin's daily Telegram report (docs/daily-report.md): sent by the scheduler (which reads
       # the whole .env); shown and test-sent from /admin/alerts here.

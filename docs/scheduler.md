@@ -77,7 +77,7 @@ checks each new request's size, then stages and prices it a few batches at a tim
 indexed `SELECT` when idle.
 
 The `report-summary-worker` container (`cron/report-summary-worker.php`) also builds, every pass, the
-daily summary behind the operator report and the status report (`ellsms_operator_report_daily`,
+daily summary behind the operator report, the status report and the sender report (`docs/sender-report.md`) (`ellsms_operator_report_daily`,
 `operator_report_worker_pass()`): today and yesterday every `OPERATOR_REPORT_FRESH_SECONDS` (300), the
 last week hourly, the last five weeks daily, never-built days back to `OPERATOR_REPORT_BACKFILL_DAYS`
 (400) newest first, `OPERATOR_REPORT_PASS_SECONDS` (40) per pass. Each day now carries the send channel
