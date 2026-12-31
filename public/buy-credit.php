@@ -223,6 +223,7 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
       <span>اعتبار فعلی شما</span>
       <strong><?= to_persian_digits(number_format((int)$me['credit'])) ?> <small>ریال</small></strong>
     </div>
+    <?php if (is_admin() || menu_access_allows($me, 'financial_log')): ?><p class="hint"><a href="/usage.php">ریز مصرف این ماه و ماه‌های قبل</a></p><?php endif; ?>
     <dl class="pay-lines">
       <div><dt>تعداد پیامک</dt><dd id="countOut">۰</dd></div>
       <div><dt>تعرفه‌ی همراه اول</dt><dd><?= $unitPrice !== null ? to_persian_digits(credit_purchase_format_unit($unitPrice)) . ' ریال' : '—' ?></dd></div>

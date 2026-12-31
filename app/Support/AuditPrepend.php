@@ -111,6 +111,7 @@ if (PHP_SAPI !== 'cli' && basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) 
                 '/payment-receipt.php' => '/billing/receipt',
                 '/financial-log.php' => '/billing/history',
                 '/statement.php' => '/billing/statement',
+                '/usage.php' => '/billing/usage',
                 '/my-tariff.php' => '/billing/my-tariff',
                 '/my-numbers.php' => '/billing/numbers',
                 '/credit-status.php' => '/billing/credit/status',

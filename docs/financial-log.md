@@ -11,7 +11,8 @@ Code: `app/FinancialLog.php` (queries, labels), `public/financial-log.php` (page
 The same ledger, one Jalali month at a time with opening and closing balances, totals by type,
 messages per operator and a PDF, is **«صورت‌حساب ماهانه»** (`/billing/statement`,
 [`statement.md`](statement.md)); each message's own charge and refund is in its detail drawer
-([`message-cost.md`](message-cost.md)).
+([`message-cost.md`](message-cost.md)). What a month was spent on, per service, is **«ریز مصرف»**
+(`/billing/usage`, [`usage.md`](usage.md)).
 
 ## «مدیریت اعتبار» — charging a customer (admins)
 
