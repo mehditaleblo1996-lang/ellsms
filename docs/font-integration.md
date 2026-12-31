@@ -171,10 +171,9 @@ remain exactly as they were. Vazirmatn is a Persian-first family, so RTL shaping
 
 ## Deliberately not changed
 
-`app/maintenance.php` and `app/Support/ErrorHandler.php` emit self-contained HTML with inline
-`font-family: Tahoma, Arial, sans-serif` and link **no** stylesheet. That is correct: these pages
-must render when the application is degraded or erroring, so giving them a webfont dependency would
-be a regression. Their inline Tahoma *is* the fallback stack.
+The error and maintenance pages (`app/Support/ErrorPage.php`, [error-pages.md](error-pages.md)) keep their
+CSS inline and link only `fonts.css`. They must render when the application is degraded, so they do not
+depend on it: if the file does not load, the inline stack falls back to Tahoma.
 
 ## Performance & security
 

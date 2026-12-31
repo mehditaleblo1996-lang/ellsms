@@ -22,8 +22,7 @@ $me = require_login();
 $documentId = (int)($_GET['id'] ?? 0);
 $document = profile_document_find($documentId);
 if ($document === null) {
-    http_response_code(404);
-    exit('مدرک یافت نشد.');
+    error_page(404, 'مدرک یافت نشد.');
 }
 
 // While impersonating, is_admin() is already false (the effective user is the customer), so this
@@ -44,16 +43,14 @@ if (!$allowed) {
         'document_id' => $documentId, 'effective_user_id' => $me['id'],
         'impersonator_user_id' => is_impersonating() ? real_actor_user_id() : null,
     ]);
-    http_response_code(404);
-    exit('مدرک یافت نشد.');
+    error_page(404, 'مدرک یافت نشد.');
 }
 
 $path = profile_document_path((string)$document['storage_key']);
 if ($path === null) {
     // Metadata without a file — a real operational fault, surfaced by profile-integrity-check.
     Logger::error('profile.document_file_missing', ['document_id' => $documentId, 'storage_key' => $document['storage_key']]);
-    http_response_code(404);
-    exit('فایل این مدرک در دسترس نیست.');
+    error_page(404, 'فایل این مدرک در دسترس نیست.');
 }
 
 $mime = (string)$document['mime_type'];

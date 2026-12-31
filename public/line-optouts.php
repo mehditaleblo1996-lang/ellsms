@@ -14,8 +14,7 @@ $active = 'line_optouts';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     if (!is_admin()) {
-        http_response_code(403);
-        exit('فقط مدیر سامانه می‌تواند لغو عضویت‌ها را تغییر دهد.');
+        error_page(403, 'فقط مدیر سامانه می‌تواند لغو عضویت‌ها را تغییر دهد.');
     }
     $do = (string)($_POST['do'] ?? '');
     if ($do === 'add') {

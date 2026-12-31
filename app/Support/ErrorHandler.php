@@ -23,7 +23,8 @@
  *    the same as ELLSMS losing the ability to investigate it.
  *
  * Deliberately dependency-free: no calls to db(), current_user(), e(),
- * or any app/views template. This has to keep working even when the
+ * or any app/views template (the page itself is ErrorPage's, which
+ * keeps the same rule). This has to keep working even when the
  * failure IS the database connection itself, or when bootstrap.php
  * hasn't finished loading yet.
  */
@@ -199,36 +200,6 @@ final class ErrorHandler
             }
         }
 
-        echo self::renderHtml($safeMessage, $debug ? $detail : null, $requestId);
-    }
-
-    private static function renderHtml(string $safeMessage, ?string $detail, ?string $requestId): string
-    {
-        $esc = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-
-        $requestIdBlock = $requestId !== null
-            ? '<p style="margin:14px 0 0;color:#888;font-size:12px" dir="ltr">Request ID: ' . $esc($requestId) . '</p>'
-            : '';
-
-        $detailBlock = '';
-        if ($detail !== null) {
-            $detailBlock = '<pre style="text-align:left;direction:ltr;white-space:pre-wrap;'
-                . 'background:#1e1e1e;color:#f2f2f2;padding:14px;border-radius:8px;'
-                . 'font-size:13px;overflow:auto;max-height:50vh;margin-top:16px">'
-                . $esc($detail) . '</pre>';
-        }
-
-        return '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
-            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            . '<title>خطا — داتیس رایان گستر ایرانیان</title></head>'
-            . '<body style="font-family:Tahoma,Arial,sans-serif;background:#f6f7f9;'
-            . 'display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0">'
-            . '<main style="background:#fff;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.08);'
-            . 'padding:32px;max-width:640px;width:90%;text-align:center">'
-            . '<h1 style="margin:0 0 12px;font-size:20px;color:#c0392b">مشکلی پیش آمد</h1>'
-            . '<p style="margin:0;color:#333">' . $esc($safeMessage) . '</p>'
-            . $requestIdBlock
-            . $detailBlock
-            . '</main></body></html>';
+        echo ErrorPage::html($status, $safeMessage, ['request_id' => $requestId, 'detail' => $debug ? $detail : null]);
     }
 }

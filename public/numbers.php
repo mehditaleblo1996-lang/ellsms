@@ -16,8 +16,7 @@ if (isset($_GET['commitment'])) {
         $path = number_commitment_path(($f = $st->fetchColumn()) === false ? null : $f);
     }
     if ($path === null) {
-        http_response_code(404);
-        exit('فایلی برای این شماره ثبت نشده است.');
+        error_page(404, 'فایلی برای این شماره ثبت نشده است.');
     }
     $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
     $mimeByExt = ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'pdf' => 'application/pdf'];
@@ -42,8 +41,7 @@ if (isset($_GET['bulk_report'])) {
     $name = (string)($_SESSION['number_bulk_report']['file'] ?? '');
     $path = APP_ROOT . '/storage/imports/' . $name;
     if ($name === '' || $name !== (string)$_GET['bulk_report'] || !preg_match('/^numbers-add-[0-9a-f]{16}\.csv$/', $name) || !is_file($path)) {
-        http_response_code(404);
-        exit('گزارشی برای دانلود پیدا نشد.');
+        error_page(404, 'گزارشی برای دانلود پیدا نشد.');
     }
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="numbers-add-result.csv"');

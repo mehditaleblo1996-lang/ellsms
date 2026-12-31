@@ -693,6 +693,10 @@ The panel now has a real mobile navigation drawer instead of stacking the entire
 - **درباره ما** (`/about`, `public/about.php`) — the company page: intro with an animated, layered hub of the five service areas around the brand core (radar dial, comets, curved beams with data packets, pointer parallax; the services light up in turn and each tile links to its card), «از پیامک، تا سبد کامل خدمات فناوری», the five service areas (پیامک، خدمات ابری، هوش مصنوعی، فناوری اطلاعات، تلفن و ارتباطات سازمانی), the trust of large organizations, mission and vision, and the core values, each with animated CSS/SVG icons and a sticky section bar. It is in the site nav as «درباره ما» with an icon submenu of those sections, and in both footers. Fixed HTML, no table or setting; styles in `public/assets/css/about.css`. See [`docs/about.md`](docs/about.md).
 - **تماس با ما** (`/contact.php`) — shows an address/phone block from Settings → تماس با ما (hidden entirely if never configured) plus a ticket form. Submitting the form doesn't write to a table — `app/telegram.php` relays it as a chat message to a Telegram bot via the official `sendMessage` endpoint, using a Bot Token + Chat ID configured the same `.env`-with-Settings-override pattern as ZarinPal (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`). Create the bot with `@BotFather`.
 
+## Error pages (صفحه‌های خطا)
+
+Every error (404 «اینجا هیچی نیست», 403, 500, 503 maintenance and the rest) shows one designed page: a sent message with the status code and an empty reply bubble. Apache's own errors reach it through `ErrorDocument` → `public/error.php`; pages of the app call `error_page($status, $message)`; `ErrorHandler` and maintenance mode render the same page. Scripts and API clients get plain text or JSON instead. No migration or setting; the `app` image has to be rebuilt once for the Apache part. The external nginx needs its own static page for when the panel's server is down (`ops/nginx/`, installed by hand). See [`docs/error-pages.md`](docs/error-pages.md).
+
 ## Legacy-style URL send API
 
 `GET`/`POST /sms/url_send.html?username=...&password=...&originator=...&destination=...&content=...` — a single-message send endpoint shaped like the URL API a lot of other Iranian SMS panels already expose, so an integration written against one of those can point at ELLSMS with just a URL change. Authentication is the request's own `username`/`password` against the shared `user_` table (same check as logging into the panel, including requiring `ellsms_meta.panel_access`) — it does **not** use the browser session/cookie, every request stands alone. Sending itself goes through the exact same `dispatch_message()` as the regular Send page, so credit accounting, transport choice (gateway or legacy API) and send records are identical to a normal panel send.
@@ -923,6 +927,7 @@ updated in the same change** — see `CLAUDE.md`.
 [database-migrations](docs/database-migrations.md) ·
 [remote-db](docs/remote-db.md) ·
 [font-integration](docs/font-integration.md) ·
+[error-pages](docs/error-pages.md) ·
 [panel-ui-review](docs/panel-ui-review.md)
 
 **Sending & gateways**

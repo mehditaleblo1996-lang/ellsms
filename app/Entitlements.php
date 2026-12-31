@@ -497,14 +497,12 @@ function require_entitlement(int $organizationId, string $entitlementKey): void 
     if (organization_has_entitlement($organizationId, $entitlementKey)) {
         return;
     }
-    http_response_code(403);
     Logger::warning('billing.entitlement.denied', ['organization_id' => $organizationId, 'entitlement_key' => $entitlementKey]);
     Metrics::increment('billing.entitlement.denied', 1, ['entitlement_key' => $entitlementKey]);
     $ctx = entitlement_context($organizationId);
-    echo !$ctx['serviceable']
+    error_page(403, !$ctx['serviceable']
         ? 'اشتراک سازمان شما فعال نیست. برای ادامه‌ی استفاده، وضعیت اشتراک را بررسی کنید.'
-        : 'این قابلیت در پلن فعلی سازمان شما موجود نیست. برای استفاده، پلن خود را ارتقا دهید.';
-    exit;
+        : 'این قابلیت در پلن فعلی سازمان شما موجود نیست. برای استفاده، پلن خود را ارتقا دهید.');
 }
 
 /** True if paid capabilities currently work for this organization (STEP 12) — false for suspended/cancelled/expired. */

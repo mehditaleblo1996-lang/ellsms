@@ -112,23 +112,19 @@ function reseller_can(array $ctx, string $permission): bool {
 function require_reseller(?string $permission = null): array {
     $me = require_login();
     if (!reseller_panel_available()) {
-        http_response_code(503);
-        exit('پنل نمایندگی هنوز نصب نشده است (مهاجرت 2026_10_24_reseller_panel.sql).');
+        error_page(503, 'پنل نمایندگی هنوز نصب نشده است (مهاجرت 2026_10_24_reseller_panel.sql).');
     }
     $ctx = reseller_context($me);
     if ($ctx === null) {
-        http_response_code(403);
-        exit('۴۰۳ — این بخش فقط برای نمایندگان و کارمندان آن‌هاست.');
+        error_page(403, 'این بخش فقط برای نمایندگان و کارمندان آن‌هاست.');
     }
     // A staff account follows its reseller's own menu access: a reseller whose panel menu the admin
     // closed has no panel for its staff either (the reseller itself is checked by require_login()).
     if ($ctx['staff'] && !menu_access_allows(['id' => $ctx['reseller_id'], 'role' => 'user'], 'subaccounts')) {
-        http_response_code(403);
-        exit('۴۰۳ — دسترسی به پنل نمایندگی برای این حساب فعال نیست.');
+        error_page(403, 'دسترسی به پنل نمایندگی برای این حساب فعال نیست.');
     }
     if ($permission !== null && !reseller_can($ctx, $permission)) {
-        http_response_code(403);
-        exit('۴۰۳ — این بخش برای حساب کارمندی شما فعال نشده است.');
+        error_page(403, 'این بخش برای حساب کارمندی شما فعال نشده است.');
     }
     return [$me, $ctx];
 }
@@ -155,8 +151,7 @@ function reseller_staff_enforce(array $user, ?string $script = null): void {
     if ($staff === null) return;
     $script = basename($script ?? (string)($_SERVER['SCRIPT_NAME'] ?? ''));
     if (!$staff['active']) {
-        http_response_code(403);
-        exit('۴۰۳ — حساب کارمندی شما غیرفعال شده است.');
+        error_page(403, 'حساب کارمندی شما غیرفعال شده است.', ['action' => ['/logout', 'خروج از حساب']]);
     }
     if (str_starts_with($script, 'reseller') || in_array($script, RESELLER_STAFF_ALLOWED_PAGES, true)) {
         if ($script === 'index.php') redirect('/reseller');

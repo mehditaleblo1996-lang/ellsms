@@ -174,10 +174,8 @@ function current_organization(): ?array {
 function require_organization(): array {
     $org = current_organization();
     if (!$org) {
-        http_response_code(403);
         Logger::warning('tenant.no_active_organization', ['user_id' => current_user()['id'] ?? null]);
-        echo 'دسترسی به سازمانی یافت نشد. لطفاً با پشتیبانی تماس بگیرید یا سازمان خود را انتخاب کنید.';
-        exit;
+        error_page(403, 'دسترسی به سازمانی یافت نشد. لطفاً با پشتیبانی تماس بگیرید یا سازمان خود را انتخاب کنید.');
     }
     return $org;
 }
@@ -191,10 +189,8 @@ function require_organization(): array {
 function require_active_organization(): array {
     $org = require_organization();
     if ($org['organization_status'] === 'suspended') {
-        http_response_code(403);
         Logger::warning('tenant.suspended_organization_blocked', ['organization_id' => $org['organization_id']]);
-        echo 'این سازمان معلق شده است. ارسال و عملیات مالی جدید تا رفع تعلیق امکان‌پذیر نیست.';
-        exit;
+        error_page(403, 'این سازمان معلق شده است. ارسال و عملیات مالی جدید تا رفع تعلیق امکان‌پذیر نیست.');
     }
     return $org;
 }

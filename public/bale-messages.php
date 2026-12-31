@@ -11,8 +11,7 @@ $active = 'bale';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     if (!is_admin()) {
-        http_response_code(403);
-        exit('فقط مدیر سامانه می‌تواند تنظیمات بله را تغییر دهد.');
+        error_page(403, 'فقط مدیر سامانه می‌تواند تنظیمات بله را تغییر دهد.');
     }
     $baseUrl = trim((string)($_POST['bale_base_url'] ?? ''));
     $botId = preg_replace('/\D/', '', from_persian_digits((string)($_POST['bale_bot_id'] ?? ''))) ?? '';

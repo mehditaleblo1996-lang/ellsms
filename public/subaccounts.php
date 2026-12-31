@@ -27,8 +27,7 @@ if ($me['role'] === 'admin') {
 // A reseller has its own panel (app/ResellerPanel.php); this page keeps working and points there.
 $resellerPanelLink = $myAccount['customer_type'] === 'reseller' && reseller_panel_available();
 if (!$available || (!customer_can_have_children($myAccount) && $childIds === [])) {
-    http_response_code(403);
-    exit('۴۰۳ — حساب شما نماینده یا سازمان نیست و زیرمجموعه ندارد.');
+    error_page(403, 'حساب شما نماینده یا سازمان نیست و زیرمجموعه ندارد.');
 }
 
 /** Resolves a posted/queried child id to one of MY direct children, or null. */

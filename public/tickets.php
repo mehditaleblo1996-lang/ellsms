@@ -31,8 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($do === 'reply' && $ticketId) {
         $ticket = ticket_find($ticketId);
         if (!$ticket || (!is_admin() && (int)$ticket['user_id'] !== (int)$me['id'])) {
-            http_response_code(403);
-            exit('اجازه‌ی دسترسی به این تیکت را ندارید.');
+            error_page(403, 'اجازه‌ی دسترسی به این تیکت را ندارید.');
         }
         $body = trim($_POST['body'] ?? '');
         if ($body === '') {
@@ -47,8 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($do === 'status' && $ticketId) {
         if (!is_admin()) {
-            http_response_code(403);
-            exit('این عملیات فقط برای مدیران مجاز است.');
+            error_page(403, 'این عملیات فقط برای مدیران مجاز است.');
         }
         ticket_set_status($ticketId, $_POST['status'] ?? '');
         audit((int)$me['id'], 'ticket.status', "#{$ticketId} -> " . ($_POST['status'] ?? ''));
@@ -62,8 +60,7 @@ $statusFa = ['open' => 'باز', 'answered' => 'پاسخ‌داده‌شده', '
 if ($ticketId) {
     $ticket = ticket_find($ticketId);
     if (!$ticket || (!is_admin() && (int)$ticket['user_id'] !== (int)$me['id'])) {
-        http_response_code(403);
-        exit('اجازه‌ی دسترسی به این تیکت را ندارید.');
+        error_page(403, 'اجازه‌ی دسترسی به این تیکت را ندارید.');
     }
     $replies = ticket_replies($ticketId);
     require __DIR__ . '/../app/views/header.php';
