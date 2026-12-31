@@ -119,6 +119,16 @@ function backend_update_user_password(int $userId, string $passwordHash): void {
     db()->prepare('UPDATE user_ SET password = ? WHERE id = ?')->execute([$passwordHash, $userId]);
 }
 
+/** Same 98912… form the accounts are created with (backend_create_account()). Only account_mobile_set() calls it. */
+function backend_update_user_mobile(int $userId, string $mobile): void {
+    db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute([$mobile, $userId]);
+}
+
+/** Only email_change_by_admin() calls it. The central schema may refuse an address another account has (SQLSTATE 23000). */
+function backend_update_user_email(int $userId, string $email): void {
+    db()->prepare('UPDATE user_ SET email = ? WHERE id = ?')->execute([$email, $userId]);
+}
+
 function backend_find_user_id_by_username(string $username, bool $requireActive = false): ?int {
     $sql = 'SELECT id FROM user_ WHERE username = ? AND deleted = 0' . ($requireActive ? ' AND active = 1' : '');
     $st = db()->prepare($sql);
@@ -135,6 +145,28 @@ function backend_usernames_by_ids(array $userIds): array {
     $st->execute($ids);
     $out = [];
     foreach ($st->fetchAll() as $row) $out[(int)$row['id']] = $row['username'];
+    return $out;
+}
+
+/**
+ * The accounts whose mobile is one of $mobiles (any written form), deleted ones left out.
+ *
+ * @return array<string, array<int,string>> normalized mobile => [user id => username]
+ */
+function backend_usernames_by_mobiles(array $mobiles): array {
+    $forms = [];
+    foreach ($mobiles as $mobile) {
+        $n = normalize_msisdn((string)$mobile);
+        if ($n === null) continue;
+        $local = str_starts_with($n, '98') ? substr($n, 2) : $n;
+        array_push($forms, $n, '+' . $n, '00' . $n, '0' . $local, $local);
+    }
+    $forms = array_values(array_unique($forms));
+    if (!$forms) return [];
+    $st = db()->prepare('SELECT id, username, mobile FROM user_ WHERE deleted = 0 AND mobile IN (' . implode(',', array_fill(0, count($forms), '?')) . ') ORDER BY id');
+    $st->execute($forms);
+    $out = [];
+    foreach ($st->fetchAll() as $row) $out[normalize_msisdn((string)$row['mobile']) ?? ''][(int)$row['id']] = (string)$row['username'];
     return $out;
 }
 

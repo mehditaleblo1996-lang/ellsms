@@ -101,7 +101,7 @@ if (lazy_part_begin('report')) {
         <?php foreach (CUSTOMER_COUNTS_SENT_COLUMNS as $k): ?>
         <td class="num<?= $k === 'interactive' ? ' cc-count' : '' ?><?= str_ends_with($k, '_parts') ? ' cc-parts' : '' ?>" data-v="<?= (int)$r[$k] ?>"><?= operator_report_num($r[$k]) ?></td>
         <?php endforeach; ?>
-        <td><a class="icon-button report-eye" href="/reports.php?<?= e(http_build_query(['user_id' => $r['user_id']] + $dateQuery)) ?>" title="پیام‌های ارسالی این مشتری" aria-label="پیام‌های ارسالی <?= e($r['name']) ?>"><?= panel_icon('eye') ?></a></td>
+        <td><a class="icon-button report-eye" href="/reports.php?<?= e(http_build_query(['user_id' => report_user_param((int)$r['user_id'])] + $dateQuery)) ?>" title="پیام‌های ارسالی این مشتری" aria-label="پیام‌های ارسالی <?= e($r['name']) ?>"><?= panel_icon('eye') ?></a></td>
       </tr>
     <?php endforeach; ?>
     <?php if (!$rows): ?>

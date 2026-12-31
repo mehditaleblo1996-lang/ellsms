@@ -95,6 +95,9 @@ if (!$showDelivery) {
       <?= $field('گیرنده', $text($m['destination_display'], 'msisdn')) ?>
       <?= $field('اپراتور گیرنده', operator_label($m['operator_code'], $m['operator_name'], 18)) ?>
       <?= $field('کاربر', e($m['username']) . ($m['user_full_name'] !== '' ? ' <span class="muted">(' . e($m['user_full_name']) . ')</span>' : '')) ?>
+      <?php if ($isAdmin && $m['for_users'] !== []): ?>
+        <?= $field('برای کاربر', implode(' / ', array_map(static fn(int $id, string $name): string => '<a href="/users.php?edit=' . $id . '">' . e($name) . '</a>', array_keys($m['for_users']), $m['for_users']))) ?>
+      <?php endif; ?>
       <?php if ($isAdmin): ?>
         <?= $field('درگاه', $text($m['gateway_name'])) ?>
         <?= $field('مسیر', $text($m['route_name'])) ?>

@@ -361,6 +361,7 @@ function smpp_gateway_send(array $connector, array $input, ?int $routeId, ?int $
         $lastHttp = $r['http'];
         $tags = ['gateway' => $connector['gateway_code'], 'connector' => 'smpp'];
         if (!$r['ok']) {
+            send_meter_record((int)$connector['gateway_id'], 0, count($chunk));
             Logger::error('gateway.smpp.submit_failed', ['gateway_id' => $connector['gateway_id'], 'http' => $r['http'], 'error' => $r['error'], 'elapsed_ms' => $elapsed, 'not_sent' => !empty($r['not_sent'])]);
             if (!empty($r['not_sent']) || $r['http'] === 503) {
                 // The bridge was not reached, or it does not run this gateway (yet): nothing was submitted.
@@ -376,6 +377,7 @@ function smpp_gateway_send(array $connector, array $input, ?int $routeId, ?int $
             continue;
         }
         $answered = [];
+        $sentBefore = count($sent);
         foreach ((array)($r['data']['results'] ?? []) as $result) {
             $to = (string)($result['recipient'] ?? '');
             if (!in_array($to, $chunk, true)) continue;
@@ -407,6 +409,8 @@ function smpp_gateway_send(array $connector, array $input, ?int $routeId, ?int $
             // A recipient the bridge did not answer for is uncertain, never assumed unsent.
             if (!isset($answered[$to])) $rejected[$to] = 'smpp_no_result';
         }
+        $accepted = count($sent) - $sentBefore;
+        send_meter_record((int)$connector['gateway_id'], $accepted, count($chunk) - $accepted);
         Logger::info('gateway.request_completed', ['gateway_id' => $connector['gateway_id'], 'config_version' => $connector['config_version'], 'connector' => 'smpp', 'recipients' => count($chunk), 'accepted' => count($sent), 'not_sent' => count($notSent), 'elapsed_ms' => $elapsed, 'timeout_ms' => $timeoutMs]);
         Metrics::timing('gateway_request', $elapsed, $tags + ['result' => $sent !== [] ? 'success' : 'failed']);
         Metrics::increment('gateway_send_total', 1, $tags);
@@ -584,21 +588,32 @@ function smpp_mo_destination(string $raw): string {
     return $digits !== '' ? $digits : $raw;
 }
 
+/** A receipt whose message is not found is looked up again for this long (its send may not be recorded yet). */
+const SMPP_RECEIPT_RETRY_SECONDS = 3600;
+/** Lookups of one unmatched receipt before it is given up: at 0, 15, 60, 300, 900 and 3600 seconds. */
+const SMPP_RECEIPT_MAX_LOOKUPS = 6;
+/** Older received messages are kept but not delivered: an auto-reply to a day-old message helps nobody. */
+const SMPP_MO_MAX_AGE_SECONDS = 86400;
+
 /**
- * Applies pending events. A receipt can arrive before the send that produced it has recorded its
- * provider id (the SMSC is fast, the worker commits after the whole batch), so an unmatched receipt is
- * retried with backoff for ~1 hour before it is marked 'unmatched'.
+ * Applies one batch of pending events, oldest first.
  *
- * @return array{processed: int, updated: int, unchanged: int, unmatched: int, retry: int, mo_stored: int}
+ * An SMSC account shared with another system also delivers THAT system's receipts, in volumes far above
+ * our own, so an unmatched receipt must cost next to nothing: a batch is matched with a few indexed
+ * lookups, and one older than SMPP_RECEIPT_RETRY_SECONDS is given up at its first lookup. (Retrying old
+ * ones twenty times, 500 per tick, once left the queue five weeks behind.)
+ *
+ * @return array{selected: int, processed: int, updated: int, unchanged: int, unmatched: int, retry: int, mo_stored: int, mo_stale: int}
  */
-function smpp_events_process_pass(int $limit = 500): array {
-    $stats = ['processed' => 0, 'updated' => 0, 'unchanged' => 0, 'unmatched' => 0, 'retry' => 0, 'mo_stored' => 0];
+function smpp_events_process_pass(int $limit = 2000): array {
+    $stats = ['selected' => 0, 'processed' => 0, 'updated' => 0, 'unchanged' => 0, 'unmatched' => 0, 'retry' => 0, 'mo_stored' => 0, 'mo_stale' => 0];
     $db = db();
     try {
         $st = $db->prepare(
-            'SELECT * FROM ellsms_smpp_events
+            'SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_s FROM ellsms_smpp_events
               WHERE processed_at IS NULL
-                AND created_at <= DATE_SUB(NOW(), INTERVAL LEAST(600, attempts * attempts * 10) SECOND)
+                AND created_at <= DATE_SUB(NOW(), INTERVAL (CASE attempts WHEN 0 THEN 0 WHEN 1 THEN 15 WHEN 2 THEN 60
+                                                            WHEN 3 THEN 300 WHEN 4 THEN 900 ELSE ' . SMPP_RECEIPT_RETRY_SECONDS . ' END) SECOND)
               ORDER BY id LIMIT ' . max(1, $limit)
         );
         $st->execute();
@@ -606,71 +621,146 @@ function smpp_events_process_pass(int $limit = 500): array {
     } catch (PDOException) {
         return $stats; // 2026_10_06_smpp_gateway.sql not applied yet
     }
-    $receiptSettings = [];
+    $stats['selected'] = count($events);
+    $matches = smpp_match_receipts($events);
+    $giveUp = $retry = [];
     foreach ($events as $event) {
+        $isMo = $event['event_type'] === 'mo';
+        if (!$isMo && !isset($matches[(int)$event['id']])) {
+            $final = (int)$event['age_s'] >= SMPP_RECEIPT_RETRY_SECONDS || (int)$event['attempts'] + 1 >= SMPP_RECEIPT_MAX_LOOKUPS;
+            if ($final) $giveUp[] = (int)$event['id']; else $retry[] = (int)$event['id'];
+            continue;
+        }
         // Claim: two status-workers never apply the same event.
         $claim = $db->prepare("UPDATE ellsms_smpp_events SET processed_at = NOW(), result = 'processing' WHERE id = ? AND processed_at IS NULL");
         $claim->execute([$event['id']]);
         if ($claim->rowCount() !== 1) continue;
-        $gatewayId = (int)$event['gateway_id'];
         try {
-            if ($event['event_type'] === 'mo') {
-                $newId = gateway_receive_store($db, $gatewayId, [
-                    'originator' => mb_substr(preg_replace('/\D/', '', (string)$event['source']) ?: (string)$event['source'], 0, 20),
-                    'destination' => mb_substr(smpp_mo_destination((string)$event['destination']), 0, 20),
-                    'content' => (string)$event['content'],
-                    'received_at' => (string)$event['received_at'],
-                    'provider_message_id' => 'smpp-event:' . $event['id'],
-                ]);
-                $result = $newId !== null ? 'stored' : 'duplicate';
-                if ($newId !== null) {
-                    $stats['mo_stored']++;
-                    Metrics::increment('gateway.inbound.stored', 1, ['gateway' => 'smpp:' . $gatewayId]);
-                }
-            } else {
-                if (!isset($receiptSettings[$gatewayId])) {
-                    $row = smpp_connector_row($gatewayId);
-                    $receiptSettings[$gatewayId] = [(string)($row['dlr_id_format'] ?? 'auto'), smpp_dlr_mapping($row['status_mapping_json'] ?? null)];
-                }
-                [$format, $mapping] = $receiptSettings[$gatewayId];
-                $result = smpp_apply_receipt($gatewayId, (string)$event['message_id'], (string)$event['dlr_stat'], $event['done_at'], $format, $mapping);
-                if ($result === 'unmatched' && (int)$event['attempts'] < 20) {
-                    $db->prepare('UPDATE ellsms_smpp_events SET processed_at = NULL, result = NULL, attempts = attempts + 1 WHERE id = ?')->execute([$event['id']]);
-                    $stats['retry']++;
-                    continue;
-                }
-                $stats[$result]++;
-            }
+            $result = $isMo ? smpp_apply_mo($event) : smpp_apply_receipt($event, $matches[(int)$event['id']]);
             $db->prepare('UPDATE ellsms_smpp_events SET result = ? WHERE id = ?')->execute([$result, $event['id']]);
             $stats['processed']++;
+            $key = ['stored' => 'mo_stored', 'stale_mo' => 'mo_stale'][$result] ?? $result;
+            if (isset($stats[$key])) $stats[$key]++;
         } catch (Throwable $t) {
             Logger::error('gateway.smpp.event_failed', ['event_id' => $event['id'], 'exception' => $t]);
             $db->prepare('UPDATE ellsms_smpp_events SET processed_at = NULL, result = NULL, attempts = attempts + 1 WHERE id = ?')->execute([$event['id']]);
         }
     }
+    foreach ([["processed_at = NOW(), result = 'unmatched'", $giveUp, 'unmatched'], ['attempts = attempts + 1', $retry, 'retry']] as [$set, $ids, $key]) {
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            $st = $db->prepare("UPDATE ellsms_smpp_events SET {$set} WHERE processed_at IS NULL AND id IN (" . implode(',', $chunk) . ')');
+            $st->execute();
+            $stats[$key] += $st->rowCount();
+        }
+    }
+    $stats['processed'] += $stats['unmatched'];
     return $stats;
 }
 
-/** @return 'updated'|'unchanged'|'unmatched' */
-function smpp_apply_receipt(int $gatewayId, string $messageId, string $stat, ?string $doneAt, string $format = 'auto', ?array $mapping = null): string {
-    $ids = smpp_message_id_variants($messageId, $format);
-    if ($ids === []) return 'unmatched';
-    $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $rows = [];
-    $st = db()->prepare("SELECT id, delivery_status FROM ellsms_bulk_items WHERE gateway_id = ? AND provider_message_id IN ({$placeholders})");
-    $st->execute(array_merge([$gatewayId], $ids));
-    foreach ($st->fetchAll() as $r) $rows[] = ['bulk_item', (int)$r['id'], $r['delivery_status']];
-    $st = db()->prepare("SELECT id, delivery_status FROM ellsms_message_attempts WHERE gateway_id = ? AND provider_message_id IN ({$placeholders})");
-    $st->execute(array_merge([$gatewayId], $ids));
-    foreach ($st->fetchAll() as $r) $rows[] = ['attempt', (int)$r['id'], $r['delivery_status']];
-    if ($rows === []) return 'unmatched';
-    $next = smpp_dlr_canonical($stat, $mapping);
-    $deliveredAt = $next === 'delivered' ? ($doneAt ?: date('Y-m-d H:i:s')) : null;
+/** Batches back to back while they come back full, for at most $budgetSeconds. Returns the summed stats. */
+function smpp_events_drain(float $budgetSeconds, ?callable $shouldStop = null, int $limit = 2000): array {
+    $deadline = microtime(true) + $budgetSeconds;
+    $total = [];
+    do {
+        $stats = smpp_events_process_pass($limit);
+        foreach ($stats as $key => $n) $total[$key] = ($total[$key] ?? 0) + $n;
+    } while ($stats['selected'] >= $limit && microtime(true) < $deadline && !($shouldStop !== null && $shouldStop()));
+    return $total;
+}
+
+/**
+ * The message rows each receipt belongs to, looked up for the whole batch at once.
+ *
+ * @param list<array> $events ellsms_smpp_events rows; anything but a receipt is ignored
+ * @return array<int, list<array{0: string, 1: int, 2: ?string}>> event id → [source, row id, delivery_status]; no key = not ours
+ */
+function smpp_match_receipts(array $events): array {
+    $wanted = []; // gateway → id variant → event ids
+    foreach ($events as $event) {
+        if ($event['event_type'] !== 'dlr') continue;
+        $gatewayId = (int)$event['gateway_id'];
+        foreach (smpp_message_id_variants((string)$event['message_id'], smpp_receipt_settings($gatewayId)[0]) as $id) {
+            $wanted[$gatewayId][strtolower($id)][(int)$event['id']] = true; // the column compares case-insensitively
+        }
+    }
+    $matches = [];
+    foreach ($wanted as $gatewayId => $byId) {
+        foreach (array_chunk(array_map('strval', array_keys($byId)), 1000) as $ids) {
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            foreach (['bulk_item' => 'ellsms_bulk_items', 'attempt' => 'ellsms_message_attempts'] as $source => $table) {
+                $st = db()->prepare("SELECT id, provider_message_id, delivery_status FROM {$table} WHERE gateway_id = ? AND provider_message_id IN ({$in})");
+                $st->execute([$gatewayId, ...$ids]);
+                foreach ($st->fetchAll() as $row) {
+                    foreach (array_keys($byId[strtolower((string)$row['provider_message_id'])] ?? []) as $eventId) {
+                        $matches[$eventId][$source . $row['id']] = [$source, (int)$row['id'], $row['delivery_status'] !== null ? (string)$row['delivery_status'] : null];
+                    }
+                }
+            }
+        }
+    }
+    return array_map('array_values', $matches);
+}
+
+/** @return array{0: string, 1: array} the gateway's receipt id format and its stat → state mapping, reread every minute */
+function smpp_receipt_settings(int $gatewayId): array {
+    static $cache = [];
+    if (!isset($cache[$gatewayId]) || $cache[$gatewayId][0] < time() - 60) {
+        $row = smpp_connector_row($gatewayId);
+        $cache[$gatewayId] = [time(), [(string)($row['dlr_id_format'] ?? 'auto'), smpp_dlr_mapping($row['status_mapping_json'] ?? null)]];
+    }
+    return $cache[$gatewayId][1];
+}
+
+/**
+ * @param list<array{0: string, 1: int, 2: ?string}> $rows from smpp_match_receipts()
+ * @return 'updated'|'unchanged'
+ */
+function smpp_apply_receipt(array $event, array $rows): string {
+    $stat = (string)$event['dlr_stat'];
+    $next = smpp_dlr_canonical($stat, smpp_receipt_settings((int)$event['gateway_id'])[1]);
+    $deliveredAt = $next === 'delivered' ? ($event['done_at'] ?: date('Y-m-d H:i:s')) : null;
     $changed = false;
     foreach ($rows as [$source, $rowId, $current]) {
-        $changed = gateway_status_record($source, $rowId, $current !== null ? (string)$current : null, $next, $deliveredAt, smpp_dlr_stat_normalize($stat)) || $changed;
+        $changed = gateway_status_record($source, $rowId, $current, $next, $deliveredAt, smpp_dlr_stat_normalize($stat)) || $changed;
     }
     return $changed ? 'updated' : 'unchanged';
+}
+
+/** @return 'stored'|'duplicate'|'stale_mo' stale_mo: the row stays in ellsms_smpp_events, for good */
+function smpp_apply_mo(array $event): string {
+    if ((int)$event['age_s'] >= SMPP_MO_MAX_AGE_SECONDS) return 'stale_mo';
+    $gatewayId = (int)$event['gateway_id'];
+    $newId = gateway_receive_store(db(), $gatewayId, [
+        'originator' => mb_substr(preg_replace('/\D/', '', (string)$event['source']) ?: (string)$event['source'], 0, 20),
+        'destination' => mb_substr(smpp_mo_destination((string)$event['destination']), 0, 20),
+        'content' => (string)$event['content'],
+        'received_at' => (string)$event['received_at'],
+        'provider_message_id' => 'smpp-event:' . $event['id'],
+    ]);
+    if ($newId === null) return 'duplicate';
+    Metrics::increment('gateway.inbound.stored', 1, ['gateway' => 'smpp:' . $gatewayId]);
+    return 'stored';
+}
+
+function smpp_events_retention_days(): int {
+    return max(1, (int)(env('SMPP_EVENTS_RETENTION_DAYS', '2') ?? '2'));
+}
+
+/**
+ * Deletes processed events past the retention, in chunks: a receipt's state is on its message by then, and
+ * an unmatched one belongs to nobody here. Waiting events and undelivered received messages (stale_mo) stay.
+ */
+function smpp_events_prune(int $days, float $budgetSeconds = 600.0, int $chunk = 5000): int {
+    $deadline = microtime(true) + $budgetSeconds;
+    $deleted = 0;
+    do {
+        $st = db()->prepare("DELETE FROM ellsms_smpp_events
+                              WHERE processed_at < DATE_SUB(NOW(), INTERVAL ? DAY) AND (result IS NULL OR result <> 'stale_mo')
+                              ORDER BY processed_at, id LIMIT {$chunk}");
+        $st->execute([$days]);
+        $deleted += $st->rowCount();
+    } while ($st->rowCount() === $chunk && microtime(true) < $deadline);
+    return $deleted;
 }
 
 /* ==========================================================================

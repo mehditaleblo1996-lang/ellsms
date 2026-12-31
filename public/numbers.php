@@ -61,6 +61,16 @@ $listQuery = static function (array $src) use ($filterKeys): array {
     return $out;
 };
 
+// The system account's own line (/admin/system-account) is never a customer's too.
+const SYSTEM_LINE_NOT_FOR_CUSTOMERS = 'این خط مخصوص حساب پیامک سامانه است و به مشتری داده نمی‌شود؛ اول در «حساب پیامک سامانه» خط دیگری انتخاب کنید.';
+$systemLineError = static function (int $numberId): ?string {
+    $line = system_account_dedicated_line();
+    if ($line === null) return null;
+    $st = db()->prepare('SELECT number FROM ellsms_numbers WHERE id = ?');
+    $st->execute([$numberId]);
+    return (string)$st->fetchColumn() === $line ? SYSTEM_LINE_NOT_FOR_CUSTOMERS : null;
+};
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $do = $_POST['do'] ?? '';
@@ -100,6 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $userId = (int)($_POST['user_id'] ?? 0);
         if ($error === null && $userId > 0 && !resolve_ellsms_managed_user($userId)) $error = 'کاربر معتبری انتخاب نشده است.';
+        if ($error === null && $userId > 0 && ($systemLine = system_account_dedicated_line()) !== null
+            && in_array($systemLine, array_map(static fn($n): ?string => normalize_originator((string)$n), $raw), true)) {
+            $error = SYSTEM_LINE_NOT_FOR_CUSTOMERS;
+        }
         if ($error === null) {
             $r = number_bulk_add($raw, [
                 'label'      => mb_substr(trim((string)($_POST['label'] ?? '')), 0, 120),
@@ -262,8 +276,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($do === 'assign') {
         $id = (int)($_POST['id'] ?? 0);
         $userId = (int)($_POST['user_id'] ?? 0);
-        $quotaError = null;
-        if ($userId > 0 && $detailsReady) {
+        $quotaError = $userId > 0 ? $systemLineError($id) : null;
+        if ($quotaError === null && $userId > 0 && $detailsReady) {
             $st = db()->prepare('SELECT bandwidth, status FROM ellsms_numbers WHERE id = ?');
             $st->execute([$id]);
             if ($line = $st->fetch()) $quotaError = number_quota_error($userId, (int)$line['bandwidth'], (string)$line['status'], $id);
@@ -375,6 +389,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', 'شماره‌ی معتبری انتخاب نشده است.');
         } elseif ($userId <= 0 || !resolve_ellsms_managed_user($userId)) {
             flash('error', 'کاربر معتبری انتخاب نشده است.');
+        } elseif (($lineError = $systemLineError($id)) !== null) {
+            flash('error', $lineError);
         } else {
             db()->prepare('INSERT IGNORE INTO ellsms_number_shares (number_id, user_id, created_by) VALUES (?,?,?)')
                ->execute([$id, $userId, (int)$me['id']]);
@@ -535,7 +551,7 @@ if ($editId > 0) {
     }
     $state = $rowState($n);
     $reason = $detailsReady ? number_unsendable_reason_for((string)$n['status'], $n['expires_on']) : null;
-    $isSystemLine = system_default_originator() === (string)$n['number'];
+    $isSystemLine = is_system_line((string)$n['number']);
     $hidden = static fn() => csrf_field() . '<input type="hidden" name="id" value="' . (int)$n['id'] . '"><input type="hidden" name="return_id" value="' . (int)$n['id'] . '">';
     $bypass = (int)($n['bypass_blacklist'] ?? 0) === 1;
     $pinned = $n['gateway_id'] !== null ? (int)$n['gateway_id'] : 0;

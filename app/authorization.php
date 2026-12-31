@@ -50,7 +50,7 @@ function user_legacy_originator(array $user): ?string {
         $raw = $st->fetchColumn();
     }
     $legacy = normalize_originator((string)($raw ?? ''));
-    if ($legacy === null || $legacy === system_default_originator()) return null;
+    if ($legacy === null || is_system_line($legacy)) return null;
     return $legacy;
 }
 

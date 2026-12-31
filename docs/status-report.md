@@ -31,7 +31,7 @@ message count in every main report (see [SMS parts everywhere](#sms-parts-everyw
 | سازمان | (admins) one organization |
 | مشتری ویژه | (admins) every customer, VIP customers only («فقط مشتریان ویژه») or everyone else («بدون مشتریان ویژه») ([vip-customers](vip-customers.md)) |
 | شماره‌های اختصاصی | one or more sender lines — a searchable checklist of the customer's own lines (owned, organization and shared); for an admin the picked user's / organization's lines, else every line |
-| کاربر | one user (an admin: anyone; a customer: a member of their organization) |
+| کاربر | one user (an admin: anyone, or the system account «notification — حساب سامانه» ([system-account](system-account.md)); a customer: a member of their organization) |
 | نوع پیام | the message's language: «فارسی» (Unicode) or «انگلیسی» (all-Latin) |
 | اپراتور | the destination operator; «نامشخص» for numbers no prefix rule recognizes |
 | سال / ماه | a Jalali year (this year by default), optionally one month of it |
@@ -158,7 +158,9 @@ by (operator, encoding, parts), with the send's user, organization, line and cha
 
 ### Messages only admins see
 
-Three channels are the platform's own messages, recorded under the customer's account:
+Three channels are the platform's own messages. Sign-in codes and alerts are recorded under the system
+account (id 0, [`system-account.md`](system-account.md); older ones under the customer), confirmations under
+the customer's account:
 `ADMIN_ONLY_SEND_CHANNELS` in `app/SendContext.php` — `login` (sign-in codes), `alert` (low-credit alerts)
 and `optout` («۱۱» / «۱۲» confirmations). A platform admin sees them everywhere, with the hint «این پیام
 سامانه است» in the message's detail. For everyone else they are left out of the sent list, the message
@@ -167,8 +169,9 @@ exports, the mobile app and the message API, and they emit no `message.*` webhoo
 `customer_visible_attempt_sql()` / `attempt_is_admin_only()` in `app/HiddenMessages.php`; a new report over
 `ellsms_message_attempts` must use one of them.
 
-What was charged is not hidden: an alert SMS stays in «تاریخچه مالی» and the monthly statement. Sign-in codes
-cost the customer nothing and are not in the statement.
+Codes and alerts have their own tab, «پیامک‌های سامانه», in the admins' «گزارش ارسال». They cost the customer
+nothing; an alert charged to a customer before the system account existed stays in its «تاریخچه مالی» and
+monthly statement.
 
 * Codes sent before the `login` channel existed are marked by
   `db/migrations/2027_01_02_login_code_channel.sql`, by their fixed text (`LOGIN_CODE_TEXT_PREFIX`). In the

@@ -5,9 +5,10 @@ services:
   # AI engines on staging (docs/ai-engines.md): lets the panel reach a Hermes (or Ollama) server
   # running on the staging host itself at http://host.docker.internal:<port>/v1 -- Docker on Linux
   # does not define that name by default.
-  app:
+  app: &app_stage
     extra_hosts:
       - "host.docker.internal:host-gateway"
+  app2: *app_stage
   ai-worker:
     extra_hosts:
       - "host.docker.internal:host-gateway"

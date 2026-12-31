@@ -234,11 +234,13 @@ reviewer. Each kind has its own row in the price matrix. See [`docs/shared-servi
 
 Customers connect their **own Telegram accounts** (phone, login code, 2FA password). The panel can then
 check which numbers of a list have Telegram, send OTP / notification / promotional messages (text, photo
-or file) from those accounts, and report every message as sent, read or failed. Reports are on the panel
-(with CSV), on `/api/v1/telegram/*` and in the `telegram.message.*` webhooks. Talking to Telegram is done by
+or file) from those accounts, and report every message as sent, read or failed. «گزارش تلگرام»
+(`/telegram/report`) lists every message with filters, totals per day and CSV; the same data is on
+`GET /api/v1/telegram/report` and `/telegram/messages` (scope `telegram:read`) and in the `telegram.message.*` webhooks. Talking to Telegram is done by
 the `tg-worker` container (Python + Telethon); money, limits and webhooks stay in PHP
-(`app/TelegramUser.php`). Admins set prices (default 10 rial per message or number check), per-customer
-limits and activation on `/admin/telegram`. The worker needs `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` from
+(`app/TelegramUser.php`). Admins set the default and per-customer prices on «تعرفه‌ی تلگرام»
+(`/admin/telegram/tariffs`; default 10 rial per message or number check, 20 with a file; customers read
+theirs on `GET /api/v1/telegram/tariff`), and limits and activation on `/admin/telegram`. The worker needs `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` from
 my.telegram.org. See [`docs/telegram-user-service.md`](docs/telegram-user-service.md).
 
 ## AI SMS secretary (منشی هوشمند) and AI engines
@@ -364,6 +366,15 @@ daily summary `ellsms_operator_report_daily` that `report-summary-worker` builds
 `db/migrations/2026_11_25_operator_report_gateway.sql` adds its gateway column (the worker then upgrades
 old days newest first). No public API route. See [`docs/operator-reports.md`](docs/operator-reports.md).
 
+## Sender report (گزارش شماره‌های فرستنده)
+
+**«گزارش و دریافت» → «گزارش شماره‌های فرستنده»** (`/messages/reports/senders`) shows what each sender line
+sent over a Jalali range — messages, parts, per mobile operator, per status and per day. Admins can switch
+to **«بر اساس کاربر»** and click a customer to see each of its lines, and also see the outgoing SMS gateways.
+Customers see their own lines only. It reads only the daily summary `report-summary-worker` builds and keeps
+the answer in a file (`SENDER_REPORT_CACHE_SECONDS`), so clicks run no heavy query. CSV download; no public
+API route; no migration of its own. See [`docs/sender-report.md`](docs/sender-report.md).
+
 ## VIP customers (مشتری ویژه)
 
 A platform admin ticks **«مشتری ویژه»** on a user (**Users → user**, or on «ساخت حساب تازه»). VIP
@@ -381,8 +392,16 @@ suspended, role, customer type, 2FA), quick actions («ورود به پنل مش
 facts (credit, sent messages, mobile/email with copy, sender line, last login, account expiry) — followed by
 **«تنظیمات و دسترسی‌ها»**: admin role, 2FA, «مشتری ویژه», «ارسال خودکار نظیر به نظیر» and «لغو۱۱» as
 switches that save on change. In the accounts list a user disabled with «لغو دسترسی» stays visible as
-«غیرفعال» and is enabled again with «فعال‌سازی دوباره»; a suspended one shows «معلق». Admin-only; no migration of its own, no API route. See
+«غیرفعال» and is enabled again with «فعال‌سازی دوباره»; a suspended one shows «معلق». «ریست محدودیت ورود» lets a user locked out by too many codes or wrong passwords in again with one click. Admin-only; no migration of its own, no API route. See
 [`docs/user-admin-header.md`](docs/user-admin-header.md).
+
+## Changing a mobile number or e-mail (تغییر شماره موبایل)
+
+Once an admin switches it on in «تنظیمات» ← «تغییر شماره موبایل» (setting `mobile_change_enabled`, off by
+default), every user, admin or not, changes their own number on «حساب کاربری» ← «امنیت» (`/profile.php#security`) with a
+code texted to the **current** number. A platform admin edits any account's number and e-mail
+in place on `/users.php?edit=<id>` (pencil beside the value) without a code, whatever the setting; «لاگ فعالیت‌ها» shows who
+changed what. No migration or API route. See [`docs/change-mobile.md`](docs/change-mobile.md).
 
 ## Login model
 
@@ -419,10 +438,17 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 |---|---|
 | `.env` | `APP_ENV` (production forcibly disables debug output regardless of `APP_DEBUG`), `APP_DEBUG`, `APP_URL` (canonical base URL, used as a safer fallback than the request's Host header for deriving callback URLs), `APP_VERSION` (build identifier shown in logs, `/health`, and the panel footer — falls back to the baked-in `ELLSMS_VERSION` constant), `WORKER_POLL_INTERVAL_SECONDS` (worker container tick rate, default 8), `WORKER_JOB_LEASE_SECONDS`/`JOB_MAX_ATTEMPTS`/`JOB_RETRY_BASE_SECONDS`/`JOB_RETRY_MAX_SECONDS` (Phase 4 job-queue claim lease and retry policy — see `docs/job-queue-architecture.md`), `BACKEND_NETWORK`, `BACKEND_DB_*` (must match the backend's own DB config), `API_BASE_URL` default (legacy transport), `SMS_GATEWAY_TRANSPORT` / `SMS_LEGACY_BACKEND_ENABLED` / `SMS_GATEWAY_MASTER_KEY` / `BULK_WORKER_REPLICAS` (see [Sending transports](#sending-transports-gateway-vs-legacy-backend-api)), `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` / `TELEGRAM_PROXY` / `TELEGRAM_SESSION_KEY` (Telegram user-account service, see [`docs/telegram-user-service.md`](docs/telegram-user-service.md)), `AI_MASTER_KEY` (vault of AI provider API keys; empty = derived from `SMS_GATEWAY_MASTER_KEY`, see [`docs/ai-engines.md`](docs/ai-engines.md)), `AI_WORKER_PROCESSES` (parallel answerers in the `ai-worker` container, default 2, see [`docs/ai-secretary.md`](docs/ai-secretary.md)), `PASSWORD_HASH_MODE` (`legacy` = the backend's SHA-256 in `user_.password`, the default; `argon2id` = Argon2id verifiers, one way) and `RATE_LIMIT_PASSWORD_CHECK_MAX` / `RATE_LIMIT_PASSWORD_CHECK_WINDOW_SECONDS` (attempts at the current password; see [`docs/password-security.md`](docs/password-security.md)), `FAILED_RESEND_MAX_ITEMS` (most failed rows one «ارسال مجدد ناموفق‌ها» click may queue, default 10000, see [`docs/failed-resend.md`](docs/failed-resend.md)), `DAILY_REPORT_AT` / `DAILY_REPORT_ENABLED` (time of the admin's daily Telegram report, HH:MM Tehran, default 08:00, and its default on/off, see [`docs/daily-report.md`](docs/daily-report.md)), `DEPLOY_NOTIFY` / `DEPLOY_TELEGRAM_BOT_TOKEN` / `DEPLOY_TELEGRAM_CHAT_ID` / `DEPLOY_SETTLE_SECONDS` (Telegram messages of `./deploy.sh`: on/off, their own bot and chat, wait before the service check, see [`docs/telegram-messages.md`](docs/telegram-messages.md)), `GATEWAY_REJECTION_ALERTS` (Telegram alert when a gateway rejects even one message, default `1`, see [`docs/gateway-rejection-alerts.md`](docs/gateway-rejection-alerts.md)), `API_RATE_LIMIT_MODE` (`alert` = a valid API key is never refused for its request rate and pressure on the servers is alerted, the default; `enforce` = 429 above `API_RATE_LIMIT_PER_MINUTE` / `API_RATE_LIMIT_BURST`; see [`docs/api-traffic-and-pressure.md`](docs/api-traffic-and-pressure.md)), `HEALTH_WATCHDOG_*` (the infrastructure watchdog: interval, disk / connection / pressure thresholds, the database server's node-exporter, extra TCP/HTTP targets, alert chat — see [`docs/health-watchdog.md`](docs/health-watchdog.md)), `MOBILE_API_ENABLED` / `MOBILE_TOKEN_TTL_DAYS` / `MOBILE_API_RATE_LIMIT_PER_MINUTE` (the Android app's API: on/off, days a device stays signed in after its last use, requests per minute per IP — see [`docs/mobile-app.md`](docs/mobile-app.md)), `LOW_CREDIT_ALERT_CHECK_SECONDS` / `LOW_CREDIT_ALERT_PERIOD_HOURS` / `LOW_CREDIT_ALERT_MAX_COUNT` (low-credit alerts: how often the worker checks, hours between two alerts, most alerts until a top-up — see [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md)) |
 | `.env` — API send queue | `API_ASYNC_SMS` (0; 1 = `POST /messages` goes through the queue), `API_DISPATCH_REPLICAS` (0; 1 starts the worker container, before turning the queue on), `API_DISPATCH_MAX_INFLIGHT` (8; connections of a gateway without its own setting in the panel), `API_DISPATCH_JOBS_PER_SECOND` (1000 requests per organization), `API_DISPATCH_IDLE_MS` (200), `API_DISPATCH_LAG_SECONDS` (300, container health) — `docs/api-async-send.fa.md` |
+| `.env` — delivery status polling | `SMS_GATEWAY_STATUS_BATCH` (100; messages per pass), `SMS_GATEWAY_STATUS_MAX_PASSES` (10; passes back to back while messages wait), `SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS` (15; sleep between ticks), `SMS_GATEWAY_STATUS_REQUEST_MAX` (50; ids per request) — `docs/delivery-runtime-reporting-closure.md` |
+| `.env` — sender report | `SENDER_REPORT_CACHE_SECONDS` (300; how long an answer is served without looking at the database) — `docs/sender-report.md` |
+| `.env` — customer webhooks | `WEBHOOK_WORKER_BATCH_SIZE` (20; deliveries per pass, 200 for high volume) — `docs/webhooks.md` |
+| `.env` — SMPP receipts | `SMPP_EVENTS_RETENTION_DAYS` (2; days a processed receipt is kept) — `docs/smpp-gateway.md` |
+| `.env` — web containers and deploy | `APP_PORT` (8080), `APP2_PORT` (8081), `DEPLOY_HEALTH_TIMEOUT` (180), `DEPLOY_WEB_PAUSE_SECONDS` (15) — `docs/zero-downtime-deploy.md` |
 | `.env` — service status | `HEALTH_WATCHDOG_IGNORED_SERVICES` (empty; services stopped on purpose, no alert) — `docs/system-status.md` |
+| `.env` — slow for one customer | `HEALTH_WATCHDOG_CUSTOMER_READ_SLOW_MS` (1000), `HEALTH_WATCHDOG_CUSTOMER_SEND_SLOW_MS` (3000), `HEALTH_WATCHDOG_CUSTOMER_SLOW_PERCENT` (20), `HEALTH_WATCHDOG_CUSTOMER_SLOW_MIN_REQUESTS` (5) — `docs/customer-latency-alerts.md` |
 | `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
 | Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the Telegram message for every sign-in (`login_alerts_enabled`, default `LOGIN_ALERTS`); the default low-credit limit of customers (`low_credit_default_*`) |
+| Panel → حساب پیامک سامانه (admin) | the credit of the system account and its own sender line (`system_sms_originator`; empty = the default sender line) |
 | Panel → Users | Grant/revoke panel access, admin flag, per-user sender line, credit (writes to the shared `user_.currentcredit`) |
 
 All sensitive/runtime configuration is read from environment variables (`.env`, wired into each
@@ -452,15 +478,16 @@ Every later update:
 ```bash
 cd /opt/ellsms && ./deploy.sh
 ```
-`deploy.sh` pulls and then does only what the files changed since the last deploy need — it does not rebuild and restart the whole stack every time:
+`deploy.sh` does only what the files changed since the last deploy need — it does not rebuild and restart the whole stack every time. The image layers and the database are made ready before the new code goes live, and the two web containers (`app`, and `app2` on `APP2_PORT`) are replaced one after the other, so the site stays up once nginx knows both: [`docs/zero-downtime-deploy.md`](docs/zero-downtime-deploy.md).
 
-| Changed since the last deploy | What `deploy.sh` does after the pull |
+| Changed since the last deploy | What `deploy.sh` does |
 |---|---|
 | docs, tests, guides, the PDF, SDK sources, `public/` pages and assets | nothing — the web container reads the checkout through its bind mount and serves the new files within seconds |
 | `app/` or `cron/` | restarts the PHP workers (they hold the old code in memory); the web container keeps running |
-| `db/migrations/` / `db/ellsms_extra.sql` | applies the migrations / the base schema, inside the running app container, before the workers restart |
-| `docker/` (Dockerfile, entrypoint, Apache config) | rebuilds the PHP image and recreates its containers |
+| `db/migrations/` / `db/ellsms_extra.sql` | applies the migrations / the base schema, inside the running app container, before the new code is live |
+| `docker/` (Dockerfile, entrypoint, Apache config) | rebuilds the PHP image and recreates its containers: `app`, then `app2` once `app` is healthy, then the workers |
 | `smpp-bridge/`, `tg-worker/`, `mock/` | rebuilds and recreates that one service |
+| `ops/api-monitor/` | rebuilds the API monitor's reader and collector, where that overlay is switched on |
 | a compose file or `.env` | `docker compose up -d` recreates the containers whose definition changed |
 
 Recreating the `app` container does not sign anyone out: PHP sessions are kept in the named volume `ellsms_sessions` (mounted at `/var/lib/php/sessions`), so only the idle/absolute session timeouts end a login. See [`docs/production-hardening.md`](docs/production-hardening.md) §3.
@@ -480,7 +507,7 @@ The panel is Persian (Farsi) and right-to-left throughout — every menu, label,
 - **Numbers pool** (admin, Numbers page) — create sender lines and assign each to one panel user. A user with assigned numbers gets a dropdown instead of free-text entry when sending or setting up منشی پیامک rules; a user with none falls back to the legacy single `originator` field for backward compatibility.
 - **Number shop** («فروش شماره» / «خرید شماره») — admins list unassigned lines for sale on `/admin/numbers/shop` (`number-shop-admin.php`) with a required purchase price, yearly renewal price and description, plus category, features and a «ویژه» badge (live customer-card preview). Customers browse, filter and buy them on `/billing/numbers` (`my-numbers.php`, «مالی ← شماره‌ها»), paying from the wallet or online; an invoice (`purpose = 'number'`) is issued either way. A paid purchase waits for an admin's approval: approval assigns the line for one Jalali year, rejection refunds the wallet. Renewal (one year, no approval) is on the same page. No API route or setting; migration `db/migrations/2026_11_28_number_shop.sql`. See [`docs/number-shop.md`](docs/number-shop.md).
 - **Bulk number categories** (admin, Number Categories page) — upload a newline-separated `.txt` file of numbers under a name. Every panel user (not just admins) sees these as a selectable option on Send, alongside their own private Contacts groups.
-- **KYC profile layer** (Users page for admins, Profile page for self-service) — father's name, address, and two document photo uploads (ID card + a second document such as a passport) live entirely in ELLSMS's own tables, layered on top of a granted-access account. ELLSMS does not create or edit the backend's own `user_` row for this — see "Login model" above for why. Photos are stored outside the web root (`storage/kyc/`, gitignored) and served only through `public/kyc-photo.php`, which checks the viewer is either that user or an admin before streaming anything.
+- **KYC profile layer** (Users page for admins, Profile page for self-service) — father's name, address, and two document photo uploads (ID card + a second document such as a passport) live entirely in ELLSMS's own tables, layered on top of a granted-access account. ELLSMS does not create or edit the backend's own `user_` row for this (the mobile number alone is changed there, see [`docs/change-mobile.md`](docs/change-mobile.md)) — see "Login model" above for why. Photos are stored outside the web root (`storage/kyc/`, gitignored) and served only through `public/kyc-photo.php`, which checks the viewer is either that user or an admin before streaming anything.
 - **SMS-based 2FA** — admin can enable it per user (Users → edit) or for everyone at once (Users → "فعال‌سازی ورود دومرحله‌ای برای همه"). When enabled, a correct password redirects to a 6-digit code sent to the account's `user_.mobile` (5-minute expiry, 5 wrong attempts before being sent back to login, 60-second resend cooldown) before a session is actually created.
 
 ## Invoice view and log (مشاهده فاکتور، لاگ فاکتور)
@@ -524,10 +551,21 @@ day and three times until it tops up, or — with a step — once for every furt
 credit falls (below 20m, every 5m or every 25%). The platform default limit (off until an admin switches it on) is on
 **هشدارها** (`/admin/alerts`); a platform admin sets a customer's own limit, or switches it off, in
 **کاربران** → the customer → «هشدار اعتبار» (`/users.php?edit=<id>`), and the customer can do the same in
-its profile. The SMS goes out from the default system line, is charged to the customer and is in its
-financial log, but only admins see the message itself in the reports. The admins' Telegram alert chat is told which customers were alerted. Sent by the `worker` container. No API route; migrations `2026_12_26_low_credit_default.sql` and
+its profile. The SMS is sent and paid for by the system account (next section), so it is free for the
+customer, and only admins see it in the reports. The admins' Telegram alert chat is told which customers were alerted. Sent by the `worker` container. No API route; migrations `2026_12_26_low_credit_default.sql` and
 `2027_01_02_low_credit_steps.sql`.
 See [`docs/low-credit-alerts.md`](docs/low-credit-alerts.md).
+
+## System account (حساب پیامک سامانه)
+
+Sign-in codes and low-credit alerts are sent by one internal account, «حساب سامانه» (username `notification`,
+id 0; listed in «کاربران» and in the admin reports' customer filter), with its own
+credit and its own line (by default the default sender line), so customers never pay for them. A platform
+admin charges it and chooses its line on **حساب پیامک سامانه** (`/admin/system-account`). Without credit,
+sign-in codes still go out free, alert SMS do not, and the admins are alerted. All of these messages, old
+ones included, are in the admins' tab «پیامک‌های سامانه» of «گزارش ارسال» (`/reports.php?type=system`). No
+API route. In reports an admin also sees which user each message was for
+(`db/migrations/2027_01_09_system_message_users.sql`). See [`docs/system-account.md`](docs/system-account.md).
 
 ## Daily Telegram report (گزارش روزانه‌ی مدیر)
 
@@ -579,7 +617,8 @@ app, smpp-bridge and any extra host:port answer; that the scheduler and the send
 moving (the API send queue within two minutes); that the clocks of this server and the database server
 are right; and that the servers are not under pressure (CPU, memory, MySQL's running queries, slow or
 failing API answers — the alert names the busiest API customers), and tells when one customer sends more than 600 API
-requests in a minute (`HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE`). A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
+requests in a minute (`HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE`). With the API monitor on, it also alerts when one customer's
+message API calls are slow, as nginx measured them ([`docs/customer-latency-alerts.md`](docs/customer-latency-alerts.md)). A failure (after two passes, an emergency at once) goes to the **same Telegram chat as every
 other alert**, repeats at the alert repeat interval while it lasts, and a ✅ message follows when it
 is fixed; a «✋ دیدم» button on each alert stops its repeats (until it gets worse or is fixed). It is independent of `AlertManager` and keeps alerting while the database is down; messages
 Telegram did not take are retried. The scheduler job `health-watchdog-heartbeat` alerts if the
@@ -683,7 +722,7 @@ The panel now has a real mobile navigation drawer instead of stacking the entire
 `/index.php` (the site root) now shows `/landing.php` to anyone not logged in instead of bouncing straight to `/login.php` — the dashboard behavior for logged-in users is unchanged. Login is still reachable from the landing page's own CTA. Everything under this section is public, unauthenticated, and shares one chrome (`app/views/public_header.php` / `public_footer.php`) separate from the logged-in app shell in `app/views/header.php`.
 
 - **Identity and type** — the public pages and the sign-in pages (login, «ثبت‌نام», «تأیید دومرحله‌ای», «خروج») use a white + graphite + turquoise identity (60 / 30 / 10): `#F8FAFA`/white surfaces, graphite `#25292B` type and bands, and the logo's cyan-turquoise `#11B8C5` for primary buttons (graphite text; `#087F8C` with white text on hover), icons and highlights — no blue or green in the UI, status colours unchanged. Type is Estedad (self-hosted, SIL OFL, `public/assets/fonts/estedad/`) with fluid `clamp()` headings; the official logo is shown in its own colours. Scoped to `.lp-body`, `.auth` and `.login-body`, so the logged-in panel keeps its own teal glass theme and Vazirmatn ([`docs/panel-ui-review.md`](docs/panel-ui-review.md#colours-and-glass-theme)). A reseller's host shows its own colour on the sign-in page (`--login-brand`). See [`docs/landing.md`](docs/landing.md#colours-public-site-and-sign-in-pages).
-- **Sign-in page** (`/login.php`) — a frosted glass card with a lit edge over drifting brand glows, a fading grid and brushed-metal rings: the form («خوش آمدید», fields with icons, a Caps Lock hint, «ورود» with a spinner once submitted, a note that two-step sign-in asks for a code next) beside a feature slider on a graphite panel with an orbit ring; on phones a small graphite band with the DATIS core heads the card. Accents follow `--login-brand` on a reseller's host. See [`docs/login.md`](docs/login.md).
+- **Sign-in page** (`/login.php`) — the home page's look (white bar, stone ground, graphite foot): the form (fields with icons, a Caps Lock hint, «ورود» with a spinner once submitted, a note that two-step sign-in asks for a code next) beside a slider of five real photographs that drift like a slow camera, each with a small animated piece of the panel over it; on phones the slider is a short banner above the form. A reseller's host shows its own colour and only the form. The two-step page counts down the code, the next SMS and a reached limit; admins set those limits in «تنظیمات» → «محدودیت‌های ورود دومرحله‌ای». See [`docs/login.md`](docs/login.md).
 - **Home page** (`/landing.php`) — opens on the ecosystem scene: five service buildings joined by optical cables to a central DATIS plinth, with light running slowly along the cables, blinking server lights, live monitors, the DATIS mark switching on and off in the centre, five labels linking to the product lines, and the page's `<h1>` «یک اکوسیستم، برای همه نیازهای فناوری شما» with «مشاوره با کارشناسان» / panel login; then the graphite band «هر مشتری، پیام خودش» with a phone showing a sample message; showcases for SMS, cloud and AI; IT and telephony panels; customers; FAQ; and a consultation CTA. The nav is a full-width white bar with submenus for «محصولات» and «درباره ما», shared by all public pages. Motion is CSS, pauses off screen and stands still for reduced motion. Styles in `public/assets/css/home-hero.css` (scene and band) and `home.css` (the rest); pictures in `public/assets/img/home/`. Admin slides from Settings → اسلایدر صفحه‌ی اصلی (`/slides.php`) are not shown on the home page. See [`docs/landing.md`](docs/landing.md).
 - **«محصولات و خدمات» on the home page** (nav link «محصولات» → `/landing.php#product-sms`, with a submenu of all five) — the company's five product lines, a section for each (`#product-sms`, `#product-cloud`, `#product-ai`, `#product-it`, `#product-voip`) with its full description and four sub-services: سامانه پیامکی و بازاریابی; خدمات ابری و زیرساختی (VPS، هاست و دامنه، فضای ذخیره‌سازی ابری); هوش مصنوعی و اتوماسیون (تولید محتوا با AI، اتوماسیون فرآیندها); خدمات فناوری اطلاعات (پشتیبانی شبکه، نصب سرور، پشتیبانی نرم‌افزار، مشاوره‌ی امنیت); تلفن و ارتباطات سازمانی (VoIP). Non-SMS lines link to «تماس با ما». Animated scenes in `app/views/landing_product_scenes/` (styles `landing-products.css`); the IT and telephony panels each open with a three-slide animated carousel (network fault-and-fix, VMs booting, threats stopped at the firewall; a call routed and answered, the IVR and queue, branches with call recording) that autoplays while on screen, pauses on hover and can be swiped. No migration. See [`docs/landing.md`](docs/landing.md#products-product-).
 - **«مشتریان و همکاران»** — a `#customers` section on the landing page — one rail of monochrome logos that turn to full colour on hover/focus (speeds up with page scroll, glides to a stop on hover, drag/fling, larger tiles in the middle; `public/assets/js/landing-customers.js`, still list for reduced motion) — with a tile for each customer: the banks اقتصاد نوین, سرمایه, کارآفرین, سینا, ملی, پارسیان, گردشگری, the ministries آموزش و پرورش and ارتباطات و فناوری اطلاعات, and تپسی, اسنپ, دیجی‌کالا, دیوار, جابینجا. Logos live in `public/assets/img/customers/<slug>.(svg|webp|png|jpg)`; a customer with no file shows a monogram (grey, coloured on hover). See [`docs/landing.md`](docs/landing.md#مشتریان-و-همکاران-customers).
@@ -752,6 +791,13 @@ queue, unknown outcomes and refusals are alerted on Telegram. Migrations
 `2027_01_03_api_dispatch.sql`, `2027_01_04_api_dispatch_parallel.sql` and
 `2027_01_05_gateway_send_limits.sql`. See
 [`docs/api-async-send.fa.md`](docs/api-async-send.fa.md).
+
+**Live send speed (سرعت ارسال لحظه‌ای).** The top card of «مانیتورینگ صف‌ها» (`/admin/queue/monitor`, admins
+only) shows how many messages per second are going out now, and the last minute, hour and today, per gateway
+and per kind of send, refreshed every 2 seconds. Each card has a gauge and a ten-minute trend chart. The card under it, «استعلام وضعیت لحظه‌ای», does the same for the
+API's message state requests: per route, the busiest customers, errors and the average answer time. Both count into small files in `storage/send-meter`, so
+neither counting nor watching queries the message tables. No new API route, no migration, no setting. See
+[`docs/send-meter.md`](docs/send-meter.md).
 
 **Per-line MO / delivery-report forwarding.** Separately from webhooks, every line can call the
 customer's own `http(s)` URL template — Vesal-compatible `${originator}`/`${content}`/`${status}`/
@@ -876,7 +922,7 @@ of it needs either a test database or a mocked backend API, neither of which exi
 
 ## Production notes
 
-- Put the panel behind HTTPS (Caddy/nginx reverse proxy in front of port 8080), **and set
+- Put the panel behind HTTPS (Caddy/nginx reverse proxy in front of ports 8080 and 8081, see `docs/zero-downtime-deploy.md`), **and set
   `TRUSTED_PROXY_IPS`** to that proxy's address/CIDR (`.env`) — without it, HTTPS detection and
   rate-limit IP resolution fall back to trusting only the direct connection (safe, but not what a
   reverse-proxied deployment wants). See `docs/production-hardening.md`.
@@ -950,6 +996,7 @@ updated in the same change** — see `CLAUDE.md`.
 [failed-resend](docs/failed-resend.md) ·
 [onetomany-sends](docs/onetomany-sends.md) ·
 [queue-monitor](docs/queue-monitor.md) ·
+[send-meter](docs/send-meter.md) ·
 [bulk-archive-workflow](docs/bulk-archive-workflow.md) ·
 [prohibited-words](docs/prohibited-words.md) ·
 [line-optouts](docs/line-optouts.md) ·
@@ -998,12 +1045,14 @@ updated in the same change** — see `CLAUDE.md`.
 
 **Customers, resellers & access**
 [user-admin-header](docs/user-admin-header.md) ·
+[change-mobile](docs/change-mobile.md) ·
 [vip-customers](docs/vip-customers.md) ·
 [p2p-auto-send](docs/p2p-auto-send.md) ·
 [resellers-and-menu-access](docs/resellers-and-menu-access.md) ·
 [reseller-panel](docs/reseller-panel.md) ·
 [customer-profile](docs/customer-profile.md) ·
 [low-credit-alerts](docs/low-credit-alerts.md) ·
+[system-account](docs/system-account.md) ·
 [registration](docs/registration.md) ·
 [profile-kyc](docs/profile-kyc.md) ·
 [admin-impersonation](docs/admin-impersonation.md) ·
@@ -1033,11 +1082,13 @@ updated in the same change** — see `CLAUDE.md`.
 [production-runbook](docs/production-runbook.md) ·
 [production-hardening](docs/production-hardening.md) ·
 [production-deployment-handoff](docs/production-deployment-handoff.md) ·
+[zero-downtime-deploy](docs/zero-downtime-deploy.md) ·
 [staging](docs/staging.md) ·
 [backup-and-disaster-recovery](docs/backup-and-disaster-recovery.md) ·
 [alerting](docs/alerting.md) ·
 [system-status](docs/system-status.md) ·
 [health-watchdog](docs/health-watchdog.md) ·
+[customer-latency-alerts](docs/customer-latency-alerts.md) ·
 [api-traffic-and-pressure](docs/api-traffic-and-pressure.md) ·
 [gateway-rejection-alerts](docs/gateway-rejection-alerts.md) ·
 [daily-report](docs/daily-report.md) ·
@@ -1061,6 +1112,7 @@ updated in the same change** — see `CLAUDE.md`.
 [dashboard](docs/dashboard.md) ·
 [status-report](docs/status-report.md) ·
 [operator-reports](docs/operator-reports.md) ·
+[sender-report](docs/sender-report.md) ·
 [reporting-scalability](docs/reporting-scalability.md) ·
 [daily-metadata-aggregation](docs/daily-metadata-aggregation.md)
 

@@ -238,15 +238,44 @@ shows the gateway's own sessions and their last error; they retry on their own w
   The session table's last error and the test-bind message carry the same meanings. Otherwise the code is `smpp_<class>`,
   `smpp_bridge_unreachable`, `smpp_gateway_not_running`, `smpp_bridge_timeout`, `smpp_bridge_http_<n>`,
   `smpp_budget` or `smpp_no_result`.
-- The **status-worker** runs `smpp_events_process_pass()`:
+- The **status-worker** runs `smpp_events_drain()` every tick: batches of 2,000 events back to back while
+  they come back full, for at most one interval:
   - **Receipts** are matched to `ellsms_bulk_items` / `ellsms_message_attempts` by the gateway and the
     provider id, as-is or converted between hex and decimal according to `dlr_id_format`. They are
     applied with `gateway_status_record()`, which uses the same monotonic rules and delivery webhooks
     as polled statuses.
-  - A receipt that arrives before its send was recorded is retried for about an hour.
+  - A receipt that arrives before its send was recorded is looked up again after 15 s, 1, 5, 15 and 60
+    minutes, then marked `unmatched`. One already older than an hour is given up at its first lookup.
   - **MOs** go into `ellsms_inbound_messages`, where the inbox, auto-reply and the customer database
     connector (#45) read them. A leading `98` is removed from the destination when the shorter number is a line.
 - The active health checker probes the SMSC host and port over TCP, as it does for HTTP endpoints.
+
+## Shared accounts and foreign receipts
+
+When another system uses the same `system_id`, the SMSC delivers its receipts here too, and they can far
+outnumber our own. They match no message, so they are only noise in `ellsms_smpp_events`:
+
+- They never hold up our receipts: a batch is matched with a few indexed lookups (about 11,700 events/s on
+  a 4-core test VM; retrying each one 20 times before, 875 lookups/s).
+- The hourly scheduler job `smpp-events-prune` deletes events processed more than
+  `SMPP_EVENTS_RETENTION_DAYS` (2) days ago. The state of our own receipts is on the messages by then.
+- The real fix is at the operator: a `system_id` of its own for this panel.
+
+A received message (MO) older than 24 hours when it is processed is marked `stale_mo`: it is kept in
+`ellsms_smpp_events` for good, but not put in the inbox, so no auto-reply, 11/12 opt-out, webhook or
+forward runs on it.
+
+**Clearing a huge backlog** (`cron/smpp-events-backlog.php`, `app/Sms/SmppBacklog.php`; no migration):
+
+| Command | What it does |
+|---|---|
+| `make smpp-backlog` | where it stands; changes nothing |
+| `make smpp-backlog-start` | swaps the table for an empty one; new receipts are applied at once |
+| `make smpp-backlog-run MINUTES=600` | goes through `ellsms_smpp_events_backlog`, newest first, and applies the receipts of our messages; resumable |
+| `make smpp-backlog-drop` | drops the old table, refused until the run has finished |
+
+Receipts applied late behave like any other: they send the delivery webhooks and refund rejected
+messages where delivery-based refunds are on. MOs of the old table are copied back as `stale_mo`.
 
 ## Delivery receipts → delivery states (نگاشت وضعیت رسید تحویل)
 

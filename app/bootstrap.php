@@ -56,6 +56,7 @@ require_once __DIR__ . '/P2pAutoSend.php';
 require_once __DIR__ . '/ContentPolicy.php';
 require_once __DIR__ . '/BaleChannel.php';
 require_once __DIR__ . '/TelegramUser.php';
+require_once __DIR__ . '/TelegramReport.php';
 require_once __DIR__ . '/RegionalBulk.php';
 require_once __DIR__ . '/rbac.php';
 // Resellers / organizational customers (tariff, credit transfer, expiry) and per-user menu access.
@@ -119,11 +120,17 @@ require_once __DIR__ . '/BulkArchive.php';
 require_once __DIR__ . '/Reports/SendDimensionLog.php';
 require_once __DIR__ . '/Observability/QueueSnapshot.php';
 require_once __DIR__ . '/QueueMonitor.php';
+// Live send counter in files (docs/send-meter.md): recorded by the gateway transport below.
+require_once __DIR__ . '/SendMeter.php';
+require_once __DIR__ . '/StateMeter.php';
 require_once __DIR__ . '/Observability/ApiRequestMetrics.php';
 require_once __DIR__ . '/Observability/PrometheusExporter.php';
 require_once __DIR__ . '/telegram.php';
 require_once __DIR__ . '/PriceQuote.php';
 require_once __DIR__ . '/NotificationCenter.php';
+// The system account (id 0): sends and pays for sign-in codes and low-credit alerts — docs/system-account.md.
+require_once __DIR__ . '/SystemAccount.php';
+require_once __DIR__ . '/MobileChange.php';
 require_once __DIR__ . '/LowCreditAlerts.php';
 // Delivery-based billing: refunds undelivered gateway sends for users an admin switched it on for.
 require_once __DIR__ . '/DeliveryRefunds.php';
@@ -145,6 +152,7 @@ require_once __DIR__ . '/Sms/GatewayCallbacks.php';
 require_once __DIR__ . '/Sms/GatewayRejectionAlert.php';
 // #46 — SMPP gateways (compile/send through the smpp-bridge container, receipts and MOs from its events).
 require_once __DIR__ . '/Sms/Smpp.php';
+require_once __DIR__ . '/Sms/SmppBacklog.php';
 // A dedicated sending gateway per operator (docs/operator-gateways.md).
 require_once __DIR__ . '/Sms/OperatorGateways.php';
 // AI engines (docs/ai-engines.md): the AI vault, the provider adapters (pure + one network entry
@@ -1291,6 +1299,35 @@ function kyc_store_upload(string $field, int $userId): ?string {
 // docs/flows/authentication.md and tests/Unit/TwoFactorConfigTest.php.
 const TWOFA_CODE_TTL_SECONDS = 180; // 3 minutes
 const TWOFA_RESEND_COOLDOWN  = 60;  // seconds between resend requests
+
+/**
+ * The two sign-in limits an admin may set in «تنظیمات» («محدودیت‌های ورود دومرحله‌ای»): asking for an SMS code
+ * and entering a code. Left empty there, the server's environment (or its default) applies.
+ * kind => [environment prefix, default count, default seconds, lowest count, highest count].
+ */
+const TWOFA_LIMITS = [
+    'resend' => ['RATE_LIMIT_2FA_RESEND', 5, 3600, 1, 50],
+    'verify' => ['RATE_LIMIT_2FA_VERIFY', 10, 900, 3, 50],
+];
+const TWOFA_LIMIT_MAX_MINUTES = 1440;
+
+/** [count, window in seconds] of a sign-in limit. $withSetting false = what applies when the admin sets nothing. */
+function twofa_limit(string $kind, bool $withSetting = true): array {
+    [$env, $count, $seconds, $low, $high] = TWOFA_LIMITS[$kind];
+    $limit = [rate_limit_config($env . '_MAX', $count), rate_limit_config($env . '_WINDOW_SECONDS', $seconds)];
+    if ($withSetting) {
+        $ownCount = (int)setting("twofa_{$kind}_max", '0');
+        $ownMinutes = (int)setting("twofa_{$kind}_window_minutes", '0');
+        if ($ownCount >= $low && $ownCount <= $high) $limit[0] = $ownCount;
+        if ($ownMinutes >= 1 && $ownMinutes <= TWOFA_LIMIT_MAX_MINUTES) $limit[1] = $ownMinutes * 60;
+    }
+    return $limit;
+}
+
+/** The line of the sign-in SMS that says how long its code is valid. */
+function login_code_validity_text(): string {
+    return 'اعتبار کد: ' . to_persian_digits((string)intdiv(TWOFA_CODE_TTL_SECONDS, 60)) . ' دقیقه';
+}
 
 /* ==========================================================================
    Mobile operator detection (for the per-operator analytics breakdown)

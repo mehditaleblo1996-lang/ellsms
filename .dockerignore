@@ -29,6 +29,7 @@ storage/telegram-media/*
 !storage/telegram-media/.gitkeep
 storage/profile-documents/
 storage/aimed-import/
+storage/send-meter/
 storage/backups/
 storage/rclone/
 storage/*.key

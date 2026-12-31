@@ -75,7 +75,7 @@ $issueOf = static fn(array $r, array $issues): ?string => ($r['reference_type'] 
 if (($_GET['export'] ?? '') === 'csv') {
     $rows = financial_log_rows($whereSql, $params, 50000, 0, $grouped);
     $issues = $billingIssues($rows);
-    $names = backend_usernames_by_ids(financial_log_user_ids($rows));
+    $names = system_account_names(backend_usernames_by_ids(financial_log_user_ids($rows)));
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="financial-log-' . date('Ymd-His') . '.csv"');
     $out = fopen('php://output', 'w');
@@ -102,7 +102,7 @@ $totals = financial_log_totals($whereSql, $params, $grouped);
 [$page, $offset] = pager_offset($totals['count'], $perPage);
 $rows = financial_log_rows($whereSql, $params, $perPage, $offset, $grouped);
 $issues = $billingIssues($rows);
-$names = backend_usernames_by_ids(financial_log_user_ids($rows));
+$names = system_account_names(backend_usernames_by_ids(financial_log_user_ids($rows)));
 
 $query = array_filter([
     'user_id' => $isAdmin && $filters['user_id'] > 0 ? $filters['user_id'] : '',
@@ -228,7 +228,7 @@ require __DIR__ . '/../app/views/header.php';
         <tr>
           <td class="num"><?= to_persian_digits((string)(int)$r['id']) ?></td>
           <td class="num"><?= e(jdate_from_utc((string)$r['created_at'])) ?></td>
-          <?php if ($isAdmin): ?><td><a href="/financial-log.php?user_id=<?= $uid ?>"><?= e($names[$uid] ?? ('#' . $uid)) ?></a></td><?php endif; ?>
+          <?php if ($isAdmin): ?><td><a href="/financial-log.php?<?= $uid === SYSTEM_ACCOUNT_ID ? 'username=' . SYSTEM_ACCOUNT_USERNAME : 'user_id=' . $uid ?>"><?= e($names[$uid] ?? ('#' . $uid)) ?></a></td><?php endif; ?>
           <td><span class="badge <?= $amount > 0 ? 'badge-ok' : ($amount < 0 ? 'badge-off' : '') ?>"><?= e(financial_log_row_label($r)) ?></span></td>
           <td class="num"<?= $amount > 0 ? ' style="color:var(--ok)"' : '' ?>><?= $amount > 0 ? '+' . $money($amount) : '—' ?></td>
           <td class="num"<?= $amount < 0 ? ' style="color:var(--err)"' : '' ?>><?= $amount < 0 ? '−' . $money(-$amount) : '—' ?></td>

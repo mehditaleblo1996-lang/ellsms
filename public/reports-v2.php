@@ -166,6 +166,7 @@ if (lazy_part_begin('summary')) {
         'queued'    => ['در صف ارسال', ''],
     ];
     if ($s['cancelled'] > 0) $cards['cancelled'] = ['لغوشده', ''];
+    if ($s['unknown'] > 0) $cards['unknown'] = ['نامشخص', ''];
     ?>
 <div class="report-stats">
   <?php foreach ($cards as $key => [$label, $class]): $value = $key === '' ? $s['total'] : $s[$key]; $partsValue = $key === '' ? $sParts['total'] : $sParts[$key]; $isOn = $f['status'] === $key; ?>
@@ -213,7 +214,7 @@ if (lazy_part_begin('list')) {
         <td class="num"><?= to_persian_digits((string)($offset + $n + 1)) ?></td>
         <td class="ltr report-ref"><?= e($r['ref']) ?><?php if ($r['source'] === 'attempt' && isset($apiIds[(int)$r['id']])): ?><br><span class="report-api-id" title="شناسه‌ی API — همان id پاسخ ارسال">API <?= e($apiIds[(int)$r['id']]) ?></span><?php endif; ?></td>
         <td class="msisdn"><?= e(shared_line_mask((string)$r['originator'], $isAdmin)) ?: '—' ?></td>
-        <?php if ($showUser): ?><td><?= e($r['username']) ?><?= $isAdmin && $r['vip'] ? ' ' . vip_badge() : '' ?></td><?php endif; ?>
+        <?php if ($showUser): ?><td><?= e($r['username']) ?><?= $isAdmin && $r['vip'] ? ' ' . vip_badge() : '' ?><?php if ($isAdmin && $r['for_users'] !== []): ?><br><span class="report-for"><?= e(system_message_users_text($r['for_users'])) ?></span><?php endif; ?></td><?php endif; ?>
         <td><?= operator_label($r['operator_code'], $r['operator_name'], 18) ?></td>
         <td class="msisdn"><?= e($r['destination_display']) ?></td>
         <td class="msg-preview" dir="auto"><?= (string)$r['content'] !== '' ? e(mb_strimwidth((string)$r['content'], 0, 48, '…')) : '—' ?><?= $isHidden ? ' ' . hidden_messages_badge() : '' ?></td>
@@ -270,6 +271,9 @@ require __DIR__ . '/../app/views/header.php';
 <?php if ($view === 'messages' && $f['group'] !== null): ?>
 <p class="flash flash-info report-notice">فقط گیرندگانِ یک ارسال نمایش داده می‌شوند. <a href="/reports.php?type=onetomany">بازگشت به ارسال‌های پیامک انبوه</a> · <a href="/reports.php">همه‌ی پیام‌ها</a></p>
 <?php endif; ?>
+<?php if ($f['type'] === 'system'): $systemLine = system_account_line(); ?>
+<p class="flash flash-info report-notice">کدهای ورود به پنل و هشدارهای اعتبار کم؛ فقط مدیر این زبانه را می‌بیند. از «حساب سامانه» ارسال می‌شوند (اعتبار: <?= to_persian_digits(number_format(wallet_balance(SYSTEM_ACCOUNT_ID)['available'])) ?> ریال · خط: <bdi class="ltr"><?= e($systemLine ?? '—') ?></bdi>). پیامک‌های قبل از راه‌اندازی این حساب با نام همان مشتری آمده‌اند. <a href="/admin/system-account">حساب پیامک سامانه</a></p>
+<?php endif; ?>
 <form method="get" class="card report-filters" aria-label="فیلتر پیام‌ها">
   <?php if ($view === 'messages' && $f['group'] !== null): ?><input type="hidden" name="group" value="<?= e((string)($_GET['group'] ?? '')) ?>"><?php endif; ?>
   <?php if ($f['type'] !== ''): ?><input type="hidden" name="type" value="<?= e($f['type']) ?>"><?php endif; ?>
@@ -278,6 +282,7 @@ require __DIR__ . '/../app/views/header.php';
     <label>نام مشتری
       <select name="user_id">
         <option value="0">همه</option>
+        <?= system_account_option($f['user_id']) ?>
         <?php foreach ($users as $u): ?><option value="<?= (int)$u['id'] ?>"<?= $f['user_id'] === (int)$u['id'] ? ' selected' : '' ?>><?= e((vip_is((int)$u['id']) ? '★ ' : '') . $u['username']) ?></option><?php endforeach; ?>
       </select>
     </label>

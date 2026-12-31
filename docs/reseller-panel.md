@@ -172,6 +172,9 @@ A platform admin's reply is shown as «واحد پشتیبانی» to everyone, 
 the mobile app (`ticket_reply_author()`); who actually wrote it stays in the audit log
 (`ticket.reply`). A reseller's reply keeps its username, followed by «(پشتیبانی نماینده)».
 
+Ticket and reply times are stored in UTC and shown in Tehran time on `/tickets.php`,
+`/reseller/tickets` and the mobile app (`jdate_from_utc()`).
+
 An announcement (`ellsms_reseller_announcements`) goes to the direct customers or the whole
 sub-tree, optionally between two dates. A new active one is sent as a panel notification at once and
 shows on the customers' dashboards while it is in range. A customer sees its parent's announcements

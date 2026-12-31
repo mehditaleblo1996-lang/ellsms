@@ -1,11 +1,20 @@
 # Explicit optional overlay; default stack unchanged. See docs/api-monitor-fa.md.
 services:
-  app:
+  app: &app_monitor
     environment:
       API_MONITOR_ENABLED: "1"
       API_MONITOR_ALERTS_ENABLED: ${API_MONITOR_ALERTS_ENABLED:-0}
       API_MONITOR_ALERT_MIN_REQUESTS: ${API_MONITOR_ALERT_MIN_REQUESTS:-100}
       API_MONITOR_ALERT_ERROR_PERCENT: ${API_MONITOR_ALERT_ERROR_PERCENT:-10}
+    volumes:
+      - ${API_MONITOR_SECRETS_ROOT:?required}/app:/run/ellsms-api-monitor:ro
+    networks:
+      - monitor_net
+  app2: *app_monitor
+  # Telegram alert when one customer's message API calls are slow (docs/customer-latency-alerts.md).
+  health-watchdog:
+    environment:
+      API_MONITOR_ENABLED: "1"
     volumes:
       - ${API_MONITOR_SECRETS_ROOT:?required}/app:/run/ellsms-api-monitor:ro
     networks:

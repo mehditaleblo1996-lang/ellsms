@@ -837,4 +837,57 @@
       }, 30);
     }
   });
+
+  /* Pencil beside the mobile and e-mail: a small form over the page that saves in place. */
+  document.querySelectorAll('[data-contact]').forEach(function (box) {
+    var form = box.querySelector('form');
+    var pencil = box.querySelector('[data-contact-edit]');
+    var input = form.elements.value;
+    var error = form.querySelector('.uh-edit-error');
+    var shown = box.querySelector('[data-contact-value]');
+    var copy = box.querySelector('[data-copy]');
+
+    function fail(message) { error.textContent = message; error.hidden = !message; }
+    function toggle(open) {
+      if (open) {
+        document.querySelectorAll('[data-contact-edit][aria-expanded=true]').forEach(function (other) { if (other !== pencil) other.click(); });
+        input.value = shown.textContent;
+        fail('');
+      }
+      form.hidden = !open;
+      pencil.setAttribute('aria-expanded', String(open));
+      if (open) input.select(); else pencil.focus({ preventScroll: true });
+    }
+
+    pencil.addEventListener('click', function () { toggle(form.hidden); });
+    form.querySelector('[data-contact-cancel]').addEventListener('click', function () { toggle(false); });
+    // A click elsewhere closes it, unless something typed would be lost.
+    document.addEventListener('pointerdown', function (event) {
+      if (!form.hidden && !box.contains(event.target) && input.value === shown.textContent) toggle(false);
+    });
+    form.addEventListener('keydown', function (event) { if (event.key === 'Escape') toggle(false); });
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (form.classList.contains('is-saving')) return;
+      form.classList.add('is-saving');
+      fail('');
+      var body = new FormData(form);
+      body.append('ajax', '1');
+      fetch(location.pathname, { method: 'POST', body: body, credentials: 'same-origin' })
+        .then(function (response) { return response.json(); })
+        .then(function (result) {
+          if (!result.ok) { fail(result.message); return; }
+          shown.textContent = shown.title = result.value;
+          copy.setAttribute('data-copy', result.value);
+          shown.hidden = copy.hidden = false;
+          box.querySelector('[data-contact-empty]').hidden = true;
+          pencil.classList.add('is-done');
+          pencil.setAttribute('data-tip', 'ذخیره شد'); // before the focus, which shows it
+          toggle(false);
+          setTimeout(function () { pencil.classList.remove('is-done'); pencil.setAttribute('data-tip', 'ویرایش'); }, 2500);
+        })
+        .catch(function () { fail('ذخیره نشد؛ صفحه را تازه کنید و دوباره امتحان کنید.'); })
+        .finally(function () { form.classList.remove('is-saving'); });
+    });
+  });
 })();

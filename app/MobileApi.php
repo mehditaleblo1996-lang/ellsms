@@ -223,12 +223,7 @@ function mobile_send_sms_challenge(?array $challenge, ?array $u = null): string 
     if ($challenge['sms_sent_at'] !== null && time() - (int)strtotime((string)$challenge['sms_sent_at']) < TWOFA_RESEND_COOLDOWN) {
         mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'کمی صبر کنید و دوباره تلاش کنید.');
     }
-    $resendOk = rate_limit_hit(
-        rate_limit_bucket('2fa_resend', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_MAX', 5),
-        rate_limit_config('RATE_LIMIT_2FA_RESEND_WINDOW_SECONDS', 3600)
-    );
-    if (!$resendOk) {
+    if (!twofa_resend_take($userId)) {
         mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'تعداد درخواست‌های پیامک بیش از حد مجاز بود. کمی بعد دوباره تلاش کنید.');
     }
     [$ok, $info] = send_2fa_code($userId, (string)$u['mobile']);
@@ -260,12 +255,7 @@ function mobile_handle_mfa_verify(array $ctx, array $params): void {
     $code = preg_replace('/\D/', '', from_persian_digits(mobile_str($body, 'code', 20))) ?? '';
     if ($code === '') mobile_fail(422, ApiResponse::CODE_VALIDATION_FAILED, 'کد تأیید را وارد کنید.');
 
-    $verifyOk = rate_limit_hit(
-        rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_MAX', 10),
-        rate_limit_config('RATE_LIMIT_2FA_VERIFY_WINDOW_SECONDS', 900)
-    );
-    if (!$verifyOk) mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'تعداد تلاش‌ها بیش از حد مجاز بود. چند دقیقه دیگر دوباره تلاش کنید.');
+    if (!twofa_verify_take($userId, $method)) mobile_fail(429, ApiResponse::CODE_RATE_LIMITED, 'تعداد تلاش‌ها بیش از حد مجاز بود. چند دقیقه دیگر دوباره تلاش کنید.');
     mobile_challenge_update((int)$challenge['id'], ['attempts' => (int)$challenge['attempts'] + 1]);
 
     $valid = $method === 'totp' ? totp_verify_user($userId, $code) : verify_2fa_code($userId, $code);
@@ -612,7 +602,7 @@ function mobile_sent_row(array $r, bool $isAdmin): array {
         'source' => (string)$r['source'],
         'originator' => shared_line_mask((string)($r['originator'] ?? ''), $isAdmin),
         'destination' => (string)$r['destination_display'],
-        'username' => (string)$r['username'],
+        'username' => trim($r['username'] . ($isAdmin ? ' ' . system_message_users_text($r['for_users']) : '')),
         'operator' => (string)$r['operator_name'],
         'content' => (string)($r['content'] ?? ''),
         'parts' => (int)$r['parts'],
@@ -909,7 +899,7 @@ function mobile_ticket_payload(array $t): array {
         'status' => (string)$t['status'],
         'status_label' => MOBILE_TICKET_STATUS_FA[$t['status']] ?? (string)$t['status'],
         'username' => (string)($t['username'] ?? ''),
-        'updated_at' => jdate((string)($t['updated_at'] ?? $t['created_at'])),
+        'updated_at' => jdate_from_utc((string)($t['updated_at'] ?? $t['created_at'])),
     ];
 }
 
@@ -932,7 +922,7 @@ function mobile_handle_ticket(array $ctx, array $params): void {
         'is_support' => (bool)$r['is_admin_reply'],
         'mine' => (int)$r['user_id'] === (int)$me['id'],
         'body' => (string)$r['body'],
-        'at' => jdate((string)$r['created_at']),
+        'at' => jdate_from_utc((string)$r['created_at']),
     ], ticket_replies((int)$ticket['id']));
     mobile_ok(mobile_ticket_payload($ticket) + ['replies' => $replies, 'can_set_status' => mobile_is_admin($me)]);
 }

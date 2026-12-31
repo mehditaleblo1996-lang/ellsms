@@ -31,11 +31,15 @@ through the API, is not altered.
 | «لیست پیام‌های ارسالی» (prepared in the background) | `cron/export-worker.php` |
 | «گزارش مالی» | `public/financial-log.php` |
 | «گزارش تعداد ارسال» / «گزارش تعداد دریافت» | `public/sent-count-report.php`, `public/received-count-report.php` |
+| «گزارش شماره‌های فرستنده» | `public/sender-report.php` |
 | Telegram send and number-check results | `public/telegram-send.php`, `public/telegram-check.php` |
 | «شماره‌ها» (list and the bulk-add result) | `public/numbers.php` |
 | Reseller «مشتریان» | `public/reseller-customers.php` |
 
 «گزارش وضعیت‌ها» (`public/status-report.php`) writes only dates and counts the server itself produces.
+
+The «لیست پیام‌های ارسالی» download follows the open tab only for «پیامک‌های سامانه» (`system_only` in
+`app/Reports/ExportJobs.php`, [`system-account.md`](system-account.md)).
 
 **A new CSV export must call `csv_safe_row()` on every data row.**
 

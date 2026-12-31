@@ -301,6 +301,7 @@ function system_sms_send(int $senderUserId, string $originator, array $destinati
     if ($ok && is_array($rows)) {
         foreach ($rows as $row) if (is_array($row) && (($row['status'] ?? '') === 'sent')) $sent++;
     }
+    send_meter_record(SEND_METER_LEGACY_GATEWAY, $sent, $total - $sent);
     return ['ok' => $sent > 0, 'sent' => $sent, 'total' => $total, 'http' => $http];
 }
 
@@ -425,7 +426,9 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
     // The configured-gateway path (docs/sms-gateway-connectors.md). Returns null when the gateway
     // transport is switched off or no gateway is configured for this route, in which case the legacy
     // client below runs exactly as it always has — this seam is additive, and the default is legacy.
-    $gatewayResult = gateway_send_for_dispatch($user, $originator, $destinations, $content, null, $perDestinationContent, $perDestinationIdempotencyKeys);
+    $meterSource = !$recordTransport ? 'bulk' : $dropChannel['channel']; // only bulk rows skip the transport record
+    $gatewayResult = send_meter_from($meterSource, static fn(): ?array =>
+        gateway_send_for_dispatch($user, $originator, $destinations, $content, null, $perDestinationContent, $perDestinationIdempotencyKeys));
     if ($gatewayResult !== null) {
         // Who a later "11" on a shared line is charged to (app/LineOptoutCharges.php); no-op while no gateway charges it.
         line_optout_remember_sender((int)($user['id'] ?? 0), $originator, array_map('strval', $gatewayResult['sent'] ?? []));
@@ -446,7 +449,7 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
     }
 
     $apiResult = backend_api_request('POST', '/api/messages/send', [
-        'sender_user_id' => (int)$user['id'],
+        'sender_user_id' => (int)($user['provider_sender_id'] ?? $user['id']),
         'originator'     => ctype_digit($originator) ? (int)$originator : $originator,
         'destinations'   => array_values(array_map('strval', $destinations)),
         'content'        => $content,
@@ -457,6 +460,7 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
     $err     = $apiResult['error'];
 
     if (!$reached) {
+        send_meter_from($meterSource, static fn() => send_meter_record(SEND_METER_LEGACY_GATEWAY, 0, $total));
         // Phase 8 (Invariant E, STEP 16): no longer writes fallback rows into outbound_message (a
         // backend-owned table) — recorded in ELLSMS's own ellsms_message_attempts instead, so the
         // attempt stays locally visible (cron/jobs-status.php) without fabricating backend history.
@@ -514,6 +518,7 @@ function dispatch_message_raw(array $user, string $originator, array $destinatio
         }
     }
     $allOk = $sentCount === $total;
+    send_meter_from($meterSource, static fn() => send_meter_record(SEND_METER_LEGACY_GATEWAY, $sentCount, $total - $sentCount));
 
     Logger::log($allOk ? 'info' : ($sentCount > 0 ? 'warning' : 'error'), 'sms.send.completed', [
         'user_id' => $user['id'] ?? null,
@@ -1457,21 +1462,102 @@ function send_2fa_code(int $userId, string $mobile): array {
     db()->prepare('INSERT INTO ellsms_2fa_codes (user_id, code_hash, expires_at) VALUES (?,?, DATE_ADD(NOW(), INTERVAL ? SECOND))')
        ->execute([$userId, hash('sha256', $code), TWOFA_CODE_TTL_SECONDS]);
 
-    $originator = normalize_originator(setting('default_originator', '') ?? '') ?? '';
-    if ($originator === '') {
-        return [false, 'خط ارسال پیش‌فرض تنظیم نشده — از مدیر بخواهید آن را در تنظیمات مشخص کند.'];
-    }
-    $text = LOGIN_CODE_TEXT_PREFIX . "{$code}\nاعتبار کد: ۵ دقیقه";
+    $text = LOGIN_CODE_TEXT_PREFIX . "{$code}\n" . login_code_validity_text();
 
-    // System message — sent under the target user's own id but with role
-    // forced to 'admin' here only to bypass dispatch_message()'s credit
-    // check, since logging in shouldn't cost the user SMS credit.
-    // 'otp' as the message type — again server-determined from the call site, and never selectable
-    // by a client (a cheaper OTP tariff must not be reachable by simply claiming the type, STEP 16).
-    // Channel 'login' keeps the code out of the customer's own reports (ADMIN_ONLY_SEND_CHANNELS).
-    [$ok, $info] = send_context_with(['channel' => 'login'], static fn(): array =>
-        dispatch_message(['id' => $userId, 'role' => 'admin', 'credit' => 0], $originator, [$mobile], $text, null, null, null, 'otp'));
+    // Sent and paid for by the system account (app/SystemAccount.php), never by the user signing in, and
+    // sent even when that account has no credit. 'otp' as the message type — server-determined from the
+    // call site, and never selectable by a client (a cheaper OTP tariff must not be reachable by simply
+    // claiming the type, STEP 16). Channel 'login' keeps it admin-only (ADMIN_ONLY_SEND_CHANNELS).
+    [$ok, $info] = system_account_send('login', $mobile, $text, 'otp', 'login_code', $userId . ':' . bin2hex(random_bytes(6)), $userId, true);
     return [$ok, $ok ? 'کد ارسال شد.' : $info];
+}
+
+/** Seconds the user's current SMS code can still be entered; 0 when none is usable (expired, used, too many wrong tries). */
+function twofa_code_seconds_left(int $userId): int {
+    $st = db()->prepare(
+        'SELECT TIMESTAMPDIFF(SECOND, NOW(), expires_at) AS seconds_left, attempts FROM ellsms_2fa_codes
+         WHERE user_id = ? AND consumed = 0 AND superseded_at IS NULL AND expires_at > NOW()
+         ORDER BY id DESC LIMIT 1'
+    );
+    $st->execute([$userId]);
+    $row = $st->fetch();
+    return $row && (int)$row['attempts'] < TWOFA_MAX_ATTEMPTS ? max(0, (int)$row['seconds_left']) : 0;
+}
+
+/** Seconds until the user may ask for another sign-in SMS under the hourly limit (web and app share it). */
+function twofa_resend_wait(int $userId): int {
+    return rate_limit_wait(
+        rate_limit_bucket('2fa_resend', 'user', (string)$userId),
+        ...twofa_limit('resend')
+    );
+}
+
+/** Counts one sign-in SMS request; false when over the limit. A refused one is not counted, so it never extends the wait. */
+function twofa_resend_take(int $userId): bool {
+    return twofa_resend_wait($userId) === 0 && rate_limit_hit(
+        rate_limit_bucket('2fa_resend', 'user', (string)$userId),
+        ...twofa_limit('resend')
+    );
+}
+
+/** The same two for entering a code: $method is 'sms' or 'totp', each with its own counter. */
+function twofa_verify_wait(int $userId, string $method): int {
+    return rate_limit_wait(
+        rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
+        ...twofa_limit('verify')
+    );
+}
+
+function twofa_verify_take(int $userId, string $method): bool {
+    return twofa_verify_wait($userId, $method) === 0 && rate_limit_hit(
+        rate_limit_bucket($method === 'totp' ? 'totp_verify' : '2fa_verify', 'user', (string)$userId),
+        ...twofa_limit('verify')
+    );
+}
+
+/**
+ * Every sign-in limit counted for one account, as bucket prefix => [count, window seconds]: asking for SMS
+ * codes, entering SMS / app codes, the current-password check, and wrong passwords on the sign-in page
+ * (counted by username). The per-IP sign-in limit belongs to no account and is not here.
+ */
+function login_limit_kinds(): array {
+    return [
+        '2fa_resend:user:'     => twofa_limit('resend'),
+        '2fa_verify:user:'     => twofa_limit('verify'),
+        'totp_verify:user:'    => twofa_limit('verify'),
+        'password_check:user:' => [rate_limit_config('RATE_LIMIT_PASSWORD_CHECK_MAX', 5), rate_limit_config('RATE_LIMIT_PASSWORD_CHECK_WINDOW_SECONDS', 900)],
+        'login:username:'      => [rate_limit_config('RATE_LIMIT_LOGIN_MAX', 10), rate_limit_config('RATE_LIMIT_LOGIN_WINDOW_SECONDS', 900)],
+    ];
+}
+
+/** @return list<string> the account's buckets, in the order of login_limit_kinds() */
+function login_limit_buckets(int $userId, string $username): array {
+    return array_map(
+        static fn(string $prefix): string => $prefix . ($prefix === 'login:username:' ? mb_strtolower($username) : (string)$userId),
+        array_keys(login_limit_kinds())
+    );
+}
+
+/** Buckets that are at their limit right now, as bucket => true; one query per kind however many users there are. */
+function login_limits_reached(): array {
+    $reached = [];
+    try {
+        foreach (login_limit_kinds() as $prefix => [$max, $window]) {
+            $st = db()->prepare('SELECT bucket FROM ellsms_rate_limits WHERE bucket LIKE ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? SECOND)
+                                 GROUP BY bucket HAVING COUNT(*) >= ?');
+            $st->execute([addcslashes($prefix, '_%') . '%', $window, $max]);
+            foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $bucket) $reached[(string)$bucket] = true;
+        }
+    } catch (Throwable $e) {
+        Logger::error('rate_limit.check_failed', ['bucket' => 'login_limits', 'exception' => $e]);
+    }
+    return $reached;
+}
+
+/** Forgets what the account has used of its sign-in limits, so it can sign in at once. */
+function login_limits_reset(int $userId, string $username): void {
+    $buckets = login_limit_buckets($userId, $username);
+    db()->prepare('DELETE FROM ellsms_rate_limits WHERE bucket IN (' . implode(',', array_fill(0, count($buckets), '?')) . ')')->execute($buckets);
 }
 
 /**
@@ -1540,6 +1626,9 @@ function verify_2fa_code(int $userId, string $code): bool {
  * Returns [ok, message, createdUserOrNull].
  */
 function backend_create_account(array $data): array {
+    if (is_system_account_username((string)($data['username'] ?? ''))) {
+        return [false, 'نام کاربری «' . SYSTEM_ACCOUNT_USERNAME . '» مخصوص حساب سامانه است؛ نام دیگری انتخاب کنید.', null];
+    }
     // Phase 8: transport delegated to backend_api_request() (app/Backend/ApiClient.php) — 20s
     // request timeout preserved exactly. Success still requires HTTP 201 specifically (not any 2xx),
     // matching this function's original, stricter contract with POST /api/users/.

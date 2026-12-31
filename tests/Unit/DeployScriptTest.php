@@ -35,12 +35,17 @@ final class DeployScriptTest extends TestCase
         file_put_contents($this->dir . '/bin/docker', "#!/usr/bin/env bash\n"
             . "echo \"\$*\" >> '{$this->log}'\n"
             . "if [ \"\$*\" = 'compose ps --status running --services' ]; then cat '{$this->dir}/running' 2>/dev/null; fi\n"
+            . "if [ \"\$*\" = 'compose config --services' ]; then cat '{$this->dir}/services' 2>/dev/null; exit 0; fi\n"
+            // Web containers: `compose up -d X` gives X a new id when `recreate` exists; X answers /health unless unhealthy_X exists.
+            . "case \"\$*\" in 'compose ps -q '*) echo \"\${@: -1}\"; exit 0 ;; 'inspect '*) cat '{$this->dir}/id_'\"\${@: -1}\" 2>/dev/null; exit 0 ;; esac\n"
+            . "case \"\$*\" in *127.0.0.1/health*) [ ! -f '{$this->dir}/unhealthy_'\$4 ]; exit ;; esac\n"
+            . "if [ -f '{$this->dir}/recreate' ]; then case \"\$*\" in 'compose up -d app'*) echo \$RANDOM\$RANDOM > '{$this->dir}/id_'\$4 ;; esac; fi\n"
             . "case \"\$*\" in 'compose ps --all --format'*) cat '{$this->dir}/states' 2>/dev/null; exit 0 ;; esac\n"
             . "case \"\$*\" in *deploy-notify.php) n=\$(ls '{$this->dir}' | grep -c '^notice'); cat > '{$this->dir}/notice'\$n; echo 4711; exit \$(cat '{$this->dir}/notify_exit' 2>/dev/null || echo 0) ;; esac\n"
             . "cat >/dev/null 2>&1 < /dev/stdin || true\n"
             . "[ -f '{$this->dir}/fail' ] && [ \"\$*\" = \"\$(cat '{$this->dir}/fail')\" ] && exit 17\nexit 0\n");
         chmod($this->dir . '/bin/docker', 0755);
-        $this->running(['app', 'worker', 'api-dispatch-worker', 'status-worker', 'scheduler', 'mysql', 'mongo', 'smpp-bridge', 'tg-worker', 'mock-sms-gateway']);
+        $this->running(['app', 'app2', 'worker', 'api-dispatch-worker', 'status-worker', 'scheduler', 'mysql', 'mongo', 'smpp-bridge', 'tg-worker', 'mock-sms-gateway']);
 
         $this->sh("git init -q --bare '{$this->dir}/origin.git'");
         $this->sh("git clone -q '{$this->dir}/origin.git' '{$this->work}' 2>/dev/null");
@@ -94,7 +99,7 @@ final class DeployScriptTest extends TestCase
     {
         @unlink($this->log);
         array_map('unlink', glob($this->dir . '/notice[0-9]*') ?: []);
-        exec("cd '{$this->server}' && DEPLOY_SETTLE_SECONDS=0 PATH='{$this->dir}/bin':\$PATH bash ./deploy.sh {$args} 2>&1", $lines, $code);
+        exec("cd '{$this->server}' && DEPLOY_SETTLE_SECONDS=0 DEPLOY_WEB_PAUSE_SECONDS=0 DEPLOY_HEALTH_TIMEOUT=0 PATH='{$this->dir}/bin':\$PATH bash ./deploy.sh {$args} 2>&1", $lines, $code);
         $out = implode("\n", $lines);
         $this->assertSame($expectedExit, $code, $out);
         $calls = $this->withoutNoticeCalls( is_file($this->log) ? array_values(array_filter(explode("\n", (string)file_get_contents($this->log)))) : []);
@@ -107,7 +112,8 @@ final class DeployScriptTest extends TestCase
         foreach ($calls as $call) {
             if (str_contains($call, 'deploy-notify.php')) {
                 array_pop($kept); // the «is the app running?» check just before it
-            } elseif (!str_starts_with($call, 'compose ps --all --format') && !str_starts_with($call, 'image inspect')) {
+            } elseif (!str_starts_with($call, 'compose ps --all --format') && !str_starts_with($call, 'compose ps -q')
+                && !str_starts_with($call, 'inspect') && !str_contains($call, '127.0.0.1/health') && !str_starts_with($call, 'image inspect')) {
                 $kept[] = $call;
             }
         }
@@ -145,7 +151,9 @@ final class DeployScriptTest extends TestCase
         [$out, $calls] = $this->deploy();
         $this->assertStringContainsString('6 file(s) changed', $out);
         $this->assertStringContainsString('nothing but the new files', $out);
-        $this->assertSame(['compose ps --status running --services', 'compose up -d', 'compose ps'], $calls);
+        $this->assertSame(['compose ps --status running --services', // before the pull
+            'compose ps --status running --services', 'compose ps --status running --services', 'compose ps --status running --services',
+            'compose up -d app', 'compose up -d app2', 'compose up -d', 'compose ps'], $calls);
         $this->assertFileExists($this->server . '/docs/guide.md', 'the pull brought the files');
     }
 
@@ -201,7 +209,7 @@ final class DeployScriptTest extends TestCase
         $reopen = array_search('compose exec -T app php cron/gateway-status-reopen.php --gateway=pishgamrayan --apply --once', $calls, true);
         $this->assertNotFalse($reopen, 'the one-off data step runs with the migrations');
         $this->assertGreaterThan($migrate, $reopen);
-        $this->assertSame([], preg_grep('/build|mysql/', $calls), 'the base schema file did not change');
+        $this->assertSame([], preg_grep('/build|exec -T app mysql/', $calls), 'the base schema file did not change');
     }
 
     public function testTheBaseSchemaFileIsAppliedOnlyWhenItChanged(): void
@@ -222,12 +230,116 @@ final class DeployScriptTest extends TestCase
         // The image changed: the migration runs in a container of the NEW image, and `up -d`
         // recreates the PHP containers, so there is no separate restart.
         $this->assertContains('compose run --rm --no-deps -T app php cron/db-migrate.php --apply', $calls);
-        $this->assertSame([], preg_grep('/restart|exec/', $calls), implode("\n", $calls));
+        $this->assertSame([], preg_grep('/restart/', $calls), implode("\n", $calls));
 
         $this->push(['smpp-bridge/src/Main.java', 'docker/grafana/dashboards/x.json']);
         [, $calls] = $this->deploy();
         $this->assertContains('compose build smpp-bridge', $calls);
         $this->assertSame([], preg_grep('/restart|build app|db-migrate/', $calls), implode("\n", $calls));
+
+        // The API monitor is an optional overlay: without it there is no such service to build.
+        $this->push(['ops/api-monitor/reader.py']);
+        [, $calls] = $this->deploy();
+        $this->assertSame([], preg_grep('/^compose build/', $calls), implode("\n", $calls));
+        file_put_contents($this->dir . '/services', "app\napi-monitor-reader\napi-monitor-collector\n");
+        $this->push(['ops/api-monitor/reader.py']);
+        [, $calls] = $this->deploy();
+        $this->assertContains('compose build api-monitor-reader api-monitor-collector', $calls);
+    }
+
+    /** Position of the one call that starts with $prefix. */
+    private function at(array $calls, string $prefix): int
+    {
+        $found = array_keys(array_filter($calls, static fn(string $c): bool => str_starts_with($c, $prefix)));
+        $this->assertCount(1, $found, $prefix . " in\n" . implode("\n", $calls));
+        return $found[0];
+    }
+
+    public function testTheImageAndTheDatabaseAreReadyBeforeTheNewCodeIsLive(): void
+    {
+        $this->firstDeploy();
+        $this->push(['docker/Dockerfile', 'db/ellsms_extra.sql', 'db/migrations/2026_01_01_x.sql', 'app/Thing.php']);
+        $before = trim($this->sh("cd '{$this->server}' && git rev-parse HEAD"));
+        // The migration fails: the old code must still be the live one, with no container touched.
+        $preMigrate = 'compose exec -T -e DB_MIGRATIONS_DIR=/tmp/ellsms-next/db/migrations app php cron/db-migrate.php --apply';
+        file_put_contents($this->dir . '/fail', $preMigrate);
+        [, $calls] = $this->deploy('', 17);
+        $this->assertLessThan($this->at($calls, 'compose exec -T app mysql'), $this->at($calls, 'build -t ellsms-app:latest-next'));
+        $this->assertLessThan($this->at($calls, $preMigrate), $this->at($calls, 'compose exec -T app mysql'));
+        $this->assertSame([], preg_grep('/compose (up|stop|restart)/', $calls));
+        $this->assertSame($before, trim($this->sh("cd '{$this->server}' && git rev-parse HEAD")));
+        $this->assertFileDoesNotExist($this->server . '/app/Thing.php');
+        $this->assertSame('premigrate', $this->notices()[0]['step']);
+
+        unlink($this->dir . '/fail');
+        [, $calls] = $this->deploy();
+        $this->assertFileExists($this->server . '/app/Thing.php');
+        $this->at($calls, 'compose exec -T app mysql');
+        $this->assertSame([], preg_grep('/run .* mysql/', $calls), 'the schema is not applied a second time');
+    }
+
+    public function testAnImageThatDoesNotBuildLeavesTheOldCodeLive(): void
+    {
+        $this->firstDeploy();
+        $this->push(['docker/Dockerfile', 'app/Thing.php']);
+        file_put_contents($this->dir . '/fail', 'build -t ellsms-app:latest-next -f docker/Dockerfile -');
+        [, $calls] = $this->deploy('', 17);
+        $this->assertFileDoesNotExist($this->server . '/app/Thing.php');
+        $this->assertSame([], preg_grep('/compose (up|stop|restart)/', $calls));
+        $this->assertSame('prebuild', $this->notices()[0]['step']);
+    }
+
+    public function testADivergedCheckoutIsRefusedBeforeAnythingIsMigrated(): void
+    {
+        $this->firstDeploy();
+        $this->push(['db/migrations/2026_01_01_x.sql']);
+        file_put_contents($this->server . '/local.txt', 'x');
+        $this->sh("cd '{$this->server}' && git add -A && git -c user.name=t -c user.email=t@example.org commit -q -m local");
+        [$out, $calls] = $this->deploy('', 1);
+        $this->assertStringContainsString('have diverged', $out);
+        $this->assertSame([], preg_grep('/db-migrate|compose up/', $calls));
+    }
+
+    public function testTheSecondWebContainerIsReplacedOnlyAfterTheFirstIsHealthy(): void
+    {
+        $this->firstDeploy();
+        touch($this->dir . '/recreate');
+        $this->push(['docker/Dockerfile']);
+        [$out, $calls] = $this->deploy();
+        $app = array_search('compose up -d app', $calls, true);
+        $app2 = array_search('compose up -d app2', $calls, true);
+        $this->assertLessThan($app2, $app);
+        $this->assertLessThan(array_search('compose up -d', $calls, true), $app2);
+        $this->assertLessThan(strpos($out, 'app2 is up and healthy'), strpos($out, 'app is up and healthy'));
+    }
+
+    public function testAnUnhealthyFirstContainerLeavesTheSecondOneServing(): void
+    {
+        $this->firstDeploy();
+        $before = (string)file_get_contents($this->server . '/.git/ellsms-deployed-rev');
+        $this->push(['docker/Dockerfile']);
+        touch($this->dir . '/unhealthy_app');
+        [$out, $calls] = $this->deploy('', 1);
+        $this->assertStringContainsString('app did not answer /health', $out);
+        $this->assertContains('compose stop app', $calls);
+        $this->assertNotContains('compose up -d app2', $calls);
+        $this->assertNotContains('compose up -d', $calls);
+        $this->assertSame('web', array_reverse($this->notices())[0]['step']);
+        $this->assertSame($before, (string)file_get_contents($this->server . '/.git/ellsms-deployed-rev'));
+
+        // Both unhealthy (the database is down, say): stopping one would help nobody.
+        touch($this->dir . '/unhealthy_app2');
+        [, $calls] = $this->deploy('', 1);
+        $this->assertNotContains('compose stop app', $calls);
+    }
+
+    public function testAMissingSecondContainerIsStartedBeforeTheFirstIsTouched(): void
+    {
+        $this->running(['app', 'worker']);
+        $this->firstDeploy();
+        [, $calls] = $this->deploy();
+        $ups = array_values(preg_grep('/^compose up/', $calls));
+        $this->assertSame(['compose up -d app2', 'compose up -d app', 'compose up -d app2', 'compose up -d'], $ups);
     }
 
     public function testAChangePulledByHandIsStillDeployed(): void

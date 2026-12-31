@@ -1531,6 +1531,33 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 .qm-providers { display: flex; flex-wrap: wrap; gap: 10px; }
 .qm-provider { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: var(--fs-xs); }
 .qm-footnote { text-align: center; margin: 4px 0 18px; }
+/* Gauge and trend of the live cards (app/views/meter-charts.php). One series, in the brand accent. */
+.meter-hero { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 28px; align-items: center; margin-bottom: 18px; }
+.meter-gauge { position: relative; text-align: center; }
+.meter-gauge svg { display: block; width: 100%; max-width: 240px; margin: 0 auto; }
+.meter-gauge path { fill: none; stroke-width: 14; stroke-linecap: round; }
+.meter-gauge-track { stroke: var(--accent-100); }
+.meter-gauge-fill { stroke: var(--indigo); transition: stroke-dasharray .9s ease-out; }
+.meter-gauge-value { margin-top: -58px; font-family: var(--font-num); font-size: 40px; font-weight: 800; line-height: 1.2; color: var(--ink); }
+.meter-gauge-unit { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.meter-trend { min-width: 0; }
+.meter-trend-title { font-weight: 700; margin-bottom: 14px; }
+.meter-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
+.meter-axis { display: flex; flex-direction: column; justify-content: space-between; margin: -8px 0; font-size: var(--fs-xs); line-height: 16px; color: var(--muted); text-align: right; }
+.meter-canvas { position: relative; height: 170px; margin-right: 6px; cursor: crosshair; touch-action: pan-y; }
+.meter-canvas svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.meter-canvas path, .meter-canvas polyline { fill: none; vector-effect: non-scaling-stroke; }
+.meter-grid { stroke: var(--line); stroke-width: 1; }
+.meter-area { fill: var(--indigo); opacity: .1; }
+.meter-line { stroke: var(--indigo); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.meter-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--indigo); box-shadow: 0 0 0 2px var(--card); }
+.meter-cross { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--muted); pointer-events: none; }
+.meter-tip { position: absolute; top: 6px; z-index: 2; display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: 0 6px 18px rgba(11, 16, 35, .12); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; }
+.meter-tip strong { color: var(--ink); }
+.meter-tip span { color: var(--muted); }
+.meter-times { grid-column: 2; display: flex; justify-content: space-between; margin: 8px 6px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+@media (max-width: 760px) { .meter-hero { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .meter-gauge-fill { transition: none; } }
 
 /* Buying credit: payment-type tiles (public/buy-credit.php) and the «در انتظار بررسی» badge of a
    manual payment waiting for its review (app/ManualPayments.php). */

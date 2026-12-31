@@ -453,6 +453,43 @@ recipient state (any value of the table above; anything else → `422 validation
 `state`). Only numbers and states are returned — never message text. Items already moved to the
 six-month archive (`ellsms_bulk_items_archive`) are not listed.
 
+**Speed.** Every page counts the whole job for `summary`, so walk a large job with `limit=1000`, not the
+default 100: a tenth of the requests. The counts are read from `idx_bulk_items_job_state`
+(`db/migrations/2027_01_07_bulk_items_job_state_index.sql`); without it the route answers the same, slower.
+Measured over HTTP on a 4-core test VM, a job of 100,000 recipients, `limit=100`:
+
+| | one client | 16 concurrent clients (median) | requests/s |
+|---|---|---|---|
+| before the index | 197 ms | 1,025 ms | 15 |
+| with it | 45 ms | 170 ms | 79 |
+
+`GET /messages/{id}/state` makes 5 database round trips and no write (about 36 round trips and 3 writes
+before). Measured the same way, 1 ms added between the web server and the database in the second pair:
+
+| | one client | 16 concurrent clients (median) | requests/s |
+|---|---|---|---|
+| before, database on the same machine | 8 ms | 26 ms | 570 |
+| now | 4 ms | 12 ms | 1,190 |
+| before, database 1 ms away | 104 ms | 112 ms | 126 |
+| now | 23 ms | 22 ms | 692 |
+
+- The key, its organization, the IP allowlist and the creator's menus are still read on every request.
+- The request counters of the three state routes (`ellsms_api_traffic`, `ellsms_api_request_metrics`) are
+  collected in a local file and written every 5 seconds (`app/Api/CounterBuffer.php`). With a limit on the
+  organization's plan, or `API_RATE_LIMIT_MODE=enforce`, each request is counted in the database at once.
+- Admins watch the state requests live (per second, per customer, answer time) on `/admin/queue/monitor`; that
+  counter is a file too ([send-meter](send-meter.md)).
+- A key's `last_used_at` is written at most once a minute.
+- The answer of the three state routes is sent, with its `Content-Length`, before the MongoDB audit record and
+  the counters are written, so the client does not wait for them. The audit indexes are requested once an
+  hour per web container instead of on every request (`app/Support/AuditMongo.php`).
+- API, SMS callback and health requests start no PHP session (`AUDIT_SESSIONLESS_SCRIPTS`). Each used to leave
+  a session file behind, and PHP's cleanup of that directory (one request in 100) held up the request it ran in.
+- `cron/perf-state-api.php` measures a running server with the newest messages of one API key. It only reads;
+  `docker compose exec -T -e ELLSMS_API_KEY app php cron/perf-state-api.php` (options at the top of the file).
+  `--csv=FILE` takes the ids from saved `POST /messages` answers, `--ramp` looks for the most the server answers.
+- `tests/Integration/ApiStateSpeedTest.php` fails when a request goes over this budget.
+
 **How the rows are found.** Read-only. A `/messages` send made since
 `2026_11_13_api_message_public_id.sql` is linked to its own transport rows
 (`ellsms_api_message_attempts`, see «Message ids») and its state is read from exactly those. For
@@ -610,6 +647,12 @@ the `telegram.message.sent` / `.read` / `.failed` webhooks. Full behaviour: `doc
 - `POST /telegram/messages` (`telegram:send`) — `{"to": "0912…", "text": "…", "kind": "otp"|"notify"|"promo", "account_id": n, "client_message_id": "…", "acknowledge_block_risk": true}`
   (`kind` defaults to `otp`; `promo` needs `acknowledge_block_risk`) → `202` with the message (`status: queued`).
   `402` insufficient credit, `409` no active Telegram account, `422` validation / prohibited content.
+- `GET /telegram/messages` (`telegram:read`) — your messages, newest first: the object below plus `kind` and `source` (`panel`|`api`).
+  Filters: `from`, `to` (Gregorian `YYYY-MM-DD`, Tehran days, inclusive), `status`, `kind`, `source`, `phone`. Paging: `limit` (50, at most 200), `after` = `meta.next_cursor` of the previous page (null on the last)
+- `GET /telegram/report` (`telegram:read`) — totals over the same filters; the last 30 days by default, at most 366:
+  `{"from", "to", "messages": {"total", "sent", "read", "failed", "pending", "cancelled", "cost"}, "lookups": {"checked", "found", "cost"}, "days": [{"date", …the same totals}]}`.
+  `sent` includes the read ones; `lookups` follows only `from` / `to`
+- `GET /telegram/tariff` (`telegram:read`) — your prices: `{"price_text", "price_media", "price_check", "unit"}`
 - `GET /telegram/messages/{id}` (`telegram:read`) — `{"id", "campaign_id", "to", "status": queued|sending|sent|read|failed|cancelled, "error_code", "error", "account_id", "cost", "sent_at", "read_at", "created_at"}`
 - `POST /telegram/lookups` (`telegram:send`) — `{"phones": ["0912…", …]}` (≤ 5000) → `202` `{"id", "status", "total", "max_cost"}`
 - `GET /telegram/lookups/{id}` (`telegram:read`) — `{"id", "status", "total", "counts", "results": [{"phone", "status", "has_telegram": true|false|null, "username"}]}`

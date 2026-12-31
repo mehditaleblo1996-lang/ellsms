@@ -200,7 +200,7 @@ Paths are relative to `app/`.
 | Lines and recipients | `NumberDetails.php`, `NumberShop.php`, `Contacts.php`, `LineOptouts.php`, `ContentPolicy.php`, `SmsPartLimits.php` |
 | Integrations | `Api/`, `ApiKeys.php`, `Idempotency.php`, `Webhooks.php`, `NumberForwarding.php`, `RemoteDb/`, `WebEngage.php`, `MobileApi.php` |
 | Reports | `Dashboard.php`, `Reports/`, `DailyReport.php`, `BulkArchive.php` |
-| Operations | `Scheduler.php`, `HealthWatchdog.php`, `ServiceStatus.php`, `LoginAlerts.php`, `Alerting/AlertManager.php`, `QueueMonitor.php`, `Observability/`, `Backup.php`, `maintenance.php`, `Support/` |
+| Operations | `Scheduler.php`, `HealthWatchdog.php`, `ServiceStatus.php`, `LoginAlerts.php`, `Alerting/AlertManager.php`, `QueueMonitor.php`, `SendMeter.php`, `StateMeter.php`, `Observability/`, `Backup.php`, `maintenance.php`, `Support/` |
 
 ## Data and ownership
 
@@ -227,8 +227,8 @@ came.
 
 ## Deployment
 
-`main` is production, deployed by running `./deploy.sh` on the server: it pulls, applies migrations and
-rebuilds or restarts only what changed. The `staging` branch deploys itself to the staging server about
+`main` is production, deployed by running `./deploy.sh` on the server: it applies migrations, pulls and
+rebuilds or restarts only what changed, one web container at a time (`docs/zero-downtime-deploy.md`). The `staging` branch deploys itself to the staging server about
 a minute after a push, with its own sanitized database and the mock gateway (`docs/staging.md`).
 
 ## Known weak points

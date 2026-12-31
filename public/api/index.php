@@ -27,6 +27,7 @@ require_once __DIR__ . '/../../app/backend.php';
 require_once __DIR__ . '/../../app/Api/Response.php';
 require_once __DIR__ . '/../../app/Api/Request.php';
 require_once __DIR__ . '/../../app/Api/Auth.php';
+require_once __DIR__ . '/../../app/Api/CounterBuffer.php';
 require_once __DIR__ . '/../../app/Api/RateLimit.php';
 require_once __DIR__ . '/../../app/Api/Router.php';
 require_once __DIR__ . '/../../app/Api/Handlers/Meta.php';
@@ -118,6 +119,9 @@ $router->map('GET',   '/api/v1/shared/messages/{id}',        'api_handle_shared_
 // Telegram user-account service (app/Api/Handlers/Telegram.php, docs/telegram-user-service.md).
 $router->map('GET',   '/api/v1/telegram/accounts',            'api_handle_telegram_accounts', ApiScopes::TELEGRAM_READ);
 $router->map('POST',  '/api/v1/telegram/messages',            'api_handle_telegram_send', ApiScopes::TELEGRAM_SEND);
+$router->map('GET',   '/api/v1/telegram/tariff',              'api_handle_telegram_tariff', ApiScopes::TELEGRAM_READ);
+$router->map('GET',   '/api/v1/telegram/report',              'api_handle_telegram_report', ApiScopes::TELEGRAM_READ);
+$router->map('GET',   '/api/v1/telegram/messages',            'api_handle_telegram_messages_list', ApiScopes::TELEGRAM_READ);
 $router->map('GET',   '/api/v1/telegram/messages/{id}',       'api_handle_telegram_message_get', ApiScopes::TELEGRAM_READ);
 $router->map('POST',  '/api/v1/telegram/lookups',             'api_handle_telegram_lookup_create', ApiScopes::TELEGRAM_SEND);
 $router->map('GET',   '/api/v1/telegram/lookups/{id}',        'api_handle_telegram_lookup_get', ApiScopes::TELEGRAM_READ);
@@ -150,13 +154,24 @@ if (!$route['matched']) {
 // branch) is counted exactly once, regardless of which `exit` statement actually runs -- rather
 // than hand-instrumenting each of those branches individually and risking one being missed.
 $metricRoute = is_string($route['handler']) ? $route['handler'] : 'closure';
-register_shutdown_function(static function () use ($metricRoute, $metricMethod, $startedAt): void {
+// The delivery state routes are polled far more than anything else (docs/public-api.md «Speed»): one
+// round trip per query instead of two, and their counters go through a buffer.
+$isStateRoute = in_array($route['handler'], API_DELIVERY_STATE_HANDLERS, true);
+if ($isStateRoute) db()->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
+$principal = null;
+register_shutdown_function(static function () use ($metricRoute, $metricMethod, $startedAt, $isStateRoute, &$principal): void {
     $statusCode = http_response_code();
     $statusBucket = is_int($statusCode) ? ((int)($statusCode / 100) . 'xx') : 'unknown';
     $durationMs = (microtime(true) - $startedAt) * 1000;
     Metrics::increment('api.request', 1, ['route' => $metricRoute, 'method' => $metricMethod, 'status' => $statusBucket]);
     Metrics::timing('api.request.duration', $durationMs, ['route' => $metricRoute]);
-    api_request_metric_record($metricRoute, $metricMethod, $statusBucket, $durationMs);
+    if ($isStateRoute) {
+        state_meter_record($metricRoute, isset($principal['organization_id']) ? (int)$principal['organization_id'] : null, (int)$statusCode, $durationMs);
+        $label = "{$metricRoute}|{$metricMethod}|{$statusBucket}";
+        api_counters_add(['requests' => [$label => 1], 'duration_ms' => [$label => (int)round($durationMs)]]);
+    } else {
+        api_request_metric_record($metricRoute, $metricMethod, $statusBucket, $durationMs);
+    }
 });
 
 // Basic auth (API key as the password) only where the caller cannot send a Bearer token.
@@ -165,7 +180,7 @@ require_once __DIR__ . '/../../app/Observability/ApiMonitor.php';
 if ($principal !== null) api_monitor_emit_principal($principal);
 $authFailureCategory = $principal === null ? (ApiAuth::authorizationHeader() === null ? 'no_credentials' : 'invalid_credentials') : null;
 
-$rateLimit = api_rate_limit_check($principal);
+$rateLimit = api_rate_limit_check($principal, $isStateRoute);
 if (!$rateLimit['ok']) {
     header('Retry-After: ' . $rateLimit['retry_after']);
     Logger::warning('api.rate_limited', ['path' => $path, 'method' => $method, 'api_key_id' => $principal['api_key_id'] ?? null]);
@@ -253,6 +268,7 @@ $ctx = [
     'raw'       => $bodyResult['raw'],
 ];
 
+if ($isStateRoute) ob_start();
 try {
     ($route['handler'])($ctx);
 } catch (Throwable $t) {
@@ -263,6 +279,14 @@ try {
     if (!headers_sent()) {
         ApiResponse::error(500, ApiResponse::CODE_INTERNAL_ERROR, 'An unexpected error occurred. Reference the request id if you contact support.');
     }
+}
+
+// A polled answer goes out before the audit record and the counters are written: with its length known,
+// the client has it complete and does not wait for them.
+if ($isStateRoute) {
+    if (!headers_sent()) header('Content-Length: ' . ob_get_length());
+    ob_end_flush();
+    flush();
 }
 
 // Metric recording for this request happens in the register_shutdown_function() registered right

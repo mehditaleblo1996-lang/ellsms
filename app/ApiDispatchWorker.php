@@ -159,12 +159,12 @@ function api_dispatch_transmit(array $job, array $msg, array $plan, array $user,
             if (!$batch) continue;
         }
         $connector = gateway_compiled($route['gateway']);
-        $answer = gateway_send($connector, [
+        $answer = send_meter_from('api', static fn(): array => gateway_send($connector, [
             'sender'=>$line, 'recipients'=>$batch, 'message'=>$msg['content'],
             'idempotency_keys'=>$plan['keys'],
             'message_type'=>sms_pricing_normalize_message_type(null), 'route_code'=>$route['code'],
             'sender_user_id'=>$user['id'], 'organization_id'=>$user['organization_id'],
-        ], $route['route'], $route['operator']);
+        ], $route['route'], $route['operator']));
         $alerts[] = [$user + ['username' => $username], $line, $batch, $answer, ['gateway_id' => $route['gateway']]];
         $safeRetry = $safeRetry && !empty($answer['not_sent']);
         foreach ($batch as $n) {

@@ -293,4 +293,79 @@ TXT;
             array_column(\health_watchdog_remote_load('db', $node, $cfg), 'severity', 'key'));
         $this->assertSame([], \health_watchdog_remote_load('db', 'something_else 1', $cfg), 'metrics that are missing are not reported');
     }
+
+    private static function slowCustomer(int $key, array $over = []): array
+    {
+        return $over + ['kind' => 'read', 'organization_id' => 1, 'api_key_id' => $key, 'user_id' => 0, 'n' => 100, 'slow' => 40, 'very_slow' => 0,
+            'gave_up' => 0, 'p50' => 300, 'p95' => 1800, 'slow_upstream' => 40, 'slow_route' => '/api/v1/messages/{id}/state'];
+    }
+
+    /** @return array<string, array> results by key */
+    private function slowCheck(array $answer, array $incidents = [], array $limits = []): array
+    {
+        putenv('API_MONITOR_ENABLED=1');
+        $GLOBALS['__api_monitor_slow'] = static fn(): array => $answer;
+        try {
+            $cfg = \health_watchdog_config();
+            $cfg['customer_slow'] = $limits + $cfg['customer_slow'];
+            return array_column(\health_watchdog_check_slow_customers(null, $incidents, $cfg), null, 'key');
+        } finally {
+            putenv('API_MONITOR_ENABLED');
+            unset($GLOBALS['__api_monitor_slow']);
+        }
+    }
+
+    public function testACustomerWhoseMessageApiIsSlowIsReportedAndRecovers(): void
+    {
+        $healthy = ['state' => 'ok', 'collector' => ['state' => 'healthy']];
+        $this->assertSame([], \health_watchdog_check_slow_customers(null, [], \health_watchdog_config()), 'nothing without the API monitor');
+
+        $results = $this->slowCheck($healthy + ['customers' => [
+            self::slowCustomer(11),
+            self::slowCustomer(12, ['kind' => 'send', 'very_slow' => 30, 'slow_upstream' => 2, 'gave_up' => 3]),
+            self::slowCustomer(0, ['user_id' => 5]),
+            self::slowCustomer(0),
+        ]]);
+        $this->assertSame(['slow:monitor' => null, 'slow:many' => null, 'slow:read:key:11' => 'warning', 'slow:send:key:12' => 'critical',
+            'slow:read:user:5' => 'warning', 'slow:read:unknown' => 'warning'], array_column($results, 'severity', 'key'));
+        $this->assertSame('استعلام وضعیت پیام کند است: کلید 11', $results['slow:read:key:11']['title']);
+        $this->assertStringContainsString('40 از 100 درخواست', $results['slow:read:key:11']['detail']);
+        $this->assertStringContainsString('در سرور ما گذشته', $results['slow:read:key:11']['detail']);
+        $this->assertStringContainsString('اینترنت مشتری', $results['slow:send:key:12']['detail']);
+        $this->assertStringContainsString('3 بار پیش از رسیدن جواب', $results['slow:send:key:12']['detail']);
+
+        // Two passes announce it, the first fast one closes it.
+        $cfg = ['confirm' => 2, 'repeat' => ['warning' => 1800, 'critical' => 300, 'emergency' => 120]];
+        $one = $healthy + ['customers' => [self::slowCustomer(11)]];
+        [$state, $messages] = \health_watchdog_evaluate([], $this->slowCheck($one), 1000, $cfg);
+        $this->assertSame([], $messages);
+        [$state, $messages] = \health_watchdog_evaluate($state, $this->slowCheck($one, $state), 1060, $cfg);
+        $this->assertCount(1, $messages);
+        [$state, $messages] = \health_watchdog_evaluate($state, $this->slowCheck($healthy + ['customers' => []], $state), 1120, $cfg);
+        $this->assertStringContainsString('برطرف شد: استعلام وضعیت پیام کند است: کلید 11', $messages[0]['text']);
+        $this->assertSame([], $state);
+    }
+
+    public function testManySlowCustomersAreOneMessageAndAKindCanBeSwitchedOff(): void
+    {
+        $healthy = ['state' => 'ok', 'collector' => ['state' => 'healthy']];
+        $customers = array_map(static fn(int $k): array => self::slowCustomer($k), range(1, 6));
+        $open = ['slow:read:key:1' => ['title' => 'a'], 'slow:read:key:99' => ['title' => 'b'], 'disk:app' => ['title' => 'c']];
+        $results = $this->slowCheck($healthy + ['customers' => $customers], $open);
+        $this->assertSame(['slow:monitor' => true, 'slow:many' => false, 'slow:read:key:99' => true], array_column($results, 'ok', 'key'));
+        $this->assertStringContainsString('6 مشتری', $results['slow:many']['title']);
+        $this->assertStringContainsString('کلید 6: 40 از 100', $results['slow:many']['detail']);
+
+        $results = $this->slowCheck($healthy + ['customers' => $customers], [], ['read_ms' => 0]);
+        $this->assertSame(['slow:monitor', 'slow:many'], array_keys($results));
+    }
+
+    public function testABlindMonitorIsReportedAndClosesNoIncident(): void
+    {
+        $open = ['slow:read:key:1' => ['title' => 'a']];
+        foreach ([['state' => 'unavailable'], ['state' => 'outdated'], ['state' => 'ok', 'collector' => ['state' => 'disconnected'], 'customers' => []]] as $answer) {
+            $this->assertSame(['slow:monitor' => 'warning'], array_column($this->slowCheck($answer, $open), 'severity', 'key'));
+        }
+        $this->assertSame([], $this->slowCheck(['state' => 'ok', 'collector' => ['state' => 'catching_up'], 'customers' => []], $open));
+    }
 }

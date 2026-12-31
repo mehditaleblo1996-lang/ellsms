@@ -136,6 +136,47 @@ class TestMonitor(unittest.TestCase):
             f=Path(d)/'stage.log';f.write_bytes(b'x'*9000+b'\n'+line())
             a=validate_frame(EDGE.pull(f,{'read_from':'backfill','max_lines':2}));self.assertEqual(a['dropped'],1);self.assertEqual(len(a['items']),1)
             with self.assertRaises(ValueError):EDGE.pull(f,{'read_from':'../../etc/passwd'})
+    def test_slow_customer_limits(self):
+        from reader import slow_limits
+        ok={"read_ms":1000,"send_ms":3000,"percent":20,"min_slow":5,"window":300}
+        self.assertEqual(slow_limits(dict(ok)),ok)
+        for bad in ({**ok,"percent":0},{**ok,"window":86400},{**ok,"read_ms":"1000"},{**ok,"min_slow":True},{**ok,"x":1},{"read_ms":1000},[]):
+            with self.assertRaises(ValueError):slow_limits(bad)
+    def test_slow_routes_are_logged_routes(self):
+        from reader import READ_ROUTES,SEND_ROUTES
+        from common import ROUTE_SET
+        self.assertLessEqual(set(READ_ROUTES+SEND_ROUTES),ROUTE_SET)
+    def test_slow_customers_on_clickhouse(self):
+        # The real SQL on an embedded ClickHouse: pip install chdb. Skipped where that is not installed.
+        try:from chdb import session
+        except ImportError:self.skipTest("chdb is not installed")
+        db=session.Session()
+        for part in Path(__file__).with_name("schema.sql").read_text().split(";"):
+            if part.strip():db.query(part)
+        rows=[]
+        def add(n,ms,up,key=0,user=0,route="/api/v1/messages/{id}/state",status=200,method="GET",ago=60):
+            for _ in range(n):
+                i=len(rows);up_sql="NULL" if up is None else up
+                rows.append(f"('t','{i:064x}',now64(3,'UTC')-{ago},'{route}','{method}',{status},{ms},{up_sql},'','','{i:020x}',1,{key},0,{user},'api_key')")
+        add(80,20,18,key=1);add(20,1500,1490,key=1)          # exactly 20% slow, in our app
+        add(81,20,18,key=2);add(19,1500,1490,key=2)          # just under
+        add(4,9000,8990,key=3)                               # too few to say anything
+        add(6,4000,30,key=4)                                 # very slow, but not in our app
+        add(5,1200,None,key=5,status=499);add(500,2,2,key=5,status=404)  # gave up; refusals do not hide it
+        add(9,2000,1990,key=6,route="/api/v1/messages",method="POST")    # under the limit of a send
+        add(9,5000,4990,user=7,route="/sms/url_send.html")
+        add(9,5000,4990,key=8,route="/web/other");add(9,5000,4990,key=9,ago=900)
+        db.query("INSERT INTO api_monitor.events (source,event_id,ts,route,method,status,total_ms,upstream_ms,ip,ip_mask,ip_hash,organization_id,api_key_id,key_creator_user_id,authenticated_user_id,auth_kind) VALUES "+",".join(rows))
+        class Embedded:
+            def identity_schema(self):return True
+            def select(self,sql,params):return json.loads(str(db.query(sql,"JSON",params=params)))["data"]
+        got=Analytics(Embedded(),"/nonexistent").slow_customers({"read_ms":1000,"send_ms":3000,"percent":20,"min_slow":5,"window":300})
+        by={(c["kind"],c["api_key_id"],c["user_id"]):c for c in got["customers"]}
+        self.assertEqual(set(by),{("read",1,0),("read",4,0),("read",5,0),("send",0,7)})
+        one=by["read",1,0]
+        self.assertEqual((one["n"],one["slow"],one["very_slow"],one["slow_upstream"],one["p50"],one["slow_route"]),(100,20,0,20,20,"/api/v1/messages/{id}/state"))
+        self.assertEqual((by["read",4,0]["very_slow"],by["read",4,0]["slow_upstream"]),(6,0))
+        self.assertEqual((by["read",5,0]["n"],by["read",5,0]["gave_up"]),(5,5))
     def test_filters(self):
         self.assertEqual(normalized({'ip':'2001:0db8::1'})['ip'],'2001:db8::1')
         with self.assertRaises(ValueError):normalized({'range':'30d','ip':'192.0.2.1'})

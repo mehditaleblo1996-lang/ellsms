@@ -48,6 +48,57 @@ Default 15s, minimum 5s. A configured `0` is **raised to 5 and logged** (`interv
 than rejected — a busy loop issuing continuous claim queries is never what an operator meant, but a
 typo must not stop delivery tracking entirely.
 
+### Throughput
+
+A tick is not one pass. While passes come back full (`SMS_GATEWAY_STATUS_BATCH` rows), the worker runs the
+next one at once — `gateway_status_drain()` — and sleeps only when nothing more is due, after
+`SMS_GATEWAY_STATUS_MAX_PASSES` (10) passes, or once the tick has run for one interval (so the inbound and
+SMPP passes of the same worker get their turn). One pass per interval used to cap **all customers
+together** at 400 checks a minute. In one tick a message is asked about once, whatever its connector's
+delay, and a pass whose requests all failed ends the tick: a provider that is down is asked again only at
+the next one.
+
+Rows of a gateway that is inactive or has «استعلام وضعیت تحویل» switched off are not selected. They used to
+take slots in every pass without ever being claimed, which could hold up every gateway behind them.
+
+`make perf-status-poll` (`cron/perf-status-poll.php`) measures it: real passes against the mock gateway on
+a disposable database, sleep included. On a 4-core test VM, 20,000 messages waiting, 50 ids per request:
+
+| Settings | Provider answers in | Checks per minute | 100,000 messages |
+|---|---|---|---|
+| batch 100, 1 pass (before) | 200 ms | 385 | 260 min |
+| batch 100, 10 passes (default) | 200 ms | 2,922 | 34 min |
+| batch 500, 10 passes | 200 ms | 6,562 | 15 min |
+| batch 100, 1 pass (before) | 1 s | 349 | 287 min |
+| batch 100, 10 passes (default) | 1 s | 1,396 | 72 min |
+
+Requests go out one after another, so the provider's answer time is the next limit; more ids per request
+(`SMS_GATEWAY_STATUS_REQUEST_MAX`, if the provider accepts them) helps most. A connector that cannot batch
+asks about one message per request and gains far less. Repeated checks of undelivered messages use the
+same capacity.
+
+### Large tables
+
+Migration `db/migrations/2027_01_08_delivery_status_indexes.sql` (online: `INPLACE`, `LOCK=NONE`; on a large
+table run it off-peak). `deploy.sh` applies it before the new code goes live.
+
+| Index | Used by |
+|---|---|
+| `ellsms_message_attempts.idx_attempt_status_poll`, `ellsms_bulk_items.idx_bulk_items_status_poll` | the worker's «which messages are due?» query |
+| `ellsms_message_attempts.idx_attempt_provider_msg` | `/delivery` reports without `?gateway=` ([`sms-callbacks.md`](sms-callbacks.md)) |
+
+The due query used to read every accepted message ever sent, so it slowed down every day. It now asks only
+about gateways that can be polled, about the non-final states (`GATEWAY_PENDING_STORED_SQL`), and no further
+back than the largest `poll_max_age_seconds` among them. Each source picks its batch from the index alone. A
+gateway with `poll_max_age_seconds = 0` (no limit) removes the time bound for all of them: give every polled
+gateway a limit. The index is named with an optimizer hint, which MySQL ignores while the index is missing.
+
+One pass of 100 messages, 10 million messages in `ellsms_message_attempts` of which about one million still
+wait for a report, mock provider at 200 ms, 4-core VM: **67 s before, 2.1 s after**. With
+`SMS_GATEWAY_STATUS_BATCH=1000` and `SMS_GATEWAY_STATUS_REQUEST_MAX=200` a pass takes about 6 s: roughly 160
+messages a second while a tick runs, about 90 with the sleep between ticks. (Default settings: about 26.) A
+bigger batch matters here: the query costs the same for 100 rows as for 1,000.
+
 ### Graceful shutdown
 
 `SIGTERM`/`SIGINT` set a flag; the worker finishes the pass it is in, skips the next, and exits 0.
@@ -167,7 +218,7 @@ per row. A 50-row recipient table costs three lookups. CSV export enriches in ch
 100k-row export issues neither 100k queries nor loads every attempt into memory.
 
 An index was added for the one access path that had none: `idx_attempt_reference (reference_type,
-reference_id)`. The poller's own path was already covered by `idx_attempt_delivery_polling`.
+reference_id)`. The poller's own path has its own indexes since 2027-01-08 (§Large tables).
 
 ---
 
@@ -200,8 +251,8 @@ the historical values they are.
 | Variable | Default | Meaning |
 |---|---|---|
 | `SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS` | `15` | How often the worker looks for due rows. Min 5. |
-
-No other new variables. No breaking changes.
+| `SMS_GATEWAY_STATUS_BATCH` | `100` | Rows per pass. |
+| `SMS_GATEWAY_STATUS_MAX_PASSES` | `10` | Passes per tick while the queue is full; `1` = one pass per interval. |
 
 ---
 

@@ -5,6 +5,14 @@ if (PHP_SAPI !== 'cli' && basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) 
     require_once __DIR__ . '/AuditMongo.php';
     audit_request_register();
 
+    // Machine clients send no cookie, so a session here meant a new file on disk for every request, and
+    // PHP's session cleanup walking through all of them inside a customer's request. The entrypoints'
+    // own ELLSMS_NO_SESSION comes too late: bootstrap is already loaded below.
+    $script = (string)substr((string)realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')), strlen(dirname(__DIR__, 2)));
+    if (in_array($script, AUDIT_SESSIONLESS_SCRIPTS, true) && !defined('ELLSMS_NO_SESSION')) {
+        define('ELLSMS_NO_SESSION', true);
+    }
+
     // Phase 6 onboarding: selected customer-facing capabilities may require approved KYC.
     // Bootstrap is safe here (the entrypoint's own require_once becomes a no-op) and gives the
     // middleware the same authenticated user/tenant/KYC policy functions as normal pages.
@@ -157,6 +165,7 @@ if (PHP_SAPI !== 'cli' && basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) 
                 '/queue-cancellation.php' => '/admin/queue/cancellation',
                 '/queue-monitor.php' => '/admin/queue/monitor',
                 '/system-status.php' => '/admin/system-status',
+                '/system-account.php' => '/admin/system-account',
                 '/bulk-archive.php' => '/admin/bulk-archive',
                 '/alerts.php' => '/admin/alerts',
                 '/api-monitor.php' => '/admin/api-monitor',
@@ -168,7 +177,9 @@ if (PHP_SAPI !== 'cli' && basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) 
                 '/telegram-accounts.php' => '/telegram/accounts',
                 '/telegram-send.php' => '/telegram/send',
                 '/telegram-check.php' => '/telegram/check',
+                '/telegram-report.php' => '/telegram/report',
                 '/telegram-admin.php' => '/admin/telegram',
+                '/telegram-tariffs.php' => '/admin/telegram/tariffs',
                 '/voice.php' => '/messages/voice',
                 '/voice-files.php' => '/messages/voice/files',
                 '/voice-settings.php' => '/admin/voice',
@@ -180,6 +191,7 @@ if (PHP_SAPI !== 'cli' && basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) 
                 '/operator-reports.php' => '/messages/reports/operators',
                 '/received-count-report.php' => '/messages/reports/received-counts',
                 '/sent-count-report.php' => '/messages/reports/sent-counts',
+                '/sender-report.php' => '/messages/reports/senders',
                 '/status-report.php' => '/messages/reports/status',
                 '/bulk-job.php' => '/messages/bulk-jobs',
                 '/integrations.php' => '/integrations',

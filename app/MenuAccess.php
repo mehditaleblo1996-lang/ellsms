@@ -34,7 +34,7 @@ function menu_catalog(): array {
         'schedules'     => ['زمان‌بندی‌شده',         '◷',  '/schedules.php',     ['schedules.php']],
         'autoreply'     => ['منشی پیامک',           '🤖', '/autoreply.php',     ['autoreply.php']],
         'ai_secretary'  => ['منشی هوشمند',          '✦',  '/ai-secretary.php',  ['ai-secretary.php', 'ai-data.php']],
-        'reports'       => ['گزارش ارسال',          '≣',  '/reports.php',       ['reports.php', 'reports-v2.php', 'message-detail.php', 'report-exports.php', 'bulk-job.php', 'operator-reports.php', 'status-report.php']],
+        'reports'       => ['گزارش ارسال',          '≣',  '/reports.php',       ['reports.php', 'reports-v2.php', 'message-detail.php', 'report-exports.php', 'bulk-job.php', 'operator-reports.php', 'sender-report.php', 'status-report.php']],
         'reports_bulk'  => ['گزارش ارسال حجیم',     '≣',  '/reports-bulk.php',  ['reports-bulk.php', 'bulk-job.php']],
         'inbox'         => ['صندوق دریافت',         '✉',  '/inbox.php',         ['inbox.php']],
         'contacts'      => ['مخاطبین',              '☰',  '/contacts.php',      ['contacts.php']],
@@ -50,7 +50,7 @@ function menu_catalog(): array {
         'bale'          => ['پیام‌رسان بله',         '💬', '/bale-messages.php', ['bale-messages.php']],
         // Telegram user-account service (app/TelegramUser.php).
         'telegram'       => ['اکانت‌های تلگرام',       '✈', '/telegram-accounts.php', ['telegram-accounts.php']],
-        'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php']],
+        'telegram_send'  => ['ارسال با تلگرام',        '✈', '/telegram-send.php',     ['telegram-send.php', 'telegram-report.php']],
         'telegram_check' => ['بررسی شماره‌ها در تلگرام', '✈', '/telegram-check.php',    ['telegram-check.php']],
         'voice'         => ['پیام صوتی',            '🔊', '/voice.php',         ['voice.php']],
         'voice_files'   => ['فایل‌های صوتی',         '🎙', '/voice-files.php',   ['voice-files.php']],
@@ -82,8 +82,8 @@ function menu_groups(): array {
         'general'      => ['عمومی',            ['dashboard', 'notifications', 'onboarding', 'guide']],
         'send'         => ['ارسال پیامک',       ['new_send', 'send', 'p2p', 'smart', 'shared_service', 'regional_bulk', 'lba', 'aimed_bulk', 'schedules', 'autoreply', 'ai_secretary']],
         'voice'        => ['پیام صوتی',         ['voice', 'voice_files']],
-        'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check']],
-        'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report', 'bale']],
+        'telegram'     => ['تلگرام',            ['telegram', 'telegram_send', 'telegram_check', 'telegram_report']],
+        'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'sender_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report', 'bale']],
         'contacts'     => ['مخاطبین',           ['contacts', 'blacklist', 'line_optouts']],
         'finance'      => ['مالی',              ['my_tariff', 'buy_credit', 'my_numbers', 'reseller_packages', 'invoices', 'financial_log', 'statement', 'billing']],
         'integrations' => ['یکپارچه‌سازی',       ['api_keys', 'otp_templates', 'integrations', 'remote_db', 'webhooks', 'number_forwards']],
@@ -263,13 +263,55 @@ function menu_key_for_api_path(string $path): ?string {
 }
 
 /**
+ * Reads what menu_access_api_refusal() needs with one query per account of the parent chain instead of
+ * about five, and leaves the user's menu set in menu_access_cache(). Same rules as menu_access_effective().
+ *
+ * @return bool false = not read this way (a platform admin, a table not migrated yet, an account without
+ *              an ellsms_meta row): the caller takes the ordinary path
+ */
+function menu_access_api_load(int $userId): bool {
+    try {
+        $st = db()->prepare('SELECT m.is_admin, ca.parent_user_id, a.role_id, o.menu_key, o.mode
+                               FROM ellsms_meta m
+                               LEFT JOIN ellsms_customer_accounts ca ON ca.user_id = m.user_id
+                               LEFT JOIN ellsms_user_menu_access a ON a.user_id = m.user_id
+                               LEFT JOIN ellsms_user_menu_overrides o ON o.user_id = m.user_id
+                              WHERE m.user_id = ?');
+        $set = null;
+        $seen = [];
+        for ($id = $userId; $id > 0 && !isset($seen[$id]) && count($seen) <= CUSTOMER_MAX_DEPTH; $id = (int)$rows[0]['parent_user_id']) {
+            $seen[$id] = true;
+            $st->execute([$id]);
+            $rows = $st->fetchAll();
+            if ($rows === []) return false;
+            if ($id === $userId && !empty($rows[0]['is_admin'])) return false; // the ordinary path confirms it
+            $overrides = [];
+            foreach ($rows as $row) {
+                if ($row['menu_key'] !== null) $overrides[(string)$row['menu_key']] = (string)$row['mode'];
+            }
+            $roleKeys = $rows[0]['role_id'] !== null ? menu_role_keys((int)$rows[0]['role_id']) : null;
+            $set = menu_access_intersect($set, menu_access_own_set($roleKeys, $overrides));
+        }
+    } catch (PDOException) {
+        return false;
+    }
+    customer_hierarchy_available(true); // its table was just read
+    $cache = &menu_access_cache();
+    $cache[$userId] = $set;
+    return true;
+}
+
+/**
  * Whether an API request must be refused because the key's creator has lost the menu behind it (or
  * API keys altogether). Returns the menu key that is missing, or null when the request may proceed.
  */
 function menu_access_api_refusal(int $creatorUserId, string $path): ?string {
-    if ($creatorUserId <= 0 || !customer_hierarchy_available()) return null;
-    $creator = backend_find_user_by_id($creatorUserId);
-    if ($creator && !empty($creator['is_admin'])) return null;
+    if ($creatorUserId <= 0) return null;
+    if (!menu_access_api_load($creatorUserId)) {
+        if (!customer_hierarchy_available()) return null;
+        $creator = backend_find_user_by_id($creatorUserId);
+        if ($creator && !empty($creator['is_admin'])) return null;
+    }
     $user = ['id' => $creatorUserId, 'role' => 'user'];
     if (!menu_access_allows($user, 'api_keys')) return 'api_keys';
     $key = menu_key_for_api_path($path);

@@ -355,7 +355,7 @@ function dashboard_recent_messages(?array $userIds, int $limit = 10): array {
     $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
     $content = backend_message_attempts_have_report_columns() ? 'a.content' : 'NULL';
     $st = db()->prepare(
-        "SELECT a.user_id, a.reference_type, a.destination, {$content} content, a.status, a.delivery_status, a.attempted_at
+        "SELECT a.id, a.user_id, a.reference_type, a.destination, {$content} content, a.status, a.delivery_status, a.attempted_at
          FROM ellsms_message_attempts a
          WHERE a.status IN ('accepted', 'failed', 'unknown') AND a.destination IS NOT NULL AND a.reference_type IN ({$types}){$scope}
          ORDER BY a.id DESC
@@ -364,7 +364,7 @@ function dashboard_recent_messages(?array $userIds, int $limit = 10): array {
     $st->execute($scopeParams);
     foreach ($st->fetchAll() as $r) {
         $rows[] = [
-            'source' => 'direct', 'user_id' => (int)$r['user_id'], 'destination' => (string)($r['destination'] ?? ''),
+            'source' => 'direct', 'id' => (int)$r['id'], 'user_id' => (int)$r['user_id'], 'destination' => (string)($r['destination'] ?? ''),
             'content' => (string)($r['content'] ?? ''),
             'status' => report_canonical_status($r['delivery_status'], ['accepted' => 'sent', 'unknown' => 'unknown'][$r['status']] ?? 'failed'),
             'send_status' => ['accepted' => 'sent', 'unknown' => 'unknown'][$r['status']] ?? 'failed',

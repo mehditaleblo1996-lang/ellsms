@@ -13,6 +13,7 @@ const DEPLOY_NOTICE_MAX_COMMITS = 12;
 const DEPLOY_NOTICE_ACTIONS = [
     'build_app'  => 'ساخت دوباره‌ی ایمیج پنل و ورکرها',
     'build_smpp' => 'ساخت دوباره‌ی ایمیج SMPP',
+    'build_monitor' => 'ساخت دوباره‌ی ایمیج پایش API',
     'build_tg'   => 'ساخت دوباره‌ی ایمیج تلگرام',
     'build_mock' => 'ساخت دوباره‌ی درگاه آزمایشی',
     'schema'     => 'اعمال اسکیمای پایه‌ی دیتابیس',
@@ -23,11 +24,14 @@ const DEPLOY_NOTICE_ACTIONS = [
 /** deploy.sh's STEP => what was going on when it failed. */
 const DEPLOY_NOTICE_STEPS = [
     'pull'       => 'دریافت کد از گیت',
+    'prebuild'   => 'ساخت ایمیج جدید، پیش از گرفتن کد',
+    'premigrate' => 'اجرای مایگریشن‌ها، پیش از گرفتن کد',
     'env'        => 'خواندن تنظیمات (.env)',
     'plan'       => 'تشخیص تغییرها',
     'build'      => 'ساخت ایمیج‌ها',
     'schema'     => 'اعمال اسکیمای پایه',
     'migrations' => 'اجرای مایگریشن‌ها',
+    'web'        => 'تعویض نوبتی کانتینرهای وب (app و app2)',
     'containers' => 'بالا آوردن و ری‌استارت سرویس‌ها',
     'status'     => 'بررسی وضعیت سرویس‌ها',
 ];
@@ -95,7 +99,7 @@ function deploy_notice_html(array $d, ?int $now = null): string {
 
     if ($event === 'failed') {
         $out[] = '';
-        $out[] = in_array($d['step'] ?? '', ['pull', 'env'], true)
+        $out[] = in_array($d['step'] ?? '', ['pull', 'prebuild', 'premigrate', 'env'], true)
             ? '🧯 کد جدید اجرا نشده و سرویس‌ها دست نخورده‌اند.'
             : '🧯 فایل‌های جدید روی سرور هستند ولی دیپلوی کامل نشده است؛ ممکن است وب با کد جدید و ورکرها با کد قبلی کار کنند.';
         $out[] = 'خروجی ترمینال (یا لاگ دیپلوی خودکار) را ببینید و پس از رفع مشکل دوباره <code>./deploy.sh</code> را اجرا کنید.';

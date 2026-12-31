@@ -61,6 +61,8 @@ function panel_nav(array $me): array {
     if ($me['role'] === 'admin' || menu_access_allows($me, 'reports')) {
         // «گزارش وضعیت‌ها» (public/status-report.php): messages and parts per state, per month or day.
         $nav['status_report'] = ['/status-report.php', 'گزارش وضعیت‌ها', '≣'];
+        // «گزارش شماره‌های فرستنده» (public/sender-report.php): per line, and for admins per customer.
+        $nav['sender_report'] = ['/sender-report.php', 'گزارش شماره‌های فرستنده', '≣'];
         $nav['operator_reports'] = ['/operator-reports.php', 'گزارش اپراتورها', '≣'];
         $nav['operator_reports_number'] = ['/operator-reports.php?view=number', 'گزارش اپراتورها بر اساس شماره', '≣'];
         if ($me['role'] === 'admin') {
@@ -81,6 +83,10 @@ function panel_nav(array $me): array {
         $nav['telegram'] = ['/telegram-accounts.php', 'اکانت‌های تلگرام', '✈'];
         $nav['telegram_send'] = ['/telegram-send.php', 'ارسال با تلگرام', '✈'];
         $nav['telegram_check'] = ['/telegram-check.php', 'بررسی شماره‌ها در تلگرام', '✈'];
+        // Opens with the send page's menu, so roles made before the report existed keep working.
+        if ($me['role'] === 'admin' || menu_access_allows($me, 'telegram_send')) {
+            $nav['telegram_report'] = ['/telegram-report.php', 'گزارش تلگرام', '≣'];
+        }
     }
     // Voice messages through ZarinCall, shown once the service is set up (admins always, to follow sends).
     if ($me['role'] === 'admin' || voice_configured()) {
@@ -181,6 +187,7 @@ function panel_nav(array $me): array {
         'lba_gateways'          => ['/lba-gateways.php',          'درگاه‌های LBA',       '📍'],
         'voice_settings'        => ['/voice-settings.php',        'سرویس پیام صوتی',     '🔊'],
         'telegram_admin'        => ['/telegram-admin.php',        'سرویس تلگرام',        '✈'],
+        'telegram_tariffs'      => ['/telegram-tariffs.php',      'تعرفه‌ی تلگرام',       '💱'],
         'shared_otp'            => ['/otp-templates.php',         'کد تایید اشتراکی',    '🔐'],
         'shared_service_admin'  => ['/shared-service.php',        'سرویس ارسال اشتراکی' . (($sharedHeld = shared_service_held_count()) > 0 ? ' (' . to_persian_digits((string)$sharedHeld) . ')' : ''), '📨'],
         'remote_db'             => ['/remote-db.php',             'اتصال به دیتابیس مشتری', '🗄'],
@@ -196,6 +203,7 @@ function panel_nav(array $me): array {
         'billing_admin'         => ['/billing-admin.php',         'مدیریت اشتراک‌ها',    '📦'],
         'financial_admin'       => ['/financial-admin.php',       'گزارش مالی',          '🧾'],
         'manual_payments'       => ['/manual-payments.php',       'پرداخت‌های دستی',     '💵'],
+        'system_account'        => ['/admin/system-account',       'حساب پیامک سامانه',   '💳'],
         'settings'              => ['/settings.php',              'تنظیمات',             '⚙'],
     ];
     // AI engines (app/Ai/AiEngines.php): only once 2026_11_03_ai_engines.sql is applied.
@@ -206,7 +214,7 @@ function panel_nav(array $me): array {
         'admin_kyc'      => ['احراز هویت',          ['kyc_review', 'kyc_gates']],
         'admin_numbers'  => ['شماره‌ها و درگاه‌ها',  ['numbers', 'number_shop_admin', 'number_categories', 'sms_gateways', 'lba_gateways', 'sms_gateway_clone', 'voice_settings', 'remote_db']],
         'admin_ai'       => ['هوش مصنوعی',          ['ai_engines']],
-        'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments']],
+        'admin_finance'  => ['قیمت‌گذاری و مالی',    ['pricing', 'sms_pricing', 'telegram_tariffs', 'price_quote', 'billing_admin', 'financial_admin', 'manual_payments', 'system_account']],
         'admin_sending'  => ['کنترل ارسال',          ['shared_otp', 'shared_service_admin', 'telegram_admin', 'prohibited_words', 'queue_cancellation', 'bulk_archive']],
         'admin_monitor'  => ['نظارت و گزارش',        ['system_status', 'api_monitor', 'queue_monitor', 'analytics', 'logs', 'alerts']],
         'admin_content'  => ['محتوا و تنظیمات',      ['landing_videos', 'guide_admin', 'settings']],

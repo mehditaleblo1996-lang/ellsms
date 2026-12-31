@@ -24,8 +24,8 @@
  * is one each time the balance falls another step below the limit — 20m, 15m, 10m, 5m for a limit of 20m
  * and a step of 5m, or of 25 percent (low_credit_level_crossed()).
  *
- * The SMS is an ordinary send of the customer's own (low_credit_alert_send_sms()): from the system line
- * and charged to its credit. Like sign-in codes, only admins see it in reports (ADMIN_ONLY_SEND_CHANNELS).
+ * The SMS is sent and paid for by the system account (app/SystemAccount.php), not the customer. Like
+ * sign-in codes, only admins see it in reports (ADMIN_ONLY_SEND_CHANNELS).
  *
  * The claim is one conditional UPDATE, so two workers (or a worker and a manual run) can never both
  * send the same alert.
@@ -298,34 +298,19 @@ function low_credit_alert_claim_level(PDO $db, int $organizationId, int $level):
 }
 
 /**
- * Sends the alert as the customer's own message, through dispatch_message(): priced, charged to $owner,
- * counted in the plan quota and in the financial log like any other send, but shown only to admins in the
- * message reports. The system line is granted for
- * this one call; the customer still cannot send from it. A customer who cannot pay for it gets no SMS
- * (the panel notice and the email still go out).
- *
- * The line is read fresh so that the long-running worker follows a change on «تنظیمات» without a restart.
+ * Sends the alert from the system account (app/SystemAccount.php): its line, its credit. The customer pays
+ * nothing and it does not count in its plan quota. While the system account cannot pay, no SMS goes out
+ * (the panel notice and the email still do). $owner is only named to the gateway as the sender id.
  */
 function low_credit_alert_send_sms(string $mobile, string $text, ?array $owner, int $organizationId): bool {
-    $number = normalize_msisdn($mobile);
-    $line = normalize_originator((string)setting_fresh('default_originator', ''));
-    if ($owner === null || $number === null || $line === null) {
-        Logger::warning('low_credit_alert.sms_not_possible', ['organization_id' => $organizationId, 'has_line' => $line !== null]);
-        return false;
-    }
-    $user = [
-        'id' => (int)$owner['id'], 'role' => $owner['is_admin'] ? 'admin' : 'user', 'credit' => $owner['credit'],
-        'originator' => $owner['originator'], 'organization_id' => $organizationId,
-    ];
     // Random, not derived from the alert count: the count restarts after a top-up, and a repeated
     // reference would be taken for a replay and never sent. low_credit_alert_claim() is what stops doubles.
     $ref = $organizationId . ':' . bin2hex(random_bytes(6));
-    [$ok, $info] = send_context_with(['channel' => 'alert'], static fn(): array => shared_otp_with_line($line, static fn(): array =>
-        dispatch_message($user, $line, [$number], $text, null, 'low_credit_alert', $ref, 'transactional')));
+    [$ok, $info] = system_account_send('alert', $mobile, $text, 'transactional', 'low_credit_alert', $ref, (int)($owner['id'] ?? 0));
     if (!$ok) {
         Logger::warning('low_credit_alert.sms_failed', ['organization_id' => $organizationId, 'reason' => $info]);
     }
-    return (bool)$ok;
+    return $ok;
 }
 
 /** The most customers named in one Telegram message (Telegram refuses more than 4096 characters). */

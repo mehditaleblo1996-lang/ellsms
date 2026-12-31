@@ -60,7 +60,7 @@ Content-Type: application/json
   <tr><td><span class="c">balance:read</span></td><td>مشاهده‌ی موجودی اعتبار</td></tr>
   <tr><td><span class="c">webhooks:read</span> / <span class="c">webhooks:write</span></td><td>مدیریت وبهوک‌ها</td></tr>
   <tr><td><span class="c">shared:send</span></td><td>ارسال با خط اشتراکی و پیگیری آن (بخش ۹)</td></tr>
-  <tr><td><span class="c">telegram:send</span> / <span class="c">telegram:read</span></td><td>ارسال و بررسی شماره با اکانت تلگرام خودتان / خواندن وضعیت‌ها (بخش ۹)</td></tr>
+  <tr><td><span class="c">telegram:send</span> / <span class="c">telegram:read</span></td><td>ارسال و بررسی شماره با اکانت تلگرام خودتان / خواندن وضعیت‌ها، گزارش و تعرفه (بخش ۹)</td></tr>
   <tr><td><span class="c">aimed:send</span> / <span class="c">aimed:read</span></td><td>ارسال با کد پستی: ثبت، تأیید و لغو درخواست / استان‌ها، شمارش و وضعیت درخواست (بخش ۹)</td></tr>
 </table>
 
@@ -440,6 +440,9 @@ curl "https://datisrayan.com/api/v1/bulk-jobs/91/state?state=delivered" \
   <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/shared/messages/{id}</span></td><td><span class="c">shared:send</span></td><td>وضعیت یک پیام خط اشتراکی.</td></tr>
   <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/telegram/accounts</span></td><td><span class="c">telegram:read</span></td><td>اکانت‌های تلگرام متصل و مصرف امروز.</td></tr>
   <tr><td class="ltr"><span class="m post">POST</span> <span class="c">/telegram/messages</span></td><td><span class="c">telegram:send</span></td><td>ارسال با اکانت تلگرام خودتان (پایین).</td></tr>
+  <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/telegram/messages</span></td><td><span class="c">telegram:read</span></td><td>فهرست پیام‌های تلگرام شما با فیلتر (پایین).</td></tr>
+  <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/telegram/report</span></td><td><span class="c">telegram:read</span></td><td>گزارش تلگرام: جمع‌ها و روز به روز (پایین).</td></tr>
+  <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/telegram/tariff</span></td><td><span class="c">telegram:read</span></td><td>تعرفه‌ی تلگرام حساب شما.</td></tr>
   <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/telegram/messages/{id}</span></td><td><span class="c">telegram:read</span></td><td>وضعیت یک پیام تلگرام.</td></tr>
   <tr><td class="ltr"><span class="m post">POST</span> <span class="c">/telegram/lookups</span></td><td><span class="c">telegram:send</span></td><td>بررسی اینکه کدام شماره‌ها تلگرام دارند.</td></tr>
   <tr><td class="ltr"><span class="m get">GET</span> <span class="c">/telegram/lookups/{id}</span></td><td><span class="c">telegram:read</span></td><td>نتیجه‌ی بررسی شماره‌ها.</td></tr>
@@ -495,6 +498,18 @@ curl -X POST https://datisrayan.com/api/v1/telegram/messages \
 </pre></div>
 <p>وضعیت‌ها: <span class="c">queued</span>، <span class="c">sending</span>، <span class="c">sent</span>، <span class="c">read</span> (خوانده شد)، <span class="c">failed</span> (با <span class="c">error_code</span> مثل <span class="c">not_on_telegram</span>، <span class="c">privacy_restricted</span>، <span class="c">account_limited</span>). کد خطای <span class="c">402</span> یعنی اعتبار کافی نیست و <span class="c">409</span> یعنی اکانت تلگرام فعالی ندارید.</p>
 <p class="note">اگر کد تایید ناموفق شد یا در زمان مورد نظر شما <span class="c">sent</span> نشد، آن را با پیامک بفرستید. ارسال انبوه یا تبلیغاتی از اکانت شخصی ممکن است باعث مسدود شدن آن اکانت از طرف تلگرام شود. هزینه فقط بابت پیام‌های ارسال‌شده کم می‌شود.</p>
+<p><b>گزارش:</b> <span class="c">GET /telegram/report</span> جمع پیام‌ها، هزینه و جدول روز به روز را برمی‌گرداند (پیش‌فرض ۳۰ روز اخیر، حداکثر ۳۶۶ روز) و <span class="c">GET /telegram/messages</span> خود پیام‌ها را، جدیدترین اول. فیلترهای هر دو: <span class="c">from</span> و <span class="c">to</span> (تاریخ میلادی <span class="c">YYYY-MM-DD</span>)، <span class="c">status</span>، <span class="c">kind</span>، <span class="c">source</span> (<span class="c">panel</span> یا <span class="c">api</span>) و <span class="c">phone</span>. فهرست پیام‌ها صفحه‌بندی دارد: <span class="c">limit</span> (تا ۲۰۰) و <span class="c">after</span> برابر <span class="c">meta.next_cursor</span> صفحه‌ی قبل.</p>
+<div class="code"><div class="lbl">REQUEST</div><pre>
+curl "https://datisrayan.com/api/v1/telegram/report?from=2026-12-01&amp;to=2026-12-29" \
+  -H "Authorization: Bearer $DATIS_API_KEY"
+</pre></div>
+<div class="code"><div class="lbl">RESPONSE 200</div><pre>
+{ "data": { "from": "2026-12-01", "to": "2026-12-29",
+    "messages": { "total": 120, "sent": 112, "read": 90, "failed": 8, "pending": 0, "cancelled": 0, "cost": 1120 },
+    "lookups": { "checked": 40, "found": 31, "cost": 400 },
+    "days": [ { "date": "2026-12-29", "total": 12, "sent": 12, "read": 9, "failed": 0, "pending": 0, "cancelled": 0, "cost": 120 } ] },
+  "meta": { "unit": "IRR" } }
+</pre></div>
 
 <h3>ارسال با کد پستی (بانک شماره‌ی سامانه)</h3>
 <p>یک پیام برای مشترکان یک محدوده از بانک شماره‌ی سامانه: بر اساس کد پستی (یا چند رقم اول آن)، استان، شهر، پیش‌شماره و نوع سیم‌کارت. شماره‌ها متعلق به سامانه‌اند و در هیچ پاسخی نمی‌آیند؛ در وضعیت تحویل به شکل ماسک‌شده (<span class="c">0912***4567</span>) دیده می‌شوند. سرویس باید فعال باشد و معمولاً احراز هویت (KYC) لازم است. روند: ثبت درخواست ← آماده‌سازی و قیمت‌گذاری در پس‌زمینه (وضعیت <span class="c">staging</span> سپس <span class="c">priced</span>) ← تأیید. پیش از تأیید هیچ هزینه‌ای رزرو نمی‌شود.</p>

@@ -59,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $n = db()->exec('UPDATE ellsms_meta SET twofa_enabled = 1 WHERE panel_access = 1');
         audit((int)$me['id'], 'user.enable_2fa_all', (string)$n);
         flash('success', 'ورود دومرحله‌ای برای همه‌ی کاربران فعال شد.');
-    } elseif (in_array($do, ['revoke', 'toggle_admin', 'toggle_2fa', 'originator', 'credit', 'password', 'ensure_organization', 'customer_save', 'menu_save', 'operator_prices_save',
+    } elseif (in_array($do, ['revoke', 'toggle_admin', 'toggle_2fa', 'login_limits_reset', 'originator', 'credit', 'password', 'mobile', 'email', 'ensure_organization', 'customer_save', 'menu_save', 'operator_prices_save',
                                'price_change_confirm', 'price_change_discard', 'price_change_cancel', 'price_change_revert', 'delivery_billing_save', 'vip_save', 'p2p_auto_send_save', 'optout_suffix_save', 'min_purchase_save'], true)) {
         /*
          * Every action in this branch targets an EXISTING ELLSMS-managed
@@ -101,11 +101,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             audit((int)$me['id'], 'user.toggle_2fa', "#{$id}");
             flash('info', 'وضعیت ورود دومرحله‌ای تغییر کرد.');
+        } elseif ($do === 'login_limits_reset') {
+            login_limits_reset($id, (string)$target['username']);
+            audit((int)$me['id'], 'user.login_limits_reset', "#{$id}");
+            Logger::info('user.login_limits_reset', ['actor_id' => $me['id'], 'target_id' => $id]);
+            flash('success', 'محدودیت‌های ورود «' . $target['username'] . '» صفر شد؛ همین حالا می‌تواند وارد شود یا کد بگیرد.');
         } elseif ($do === 'originator') {
             $newOriginator = normalize_originator($_POST['originator'] ?? '') ?? '';
-            if ($newOriginator !== '' && $newOriginator === system_default_originator()) {
+            if (is_system_line($newOriginator)) {
                 // The system line only carries the platform's own OTP/notification messages.
-                flash('error', 'خط پیش‌فرض سامانه فقط برای ارسال کد یکبارمصرف و پیام‌های سامانه است و به کاربر اختصاص داده نمی‌شود.');
+                flash('error', 'خط سامانه فقط برای ارسال کد یکبارمصرف و پیام‌های سامانه است و به کاربر اختصاص داده نمی‌شود.');
             } else {
                 db()->prepare('UPDATE ellsms_meta SET originator=? WHERE user_id=?')
                    ->execute([$newOriginator, $id]);
@@ -144,6 +149,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 Logger::info('user.password_reset', ['actor_id' => $me['id'], 'target_id' => $id]);
                 flash('success', 'رمز عبور تغییر کرد. توجه: این رمز همه‌جا برای این حساب استفاده می‌شود، نه فقط در داتیس رایان گستر ایرانیان.');
             }
+        } elseif ($do === 'mobile' || $do === 'email') {
+            // The pencil on the profile card (app/views/user_admin_header.php) saves without a page load.
+            [$ok, $info] = $do === 'mobile'
+                ? mobile_change_by_admin((int)$me['id'], $id, (string)($_POST['value'] ?? ''))
+                : email_change_by_admin((int)$me['id'], $id, (string)($_POST['value'] ?? ''));
+            if (!empty($_POST['ajax'])) {
+                header('Content-Type: application/json; charset=utf-8');
+                exit(json_encode(['ok' => $ok, 'message' => $info, 'value' => (string)(backend_find_user_by_id($id)[$do] ?? '')], JSON_UNESCAPED_UNICODE));
+            }
+            flash($ok ? 'success' : 'error', $info);
         } elseif ($do === 'ensure_organization') {
             // Admin repair path for requirement §6 — safe ONLY because ensure_user_has_organization()
             // itself refuses to act on anyone who already has a membership (ambiguous or not); this
@@ -464,6 +479,7 @@ $metaRows = db()->query(
 $userIds = array_column($metaRows, 'user_id');
 $identities = backend_users_by_ids($userIds);
 $sentCounts = backend_outbound_sent_counts_for_users($userIds);
+$limitsReached = login_limits_reached(); // whose sign-in is locked right now
 
 // نوع حساب per row — TWO bulk queries total for the whole list, never one per user (STEP: no N+1).
 // A user with more than one organization shows the account_type of their oldest membership (display
@@ -1028,6 +1044,22 @@ if ($editOrganizationId > 0) {
   <div class="table-wrap">
   <table>
     <tr><th>نام کاربری</th><th>نام</th><th>نقش</th><th>نوع حساب</th><th>نوع مشتری</th><th>خط</th><th>اعتبار (ریال)</th><th>ارسال‌شده</th><th>۲مرحله‌ای</th><th>وضعیت</th><th></th></tr>
+    <?php if (!$vipOnly): // the system account (app/SystemAccount.php): shown here, managed on its own page ?>
+      <tr>
+        <td><?= e(SYSTEM_ACCOUNT_USERNAME) ?></td>
+        <td><?= e(SYSTEM_ACCOUNT_NAME) ?></td>
+        <td><span class="badge badge-user">سامانه</span></td>
+        <td>—</td><td>—</td>
+        <td class="msisdn"><?= e(system_account_line() ?? '—') ?></td>
+        <td class="num"><?= to_persian_digits(number_format(wallet_balance(SYSTEM_ACCOUNT_ID)['available'])) ?></td>
+        <td class="num">—</td><td>—</td>
+        <td><span class="badge badge-ok">فعال</span></td>
+        <td class="row-actions">
+          <a class="icon-act" href="/admin/system-account" data-tip="اعتبار و خط ارسال" aria-label="اعتبار و خط ارسال <?= e(SYSTEM_ACCOUNT_NAME) ?>"><?= panel_icon('wallet') ?></a>
+          <a class="icon-act" href="/reports.php?user_id=<?= e(SYSTEM_ACCOUNT_USERNAME) ?>" data-tip="پیام‌های ارسالی" aria-label="پیام‌های ارسالی <?= e(SYSTEM_ACCOUNT_NAME) ?>"><?= panel_icon('send') ?></a>
+        </td>
+      </tr>
+    <?php endif; ?>
     <?php foreach ($listedUsers as $u): ?>
       <tr<?= (int)$u['is_vip'] === 1 ? ' class="row-vip"' : '' ?>>
         <td><?= e($u['username']) ?><?= (int)$u['is_vip'] === 1 ? ' ' . vip_badge() : '' ?></td>
@@ -1059,6 +1091,13 @@ if ($editOrganizationId > 0) {
           <?php else: ?>
           <a class="icon-act" href="/users.php?edit=<?= $u['id'] ?>" data-tip="ویرایش" aria-label="ویرایش <?= e($u['username']) ?>"><?= panel_icon('edit') ?></a>
           <a class="icon-act" href="/financial-log.php?user_id=<?= (int)$u['id'] ?>" data-tip="شارژ اعتبار" aria-label="شارژ اعتبار <?= e($u['username']) ?>"><?= panel_icon('wallet') ?></a>
+          <?php $locked = array_intersect_key($limitsReached, array_flip(login_limit_buckets((int)$u['id'], (string)$u['username']))) !== []; ?>
+          <form method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="do" value="login_limits_reset">
+            <input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
+            <button class="icon-act<?= $locked ? ' icon-act-danger' : '' ?>" data-tip="<?= $locked ? 'ورود قفل است — رفع قفل' : 'ریست محدودیت ورود' ?>" aria-label="ریست محدودیت ورود <?= e($u['username']) ?>"><?= panel_icon($locked ? 'lock' : 'unlock') ?></button>
+          </form>
           <?php if (impersonation_target_refusal($u, (int)$me['id']) === null): ?>
             <a class="icon-act icon-act-primary" href="/impersonate.php?target=<?= (int)$u['id'] ?>&amp;from=list" data-tip="ورود به پنل مشتری" aria-label="ورود به پنل مشتری <?= e($u['username']) ?>"><?= panel_icon('login') ?></a>
           <?php endif; ?>

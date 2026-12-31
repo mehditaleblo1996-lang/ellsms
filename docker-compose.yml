@@ -34,7 +34,10 @@ services:
     restart: unless-stopped
     ports:
       - "${APP_PORT:-8080}:80"
-    environment:
+    # Apache stops gracefully: it refuses new connections and finishes the requests it has. Docker's
+    # default would kill those after 10 seconds; the other web container serves everyone else meanwhile.
+    stop_grace_period: 60s
+    environment: &app_environment
       APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: ${APP_DEBUG:-0}
       APP_URL: ${APP_URL:-}
@@ -61,6 +64,8 @@ services:
       # #46 — SMPP gateways send through the smpp-bridge container (panel: monitoring, test, reconnect).
       SMPP_BRIDGE_URL: ${SMPP_BRIDGE_URL:-http://smpp-bridge:8090}
       SMPP_BRIDGE_TOKEN: ${SMPP_BRIDGE_TOKEN:-}
+      # «گزارش شماره‌های فرستنده» (docs/sender-report.md).
+      SENDER_REPORT_CACHE_SECONDS: ${SENDER_REPORT_CACHE_SECONDS:-300}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
       # The admin's daily Telegram report (docs/daily-report.md): sent by the scheduler (which reads
       # the whole .env); shown and test-sent from /admin/alerts here.
@@ -144,6 +149,26 @@ services:
       # PHP sessions survive container recreation (deploys, image rebuilds, server restarts), so
       # logged-in users are not signed out by a deploy. Staging gets its own copy automatically
       # (compose project ellsms-stage -> volume ellsms-stage_ellsms_sessions).
+      - ellsms_sessions:/var/lib/php/sessions
+    networks:
+      - backend_net
+
+  # The second web container (docs/zero-downtime-deploy.md): the same image, settings, files and PHP
+  # sessions as `app` on its own port. nginx sends requests here while `app` is being replaced, and
+  # deploy.sh replaces the two one after the other. Anything set on `app` in ANOTHER compose file must
+  # be set on app2 there too (tests/Unit/WebContainersTest.php checks it).
+  app2:
+    logging: *default-logging
+    image: ${ELLSMS_APP_IMAGE:-ellsms-app:latest}
+    pull_policy: never
+    container_name: ${ELLSMS_CONTAINER_PREFIX:-ellsms}-app2
+    restart: unless-stopped
+    ports:
+      - "${APP2_PORT:-8081}:80"
+    stop_grace_period: 60s
+    environment: *app_environment
+    volumes:
+      - ./:/var/www/html
       - ellsms_sessions:/var/lib/php/sessions
     networks:
       - backend_net
@@ -325,6 +350,7 @@ services:
       APP_DEBUG: ${APP_DEBUG:-0}
       APP_VERSION: ${APP_VERSION:-}
       WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-8}
+      WEBHOOK_WORKER_BATCH_SIZE: ${WEBHOOK_WORKER_BATCH_SIZE:-20}
       JOB_RETRY_BASE_SECONDS: ${JOB_RETRY_BASE_SECONDS:-30}
       JOB_RETRY_MAX_SECONDS: ${JOB_RETRY_MAX_SECONDS:-1800}
       BACKEND_DB_HOST: ${BACKEND_DB_HOST:?set BACKEND_DB_HOST in .env}
@@ -442,6 +468,7 @@ services:
       # interval never overrides them (see cron/sms-status-worker.php).
       SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS: ${SMS_GATEWAY_STATUS_WORKER_INTERVAL_SECONDS:-15}
       SMS_GATEWAY_STATUS_BATCH: ${SMS_GATEWAY_STATUS_BATCH:-100}
+      SMS_GATEWAY_STATUS_MAX_PASSES: ${SMS_GATEWAY_STATUS_MAX_PASSES:-10}
       SMS_GATEWAY_STATUS_REQUEST_MAX: ${SMS_GATEWAY_STATUS_REQUEST_MAX:-50}
       # The poller talks to providers through the same transport the send path uses, so it needs the
       # same transport switch — with SMS_GATEWAY_TRANSPORT unset it would never reach a gateway.
@@ -775,7 +802,7 @@ services:
       # The database server's disk: name=http://<db-server>:9100/metrics (node-exporter), comma-separated.
       HEALTH_WATCHDOG_NODE_EXPORTERS: ${HEALTH_WATCHDOG_NODE_EXPORTERS:-}
       HEALTH_WATCHDOG_TCP_TARGETS: ${HEALTH_WATCHDOG_TCP_TARGETS:-}
-      HEALTH_WATCHDOG_HTTP_TARGETS: ${HEALTH_WATCHDOG_HTTP_TARGETS:-app=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-app/health,smpp-bridge=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-smpp-bridge:8090/health}
+      HEALTH_WATCHDOG_HTTP_TARGETS: ${HEALTH_WATCHDOG_HTTP_TARGETS:-app=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-app/health,app2=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-app2/health,smpp-bridge=http://${ELLSMS_CONTAINER_PREFIX:-ellsms}-smpp-bridge:8090/health}
       HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS: ${HEALTH_WATCHDOG_NETWORK_TIMEOUT_SECONDS:-5}
       HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES: ${HEALTH_WATCHDOG_SCHEDULER_STALE_MINUTES:-10}
       HEALTH_WATCHDOG_QUEUE_STALE_MINUTES: ${HEALTH_WATCHDOG_QUEUE_STALE_MINUTES:-15}
@@ -791,6 +818,11 @@ services:
       HEALTH_WATCHDOG_DB_RUNNING_WARN: ${HEALTH_WATCHDOG_DB_RUNNING_WARN:-40}
       HEALTH_WATCHDOG_DB_RUNNING_CRITICAL: ${HEALTH_WATCHDOG_DB_RUNNING_CRITICAL:-100}
       HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE: ${HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE:-600}
+      # Alert when one customer's message API calls are slow, as nginx measured them (docs/customer-latency-alerts.md).
+      HEALTH_WATCHDOG_CUSTOMER_READ_SLOW_MS: ${HEALTH_WATCHDOG_CUSTOMER_READ_SLOW_MS:-1000}
+      HEALTH_WATCHDOG_CUSTOMER_SEND_SLOW_MS: ${HEALTH_WATCHDOG_CUSTOMER_SEND_SLOW_MS:-3000}
+      HEALTH_WATCHDOG_CUSTOMER_SLOW_PERCENT: ${HEALTH_WATCHDOG_CUSTOMER_SLOW_PERCENT:-20}
+      HEALTH_WATCHDOG_CUSTOMER_SLOW_MIN_REQUESTS: ${HEALTH_WATCHDOG_CUSTOMER_SLOW_MIN_REQUESTS:-5}
       HEALTH_WATCHDOG_APP_SLOW_MS: ${HEALTH_WATCHDOG_APP_SLOW_MS:-2000}
       HEALTH_WATCHDOG_API_SLOW_MS: ${HEALTH_WATCHDOG_API_SLOW_MS:-3000}
       HEALTH_WATCHDOG_API_ERROR_WARN_PERCENT: ${HEALTH_WATCHDOG_API_ERROR_WARN_PERCENT:-5}

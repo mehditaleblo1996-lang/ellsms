@@ -58,8 +58,9 @@ function report_export_path(string $storageKey): string {
  *   dest              destination substring (digits only)
  *   sender            sender-line substring (digits only)
  *   q                 message-content substring
- *   user_id           a specific sender (admin-only; ignored otherwise)
+ *   user_id           a specific sender, SYSTEM_ACCOUNT_FILTER = the system account (admin-only; ignored otherwise)
  *   vip               «مشتری ویژه» filter — '' / 'vip' / 'regular' (admin-only; app/VipCustomers.php)
+ *   system_only       only the system account's messages: sign-in codes and low-credit alerts (admin-only)
  *   member_ids        the organization member ids an ordinary user may see
  *   is_admin          whether the REQUESTER was an admin when the job was created
  *
@@ -74,9 +75,9 @@ function report_export_filter_sql(array $filters): array {
         // An admin may narrow to one sender, or see everything. There is no org restriction here
         // because that is exactly the platform-admin bypass the report page already grants.
         $userId = (int)($filters['user_id'] ?? 0);
-        if ($userId > 0) {
+        if ($userId !== 0) {
             $where[]  = 'm.sender_user_id = ?';
-            $params[] = $userId;
+            $params[] = report_user_filter_id($userId);
         }
         report_export_vip_clause('m.sender_user_id', $filters, $where, $params);
     } else {
@@ -103,13 +104,20 @@ function report_export_filter_sql(array $filters): array {
         'failed'      => "m.status IN ('send_failed','failed')",
         'send_failed' => "m.status = 'send_failed'",
         'pending'     => "m.status NOT IN ('delivered','sent','send_failed','failed')",
+        'unknown'     => '1 = 0', // only a send straight to a gateway can end without a clear answer
     ] : [
         'sent'        => "m.status IN ('sent','delivered')",
         'failed'      => "m.status IN ('send_failed','failed')",
         'pending'     => "m.status NOT IN ('delivered','sent','send_failed','failed')",
+        'unknown'     => '1 = 0', // only a send straight to a gateway can end without a clear answer
     ])[(string)($filters['status'] ?? '')] ?? null;
     if ($statusSql !== null) {
         $where[] = $statusSql;
+    }
+
+    if (!empty($filters['system_only'])) {
+        $where[]  = 'm.content LIKE ?'; // the backend's table has no channel: a sign-in code is known by its text
+        $params[] = LOGIN_CODE_TEXT_PREFIX . '%';
     }
 
     report_export_text_clauses($filters, 'm.destination', 'm.originator', 'm.content', $where, $params);
@@ -186,9 +194,13 @@ function report_export_gateway_filter_sql(array $filters): array {
     $where[] = "a.reference_type IN ('direct_send','schedule','line_optout')";
     $isAdmin = !empty($filters['is_admin']);
     if ($isAdmin) {
-        if ((int)($filters['user_id'] ?? 0) > 0) {
+        $userId = (int)($filters['user_id'] ?? 0);
+        if ($userId > 0 && !empty($filters['system_only'])) {
+            [$where[], $userParams] = system_account_customer_sql('a', $userId);
+            array_push($params, ...$userParams);
+        } elseif ($userId !== 0) {
             $where[]  = 'a.user_id = ?';
-            $params[] = (int)$filters['user_id'];
+            $params[] = report_user_filter_id($userId);
         }
         report_export_vip_clause('a.user_id', $filters, $where, $params);
     } else {
@@ -199,12 +211,17 @@ function report_export_gateway_filter_sql(array $filters): array {
         'failed'    => "a.delivery_status IN ('failed','rejected','expired','undelivered')",
         'sent'      => "(a.delivery_status IS NULL OR a.delivery_status NOT IN ('delivered','failed','rejected','expired','undelivered'))",
         'pending'   => '1 = 0', // an accepted attempt has left; it is never pending
+        'unknown'   => "a.status = 'unknown'",
     ] : [
         'failed'    => '1 = 0', // only accepted attempts are exported; without delivery states they are all «sent»
         'pending'   => '1 = 0',
+        'unknown'   => "a.status = 'unknown'",
     ])[(string)($filters['status'] ?? '')] ?? null;
     if ($statusSql !== null) {
         $where[] = $statusSql;
+    }
+    if (!empty($filters['system_only'])) {
+        $where[] = send_channel_column_available('ellsms_message_attempts') ? 'a.send_channel IN ' . system_account_channels_sql() : '1 = 0';
     }
     $hasText = backend_message_attempts_have_report_columns();
     report_export_text_clauses($filters, 'a.destination', $hasText ? 'a.originator' : "''", $hasText ? 'a.content' : null, $where, $params);
@@ -220,11 +237,12 @@ function report_export_bulk_filter_sql(array $filters): array {
     [$where, $params] = report_export_date_clause('bj.created_at', $filters);
     $isAdmin = !empty($filters['is_admin']);
     if ($isAdmin) {
-        if ((int)($filters['user_id'] ?? 0) > 0) {
+        if ((int)($filters['user_id'] ?? 0) !== 0) {
             $where[]  = 'bj.user_id = ?';
-            $params[] = (int)$filters['user_id'];
+            $params[] = report_user_filter_id((int)$filters['user_id']);
         }
         report_export_vip_clause('bj.user_id', $filters, $where, $params);
+        if (!empty($filters['system_only'])) $where[] = '1 = 0'; // the system account never sends in bulk
     } elseif ((int)($filters['organization_id'] ?? 0) > 0) {
         $where[]  = 'bj.organization_id = ?';
         $params[] = (int)$filters['organization_id'];
@@ -236,10 +254,12 @@ function report_export_bulk_filter_sql(array $filters): array {
         'failed'    => "(bi.status = 'failed' OR bi.delivery_status IN ('failed','rejected','expired','undelivered'))",
         'sent'      => "(bi.status = 'sent' AND (bi.delivery_status IS NULL OR bi.delivery_status NOT IN ('delivered','failed','rejected','expired','undelivered')))",
         'pending'   => "bi.status IN ('pending','processing')",
+        'unknown'   => '1 = 0',
     ] : [
         'failed'    => "bi.status IN ('failed','cancelled')",
         'sent'      => "bi.status = 'sent'",
         'pending'   => "bi.status IN ('pending','processing')",
+        'unknown'   => '1 = 0',
     ])[(string)($filters['status'] ?? '')] ?? null;
     if ($statusSql !== null) {
         $where[] = $statusSql;
@@ -335,12 +355,14 @@ function report_export_filters_from_request(array $me, array $query, bool $isAdm
         'to'              => $to,
         'from_utc'        => $fromUtc,
         'to_utc'          => $toUtc,
-        'status'          => in_array($status, ['pending', 'sent', 'delivered', 'failed'], true) ? $status : '',
+        'status'          => in_array($status, ['pending', 'sent', 'delivered', 'failed', 'unknown'], true) ? $status : '',
         'dest'            => preg_replace('/\D/', '', (string)($query['dest'] ?? '')) ?? '',
         'sender'          => preg_replace('/\D/', '', (string)($query['sender'] ?? '')) ?? '',
         'q'               => mb_substr(trim((string)($query['q'] ?? '')), 0, 200),
-        'user_id'         => $isAdmin ? max(0, (int)($query['user_id'] ?? 0)) : 0,
+        'user_id'         => $isAdmin ? report_user_filter($query['user_id'] ?? 0) : 0,
         'vip'             => $isAdmin ? vip_filter_from($query) : '',
+        // The report's «پیامک‌های سامانه» tab: only sign-in codes and low-credit alerts.
+        'system_only'     => $isAdmin && ($query['type'] ?? '') === 'system',
         'member_ids'      => $memberIds,
         'organization_id' => $orgId,
         'is_admin'        => $isAdmin,

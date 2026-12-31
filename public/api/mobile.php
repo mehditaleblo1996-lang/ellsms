@@ -13,7 +13,7 @@
 
 declare(strict_types=1);
 
-define('ELLSMS_NO_SESSION', true);
+defined('ELLSMS_NO_SESSION') || define('ELLSMS_NO_SESSION', true);
 require_once __DIR__ . '/../../app/backend.php';
 require_once __DIR__ . '/../../app/Api/Response.php';
 require_once __DIR__ . '/../../app/Api/Request.php';

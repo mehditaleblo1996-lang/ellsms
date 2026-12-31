@@ -41,7 +41,9 @@ per request type (`?type=`; the filter form keeps the open tab and no longer has
   Only sends to **more than one number** are listed: a single-number send (an API verification code,
   a one-off message) is not one-to-many and stays in «همه پیام‌ها» / «عادی / API» only.
 - «نظیر به نظیر», «عادی / API», «پیامک هوشمند», «ارسال تدریجی», «زمان‌بندی‌شده», «منشی پیامک», «تأیید لغو / دریافت مجدد», «ارسال
-  حجیم»: that type's messages, one row per recipient. A tab keeps the other filters (dates, sender, …)
+  حجیم»: that type's messages, one row per recipient.
+  «پیامک‌های سامانه» (`?type=system`, admins only) holds the platform's sign-in codes and low-credit alerts
+  ([`system-account.md`](system-account.md)). A tab keeps the other filters (dates, sender, …)
   and drops the status card filter.
 
 Each row of the per-send view shows: row number, «شناسه ارسال» (`#<job id>` for a bulk job, the

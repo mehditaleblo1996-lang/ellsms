@@ -52,6 +52,24 @@
 .uh-copy .ui-icon { width: 15px; height: 15px; }
 .uh-copy:hover, .uh-copy:focus-visible { border-color: var(--line); background: var(--card); color: var(--indigo); }
 .uh-copy.is-done { color: var(--ok); }
+.uh-copyable > [hidden], .uh-edit[hidden] { display: none; }
+/* The pencil sits at the end of the title row and adds no height to it. */
+[data-contact-edit] { margin-inline-start: auto; margin-block: -4px; }
+[data-contact-edit][aria-expanded=true] { border-color: var(--line); background: var(--card); color: var(--indigo); }
+/* The pencil's form floats over the page, so opening it moves nothing. */
+.uh-fact { position: relative; }
+.panel .card.uh:has(.uh-edit:not([hidden])) { position: relative; z-index: 5; overflow: visible; }
+.uh-top { border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; }
+.uh-edit {
+  position: absolute; z-index: 6; inset-inline: -1px; margin-top: 10px; padding: 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 14px 34px rgba(15, 40, 60, .18);
+}
+.uh-edit input[type=text] { width: 100%; margin: 0; }
+.uh-edit-error { margin: 8px 0 0; color: var(--err); font-size: var(--fs-xs); line-height: 1.7; }
+.uh-edit-actions { display: flex; gap: 8px; margin-top: 10px; }
+.uh-edit-actions .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding-inline: 8px; white-space: nowrap; }
+.uh-edit-actions .ui-icon { width: 15px; height: 15px; }
+.uh-edit.is-saving { opacity: .65; pointer-events: none; }
 .uh-warn-link { color: var(--err); font-size: var(--fs-sm); }
 
 /* ---------- «تنظیمات و دسترسی‌ها» ---------- */
@@ -104,6 +122,13 @@
   .uh-top { padding: 18px 16px 16px; }
   .uh-facts { padding: 16px; grid-template-columns: 1fr 1fr; gap: 8px; }
   .uh-fact-credit { grid-column: 1 / -1; }
+  /* Two narrow columns: the form takes the whole row's width instead of its cell's. */
+  .uh-facts { position: relative; }
+  .uh-fact[data-contact] { position: static; }
+  .uh-edit { inset-inline: 16px; }
+  .uh-fact { padding-inline: 10px; }
+  .uh-copyable { gap: 2px; }
+  .uh-copyable .msisdn { letter-spacing: 0; font-size: var(--fs-sm); }
   .uh-avatar { width: 52px; height: 52px; font-size: 21px; border-radius: 15px; }
   .uh-actions { width: 100%; }
 }

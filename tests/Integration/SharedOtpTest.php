@@ -92,6 +92,7 @@ final class SharedOtpTest extends IntegrationTestCase
     protected function tearDown(): void
     {
         putenv('SMS_GATEWAY_TRANSPORT');
+        putenv('API_BASE_URL');
         $this->resetCaches();
         parent::tearDown();
     }
@@ -338,12 +339,19 @@ final class SharedOtpTest extends IntegrationTestCase
         $this->assertArrayNotHasKey('content', $got['data'], 'the code is never stored or returned');
     }
 
-    /* ---------- The low-credit alert SMS uses the same line grant (app/LowCreditAlerts.php) ---------- */
+    /* ---------- The system account's sends use the same line grant (app/SystemAccount.php) ---------- */
 
-    /** Makes the customer due for an alert, sent from lineA as the system line. */
-    private function makeLowCreditCustomer(int $credit): void
+    private function fundSystemAccount(int $credit): void
     {
         set_setting('default_originator', $this->lineA);
+        set_setting('system_sms_originator', '');
+        db()->prepare('INSERT INTO ellsms_wallet_accounts (user_id, available_balance) VALUES (0, ?) ON DUPLICATE KEY UPDATE available_balance = VALUES(available_balance), reserved_balance = 0')
+            ->execute([$credit]);
+    }
+
+    /** Makes the customer due for an alert. */
+    private function makeLowCreditCustomer(int $credit): void
+    {
         db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['989121230077', $this->userId]);
         db()->prepare('UPDATE ellsms_wallet_accounts SET available_balance = ?, organization_id = ? WHERE user_id = ?')
             ->execute([$credit, $this->organizationId, $this->userId]);
@@ -351,29 +359,40 @@ final class SharedOtpTest extends IntegrationTestCase
             ['low_credit_mode' => 'custom', 'low_credit_threshold' => '500000', 'sms_alert_enabled' => '1'], $this->userId)['ok']);
     }
 
-    public function testTheLowCreditAlertIsChargedToTheCustomerAndSentFromTheSystemLine(): void
+    private function systemLedgerSum(string $referenceType): int
     {
+        $st = db()->prepare('SELECT COALESCE(SUM(amount), 0) FROM ellsms_wallet_transactions WHERE user_id = 0 AND reference_type = ?');
+        $st->execute([$referenceType]);
+        return (int)$st->fetchColumn();
+    }
+
+    private function creditIncidentIsOpen(): bool
+    {
+        $st = db()->prepare("SELECT COUNT(*) FROM ellsms_alert_incidents WHERE alert_key = ? AND status IN ('open','acknowledged')");
+        $st->execute([SYSTEM_ACCOUNT_CREDIT_ALERT]);
+        return (int)$st->fetchColumn() > 0;
+    }
+
+    public function testTheLowCreditAlertIsSentAndPaidForByTheSystemAccount(): void
+    {
+        $this->fundSystemAccount(1000000);
         $this->makeLowCreditCustomer(100000);
+        $before = $this->systemLedgerSum('low_credit_alert');
         low_credit_alerts_run();
 
         $sent = $this->recorded('/vesal/otp-gw-a');
         $this->assertCount(1, $sent);
         $payload = json_decode($sent[0]['body'], true);
-        $this->assertSame($this->lineA, (string)$payload['sender']);
+        $this->assertSame($this->lineA, (string)$payload['sender'], 'the default line while no own line is set');
         $this->assertSame(["اعتبار شما ۱۰۰,۰۰۰ ریال میباشد و رو به اتمام است.\nداتیس رایان"], $payload['contents']);
 
-        $paid = 100000 - wallet_balance($this->userId)['available'];
-        $this->assertGreaterThan(0, $paid, 'charged to the customer');
-        $st = db()->prepare("SELECT SUM(amount) FROM ellsms_wallet_transactions WHERE user_id = ? AND reference_type = 'low_credit_alert'");
-        $st->execute([$this->userId]);
-        $this->assertSame(-$paid, (int)$st->fetchColumn());
+        $this->assertSame(100000, wallet_balance($this->userId)['available'], 'the customer pays nothing');
+        $paid = 1000000 - wallet_balance(SYSTEM_ACCOUNT_ID)['available'];
+        $this->assertGreaterThan(0, $paid);
+        $this->assertSame(-$paid, $this->systemLedgerSum('low_credit_alert') - $before);
 
-        $st = db()->prepare("SELECT reference_type, send_channel, status, organization_id FROM ellsms_message_attempts WHERE user_id = ?");
-        $st->execute([$this->userId]);
-        $rows = $st->fetchAll();
-        $this->assertCount(1, $rows, 'recorded once, for the admin reports');
-        $this->assertSame(['direct_send', 'alert', 'accepted', $this->organizationId],
-            [$rows[0]['reference_type'], $rows[0]['send_channel'], $rows[0]['status'], (int)$rows[0]['organization_id']]);
+        $rows = db()->query("SELECT reference_type, send_channel, status FROM ellsms_message_attempts WHERE user_id = 0 AND destination = '989121230077'")->fetchAll();
+        $this->assertSame([['reference_type' => 'direct_send', 'send_channel' => 'alert', 'status' => 'accepted']], $rows);
         $this->assertFalse(can_use_originator($this->user(), $this->lineA), 'the system line stays closed to the customer');
 
         // Topped up and low again: a new alert, not mistaken for a replay of the first.
@@ -384,14 +403,122 @@ final class SharedOtpTest extends IntegrationTestCase
         $this->assertCount(2, $this->recorded('/vesal/otp-gw-a'));
     }
 
-    public function testACustomerWhoCannotPayForTheAlertGetsOnlyThePanelNotice(): void
+    public function testACustomerWithNoCreditIsStillAlerted(): void
     {
+        $this->fundSystemAccount(1000000);
         $this->makeLowCreditCustomer(0);
         low_credit_alerts_run();
+        $this->assertCount(1, $this->recorded('/vesal/otp-gw-a'));
+    }
+
+    public function testWithoutCreditInTheSystemAccountTheAlertIsOnlyAPanelNoticeAndTheAdminsAreTold(): void
+    {
+        $this->fundSystemAccount(0);
+        $this->makeLowCreditCustomer(1000);
+        low_credit_alerts_run();
         $this->assertSame([], $this->recorded('/vesal/otp-gw-a'));
-        $this->assertSame(0, wallet_balance($this->userId)['available']);
+        $this->assertSame(1000, wallet_balance($this->userId)['available']);
         $st = db()->prepare("SELECT COUNT(*) FROM ellsms_notifications WHERE user_id = ? AND event_key = 'credit.low'");
         $st->execute([$this->userId]);
         $this->assertSame(1, (int)$st->fetchColumn());
+        $this->assertTrue($this->creditIncidentIsOpen());
+    }
+
+    public function testASignInCodeIsChargedToTheSystemAccountFromItsOwnLine(): void
+    {
+        $this->fundSystemAccount(1000000);
+        set_setting('system_sms_originator', $this->lineB);
+        [$ok, $info] = send_2fa_code($this->userId, '09121230078');
+        $this->assertTrue($ok, $info);
+
+        $this->assertSame([], $this->recorded('/vesal/otp-gw-a'));
+        $sent = $this->recorded('/vesal/otp-gw-b');
+        $this->assertCount(1, $sent);
+        $this->assertStringStartsWith(LOGIN_CODE_TEXT_PREFIX, json_decode($sent[0]['body'], true)['contents'][0]);
+        $this->assertSame(100000, wallet_balance($this->userId)['available']);
+        $this->assertLessThan(1000000, wallet_balance(SYSTEM_ACCOUNT_ID)['available']);
+        $row = db()->query("SELECT user_id, send_channel FROM ellsms_message_attempts WHERE destination = '989121230078'")->fetch();
+        $this->assertSame([0, 'login'], [(int)$row['user_id'], $row['send_channel']]);
+    }
+
+    public function testAMobileChangeCodeGoesToTheCurrentNumberAndSavesTheNewOne(): void
+    {
+        $this->fundSystemAccount(1000000);
+        db()->prepare('UPDATE user_ SET mobile = ? WHERE id = ?')->execute(['989121230090', $this->userId]);
+        set_setting('mobile_change_enabled', '1');
+        [$ok, $info] = mobile_change_start($this->userId, '09121230091', '09121230091');
+        $this->assertTrue($ok, $info);
+
+        $sent = json_decode($this->recorded('/vesal/otp-gw-a')[0]['body'], true);
+        $this->assertSame(['989121230090'], $sent['destinations']);
+        $this->assertSame(1, preg_match('/: (\d{6})\n/', $sent['contents'][0], $code));
+        $this->assertStringContainsString('09121230091', $sent['contents'][0]);
+        $this->assertSame(100000, wallet_balance($this->userId)['available'], 'the system account pays');
+
+        $this->assertFalse(mobile_change_start($this->userId, '09121230091', '09121230091')[0], 'one code a minute');
+        $this->assertCount(1, $this->recorded('/vesal/otp-gw-a'));
+
+        $this->assertTrue(mobile_change_confirm($this->userId, $code[1])[0]);
+        $this->assertSame('989121230091', backend_find_user_login_state_by_id($this->userId)['mobile']);
+        $_SESSION = [];
+    }
+
+    public function testAnEmptySystemAccountNeverBlocksASignInCode(): void
+    {
+        $this->fundSystemAccount(0);
+        [$ok, $info] = send_2fa_code($this->userId, '09121230079');
+        $this->assertTrue($ok, $info);
+        $this->assertCount(1, $this->recorded('/vesal/otp-gw-a'));
+        $this->assertSame(0, wallet_balance(SYSTEM_ACCOUNT_ID)['available']);
+        $this->assertTrue($this->creditIncidentIsOpen());
+
+        // Charged again: the next code is paid for and the alert closes by itself.
+        $this->fundSystemAccount(1000000);
+        $this->assertTrue(send_2fa_code($this->userId, '09121230079')[0]);
+        $this->assertLessThan(1000000, wallet_balance(SYSTEM_ACCOUNT_ID)['available']);
+        $this->assertFalse($this->creditIncidentIsOpen());
+    }
+
+    /** Gateways and the old backend may refuse a sender id they have no user for: they get the user's, never 0. */
+    public function testTheProviderSeesTheUsersIdAsTheSender(): void
+    {
+        $this->fundSystemAccount(1000000);
+        $gatewayId = (int)db()->query("SELECT gateway_id FROM ellsms_sms_gateway_send_connectors WHERE endpoint_url LIKE '%/vesal/otp-gw-a'")->fetchColumn();
+        db()->prepare("INSERT INTO ellsms_sms_gateway_parameters
+                         (gateway_id, connector, location, scope, scope_id, param_key, value_type, value, data_type, status, sort_order, active_slot)
+                       VALUES (?, 'send', 'body', 'gateway', NULL, 'sender_user_id', 'variable', 'sender_user_id', 'integer', 'active', 5, ?)")
+            ->execute([$gatewayId, "{$gatewayId}:send:body:gateway::sender_user_id"]);
+        $this->resetCaches();
+
+        $this->assertTrue(send_2fa_code($this->userId, '09121230080')[0]);
+        $this->makeLowCreditCustomer(1000);
+        low_credit_alerts_run();
+        $sent = $this->recorded('/vesal/otp-gw-a');
+        $this->assertSame([$this->userId, $this->userId], array_map(static fn(array $r): int => (int)json_decode($r['body'], true)['sender_user_id'], $sent));
+        $st = db()->query("SELECT id, user_id, destination FROM ellsms_message_attempts WHERE destination IN ('989121230080', '989121230077') ORDER BY id");
+        $rows = $st->fetchAll();
+        $this->assertSame([0, 0], array_map(static fn(array $r): int => (int)$r['user_id'], $rows));
+        $name = backend_usernames_by_ids([$this->userId])[$this->userId];
+        foreach ($rows as $row) {
+            // The code went to a number that is not the user's: only the record can tell.
+            $this->assertSame([$this->userId => $name], system_message_users([$row])[(int)$row['id']]);
+        }
+
+        putenv('SMS_GATEWAY_TRANSPORT=0');
+        putenv('API_BASE_URL=' . self::$baseUrl . '/legacy');
+        $this->resetCaches();
+        [$ok, $info] = send_2fa_code($this->userId, '09121230081');
+        $this->assertTrue($ok, $info);
+        $this->assertCount(1, $this->recorded('/legacy/api/messages/send'));
+    }
+
+    public function testACustomersLineCannotBecomeTheSystemLine(): void
+    {
+        $this->assertNull(system_account_line_error($this->lineA));
+        $this->assertNull(system_account_line_error('5000999999'), 'a line not registered here is the admin\'s own business');
+        db()->prepare('UPDATE ellsms_numbers SET assigned_user_id = ? WHERE number = ?')->execute([$this->userId, $this->lineA]);
+        $this->assertNotNull(system_account_line_error($this->lineA));
+        db()->prepare('INSERT INTO ellsms_number_shares (number_id, user_id, created_by) SELECT id, ?, ? FROM ellsms_numbers WHERE number = ?')->execute([$this->userId, $this->userId, $this->lineB]);
+        $this->assertNotNull(system_account_line_error($this->lineB));
     }
 }

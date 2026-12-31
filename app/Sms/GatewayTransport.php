@@ -459,8 +459,9 @@ function gateway_send(array $connector,array $input,?int $routeId,?int $operator
              || in_array($response['error_class'], [BackendError::INVALID_RESPONSE, BackendError::TIMEOUT], true))) {
             foreach ($groupDestinations as $destination) $ambiguous[$destination] = true;
         }
-        if(!$response['ok']){$failedRequests++;if(!empty($response['not_sent']))$notSentRequests++;$lastError=$response['error'];$lastClass=$response['error_class'];$lastHttp=$response['http'];$retryable=$retryable||BackendError::isRetryable((string)$response['error_class']);foreach($groupDestinations as $destination){$rejected[$destination]=(string)($response['provider_error_code']??$response['error_class']??'rejected');if(!empty($response['audit_id']))$auditIds[$destination]=(int)$response['audit_id'];}continue;}
+        if(!$response['ok']){send_meter_record((int)$connector['gateway_id'],0,count($groupDestinations));$failedRequests++;if(!empty($response['not_sent']))$notSentRequests++;$lastError=$response['error'];$lastClass=$response['error_class'];$lastHttp=$response['http'];$retryable=$retryable||BackendError::isRetryable((string)$response['error_class']);foreach($groupDestinations as $destination){$rejected[$destination]=(string)($response['provider_error_code']??$response['error_class']??'rejected');if(!empty($response['audit_id']))$auditIds[$destination]=(int)$response['audit_id'];}continue;}
         $lastHttp=$response['http'];[$groupSent,$groupIds,$groupRejected]=array_pad(gateway_read_send_response($connector,$response,$groupDestinations),3,[]);
+        send_meter_record((int)$connector['gateway_id'],count($groupSent),count($groupDestinations)-count($groupSent));
         // Each recipient the provider did not accept keeps its own reason (a positional provider's
         // negative per-recipient code such as -11), so the send report can show why it failed.
         foreach(array_diff($groupDestinations,$groupSent) as $destination){$rejected[$destination]=(string)($groupRejected[$destination]??BackendError::INVALID_RESPONSE);if(!empty($response['audit_id']))$auditIds[$destination]=(int)$response['audit_id'];}
@@ -543,7 +544,7 @@ function gateway_send_for_dispatch_group(array $user, string $originator, array 
         [
             'sender' => $originator, 'recipients' => array_values(array_map('strval', $destinations)), 'message' => $content,
             'messages' => $perDestinationContent, 'idempotency_keys' => $perDestinationIdempotencyKeys,
-            'message_type' => $normalizedType, 'sender_user_id' => (int)($user['id'] ?? 0),
+            'message_type' => $normalizedType, 'sender_user_id' => (int)($user['provider_sender_id'] ?? $user['id'] ?? 0),
             'organization_id' => $user['organization_id'] ?? '', 'route_code' => (string)($route['route_code'] ?? ''),
         ],
         isset($route['route_id']) ? (int)$route['route_id'] : null

@@ -2,16 +2,13 @@
  * ELLSMS — login page.
  *
  *  1. Show / hide the password (the button stays hidden without script, so the form never depends on it).
- *  2. The feature slider on the stage (app/views/partials/login_slider.php). The active progress tick
+ *  2. The photo slider on the stage (app/views/partials/login_slider.php). The active progress tick
  *     fills over one loop in CSS and its animationend moves to the next slide, so pausing the
  *     animation (pointer or focus on the slider, a hidden tab, the pause button) also pauses the timer.
  *     With reduced motion nothing advances by itself; the buttons and tabs still work.
  */
 (function () {
   'use strict';
-
-  var FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
-  function fa(n) { return String(n).replace(/\d/g, function (d) { return FA_DIGITS[d]; }); }
 
   // 1. Password visibility.
   var pass = document.getElementById('authPassword');
@@ -57,24 +54,27 @@
   if (!root) return;
   var slides = root.querySelectorAll('.ls-slide');
   var ticks = root.querySelectorAll('.ls-tick');
-  var counter = document.getElementById('lsCurrent');
   var playBtn = document.getElementById('lsPlay');
   var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   var current = 0;
   var leavingTimer = null;
   var paused = false;
 
-  function show(i, focusTab) {
+  // `back` makes the photograph wipe in from the other side.
+  function show(i, focusTab, back) {
     var next = (i + slides.length) % slides.length;
     if (next === current) {
       // Same slide (only one, or a click on the active tab): restart its tick and scene.
+      root.classList.remove('is-moved');
       restart(slides[next], ticks[next]);
     } else {
+      root.classList.add('is-moved');
+      root.classList.toggle('is-back', !!back);
       var prev = slides[current];
       clearTimeout(leavingTimer);
       slides.forEach(function (s) { s.classList.remove('is-leaving'); });
       prev.classList.add('is-leaving');
-      leavingTimer = setTimeout(function () { prev.classList.remove('is-leaving'); }, 800);
+      leavingTimer = setTimeout(function () { prev.classList.remove('is-leaving'); }, 950);
       current = next;
     }
     slides.forEach(function (s, k) {
@@ -89,7 +89,6 @@
       t.setAttribute('aria-selected', on ? 'true' : 'false');
       t.tabIndex = on ? 0 : -1;
     });
-    if (counter) counter.textContent = fa(current + 1);
     if (focusTab) ticks[current].focus();
   }
 
@@ -102,7 +101,7 @@
   }
 
   ticks.forEach(function (t, k) {
-    t.addEventListener('click', function () { show(k); });
+    t.addEventListener('click', function () { show(k, false, k < current); });
     // The tick bar's fill ending is the slide's timer running out.
     t.addEventListener('animationend', function (e) {
       if (e.animationName === 'ls-fill' && k === current) show(current + 1);
@@ -118,10 +117,10 @@
     else if (e.key === 'End') to = slides.length - 1;
     if (to === null) return;
     e.preventDefault();
-    show(to, true);
+    show(to, true, to < current);
   });
   document.getElementById('lsNext').addEventListener('click', function () { show(current + 1); });
-  document.getElementById('lsPrev').addEventListener('click', function () { show(current - 1); });
+  document.getElementById('lsPrev').addEventListener('click', function () { show(current - 1, false, true); });
 
   // Autoplay, unless the viewer asked for less motion.
   function setAuto() {
@@ -141,7 +140,7 @@
   }
   if (playBtn) playBtn.addEventListener('click', function () { setPaused(!paused); });
 
-  // Hold the timer (not the scene) while the mouse or keyboard focus is on the slider. A mouse click
+  // Hold the timer (not the camera) while the mouse or keyboard focus is on the slider. A mouse click
   // also focuses a button, but that focus does not hold: leaving the slider resumes it.
   var hovering = false, focused = false;
   function hold() { root.classList.toggle('is-hold', hovering || focused || document.hidden); }
@@ -155,7 +154,7 @@
   root.addEventListener('focusout', function (e) { if (!root.contains(e.relatedTarget)) { focused = false; hold(); } });
   document.addEventListener('visibilitychange', hold);
 
-  // Touch screens wide enough to show the slider: a horizontal swipe changes slides. Right to left,
+  // Touch screens: a horizontal swipe changes slides. Right to left,
   // the next slide waits on the left, so a swipe to the right brings it in.
   var startX = null;
   root.addEventListener('touchstart', function (e) { startX = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
@@ -163,6 +162,6 @@
     if (startX === null) return;
     var dx = e.changedTouches[0].clientX - startX;
     startX = null;
-    if (Math.abs(dx) > 40) show(dx > 0 ? current + 1 : current - 1);
+    if (Math.abs(dx) > 40) show(dx > 0 ? current + 1 : current - 1, false, dx < 0);
   }, { passive: true });
 })();

@@ -77,6 +77,7 @@ function impersonation_blocked_actions(): array {
 
         // Credentials — impersonation must never become account-takeover tooling (STEP 29).
         'account.password'     => 'تغییر رمز عبور در حالت پشتیبانی غیرفعال است.',
+        'account.mobile'       => 'تغییر شماره موبایل در حالت پشتیبانی غیرفعال است.',
         'account.twofa'        => 'تغییر ورود دومرحله‌ای در حالت پشتیبانی غیرفعال است.',
 
         // Integration secrets (STEP 28).

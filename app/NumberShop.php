@@ -180,6 +180,7 @@ function number_shop_list_numbers(array $raw, array $data, int $actorId): array 
         $row = $st->fetch();
         if (!$row) { $skipped[] = [$number, 'ثبت نشد']; continue; }
         if ($row['assigned_user_id'] !== null) { $skipped[] = [$number, 'به کاربری تخصیص داده شده است']; continue; }
+        if ($number === system_account_dedicated_line()) { $skipped[] = [$number, 'خط مخصوص حساب پیامک سامانه است']; continue; }
         if ($row['listing_id'] !== null && $row['state'] !== 'withdrawn') { $skipped[] = [$number, 'از قبل در فروش است']; continue; }
         if ($row['listing_id'] !== null) {
             db()->prepare("UPDATE ellsms_number_listings SET category=?, title=?, description=?, features=?, price=?, renewal_price=?, featured=?,

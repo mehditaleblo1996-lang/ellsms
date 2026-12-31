@@ -65,16 +65,32 @@ function api_monitor_emit_user(int $userId, string $kind, int $organizationId = 
 }
 
 function api_monitor_fetch(array $filters): array {
+    return api_monitor_reader_post('/snapshot', $filters);
+}
+
+/**
+ * Customers whose message API calls were slow at nginx (docs/customer-latency-alerts.md).
+ *
+ * @param array{read_ms: int, send_ms: int, percent: int, min_slow: int, window: int} $limits
+ */
+function api_monitor_slow_customers(array $limits): array {
+    if (isset($GLOBALS['__api_monitor_slow'])) return ($GLOBALS['__api_monitor_slow'])($limits);
+    return api_monitor_reader_post('/slow-customers', $limits);
+}
+
+function api_monitor_reader_post(string $path, array $body): array {
     if (getenv('API_MONITOR_ENABLED') !== '1') return ['state' => 'disabled'];
     $token = api_monitor_secret('reader-token');
     if ($token === null) return ['state' => 'unconfigured'];
-    $json = json_encode((object)$filters, JSON_THROW_ON_ERROR);
+    $json = json_encode((object)$body, JSON_THROW_ON_ERROR);
     $context = stream_context_create(['http' => [
         'method' => 'POST', 'header' => "Content-Type: application/json\r\nX-ELLSMS-Monitor-Reader: $token\r\n",
         'content' => $json, 'timeout' => 16, 'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 0,
     ]]);
-    $result = @file_get_contents('http://api-monitor-reader:8099/snapshot', false, $context, 0, 4*1024*1024+1);
+    $result = @file_get_contents('http://api-monitor-reader:8099' . $path, false, $context, 0, 4*1024*1024+1);
     if (!is_string($result) || strlen($result) > 4*1024*1024) return ['state' => 'unavailable'];
     $response = json_decode($result, true);
+    // A reader container older than the code does not know the path.
+    if (($response['error'] ?? null) === 'not_found') return ['state' => 'outdated'];
     return is_array($response) ? $response : ['state' => 'unavailable'];
 }

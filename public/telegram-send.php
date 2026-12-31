@@ -274,6 +274,7 @@ require __DIR__ . '/../app/views/header.php';
 
 <div class="card" style="margin-top:18px">
   <h2>ارسال‌های تلگرام</h2>
+  <p class="hint">همه‌ی پیام‌ها یکجا، با فیلتر و خروجی CSV: <a href="/telegram-report.php">گزارش تلگرام</a></p>
   <div class="table-wrap">
   <table>
     <tr><th>#</th><th>عنوان</th><th>نوع</th><th>گیرندگان</th><th>ارسال‌شده</th><th>خوانده‌شده</th><th>ناموفق</th><th>وضعیت</th><th>زمان</th></tr>

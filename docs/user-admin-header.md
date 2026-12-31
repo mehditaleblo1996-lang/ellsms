@@ -24,6 +24,14 @@ list**. Its row then has one action, «فعال‌سازی دوباره» (`rest
 which gives access back — not the admin role, which is set again on the user's page. The user's page and every
 other admin action stay closed while access is revoked (`resolve_ellsms_managed_user()`).
 
+**«ریست محدودیت ورود»** (`login_limits_reset`, audited as `user.login_limits_reset`): one click, without a
+question, on the user's row in the list and on their page. It clears what the account has used of its sign-in
+limits — SMS codes asked for, codes entered (SMS and Google Authenticator), wrong passwords, and the
+current-password check — so a locked user can go on at once. While an account is locked the list's button is a
+red padlock and the page shows the chip «ورود قفل است». The limit per IP address (many wrong passwords from one
+network) belongs to no account and is not cleared, nor is the 60-second pause between two SMS codes. The limits
+themselves: [login.md](login.md). Test: `tests/Integration/LoginLimitsResetHttpTest.php`.
+
 Tests: `tests/Integration/UserDisableHttpTest.php`, `tests/Unit/AuthorizationHelpersTest.php`.
 
 ## 1. Profile card
@@ -33,7 +41,7 @@ Tests: `tests/Integration/UserDisableHttpTest.php`, `tests/Unit/AuthorizationHel
 | Identity | an avatar with the first letter of the name (gold for a «مشتری ویژه»), username, «★ ویژه» badge, full name, «شناسه» (user id) and the organization name |
 | Status chips | «فعال» / «غیرفعال» / «حذف‌شده», «تعلیق‌شده» and «منقضی‌شده» (from «نمایندگی و دسترسی منو»), «مدیر» / «کاربر», the customer type («عادی», «نماینده», «سازمانی», …), «حقیقی» / «حقوقی», and whether «۲مرحله‌ای» is on |
 | Quick actions | «ورود به پنل مشتری» (support impersonation, [admin-impersonation](admin-impersonation.md); shown only when allowed), «تغییر اعتبار» and «رمز عبور» (open the «حساب و اعتبار» tab and scroll to that card), «بازگشت به فهرست» |
-| Facts | «اعتبار» (rial), «پیامک ارسال‌شده» (same count as the users list), «موبایل» and «ایمیل» (each with a copy button), «خط ارسال» (the first line the user may send from, `+n` for more; «همه‌ی خطوط» for an admin; a red «خطی تخصیص نیافته» link to «شماره‌ها» when none), «آخرین ورود» (time and IP of the last `login` / `login_2fa` / `login_totp` row in `ellsms_audit_log`) and «اعتبار حساب تا» (only when the account has an expiry date; red once passed) |
+| Facts | «اعتبار» (rial), «پیامک ارسال‌شده» (same count as the users list), «موبایل» and «ایمیل» (each with a copy button and a pencil that edits it in place, [change-mobile](change-mobile.md)), «خط ارسال» (the first line the user may send from, `+n` for more; «همه‌ی خطوط» for an admin; a red «خطی تخصیص نیافته» link to «شماره‌ها» when none), «آخرین ورود» (time and IP of the last `login` / `login_2fa` / `login_totp` row in `ellsms_audit_log`) and «اعتبار حساب تا» (only when the account has an expiry date; red once passed) |
 
 An inactive / deleted account, or a suspended one, gets a red notice under the identity row.
 
