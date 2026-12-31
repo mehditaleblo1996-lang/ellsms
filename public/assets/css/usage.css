@@ -1,0 +1,107 @@
+/* ELLSMS — «ریز مصرف» (public/usage.php). Built on the panel's tokens (style.css, panel.css); the service
+   colours come from usage_services() in app/UsageReport.php. */
+
+.us-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-block-end: 18px; }
+.us-tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 255 255 / 60%); }
+.us-tabs a { display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 8px 20px; border-radius: 10px; color: var(--muted); font-weight: 700; white-space: nowrap; text-decoration: none; }
+.us-tabs a:hover { color: var(--ink); }
+.us-tabs a[aria-current] { background: #fff; color: var(--indigo); box-shadow: 0 2px 6px rgb(24 35 69 / 9%); }
+.us-tabs .ui-icon { inline-size: 18px; block-size: 18px; }
+.us-tabs-sm a { padding-inline: 14px; font-size: 14px; }
+.us-month, .us-month form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.panel .us-month select { inline-size: auto; margin: 0; }
+
+.us-total { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 40px; }
+.us-total h2, .us-total p { margin: 0; }
+.us-figure { color: var(--muted); }
+.us-figure strong { font-size: clamp(28px, 4vw, 38px); font-weight: 800; line-height: 1.6; color: var(--ink); }
+.us-total dl { display: grid; gap: 8px; margin: 0; min-inline-size: min(100%, 340px); }
+.us-total dl > div { display: flex; justify-content: space-between; gap: 24px; }
+.us-total dt { color: var(--muted); }
+.us-total dd { margin: 0; font-weight: 700; }
+
+/* Services: one row each, opening to what the money went on. */
+.us-services { margin-block: 8px 14px; }
+.us-service { border-block-end: 1px solid var(--line); }
+.us-service > summary {
+  display: grid; grid-template-columns: 42px minmax(130px, 1.2fr) minmax(80px, 2fr) 48px minmax(150px, auto) 12px; align-items: center; gap: 14px;
+  padding: 14px 4px; cursor: pointer; list-style: none;
+}
+.us-service > summary::-webkit-details-marker { display: none; }
+.us-service > summary::after { content: ""; inline-size: 7px; block-size: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.us-service[open] > summary::after { transform: rotate(-135deg); }
+.us-icon { display: grid; place-items: center; inline-size: 42px; block-size: 42px; border-radius: 12px; color: var(--ink); background: color-mix(in srgb, var(--us-colour) 20%, #fff); }
+.us-icon .ui-icon { inline-size: 21px; block-size: 21px; }
+.us-name { font-weight: 700; }
+.us-name small { display: block; color: var(--muted); font-weight: 500; font-size: 13px; }
+.us-share, .us-meter { display: block; block-size: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.us-share i, .us-meter i { display: block; block-size: 100%; border-radius: 4px; background: var(--us-colour, var(--indigo)); }
+.us-percent { color: var(--muted); font-size: 14px; }
+.us-amount { text-align: end; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.us-amount strong { font-size: 17px; color: var(--ink); }
+.us-service.is-empty .us-amount strong { color: var(--muted); font-weight: 500; }
+.us-service > :not(summary) { margin: 0 0 16px; }
+
+/* Days: first of the month on the right, as Persian reads. */
+.us-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 14px; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.us-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.us-legend i { inline-size: 12px; block-size: 12px; border-radius: 3px; }
+.us-chart { display: flex; gap: 10px; }
+.us-axis { display: flex; flex-direction: column; justify-content: space-between; block-size: 200px; color: var(--muted); font-size: 11px; line-height: 1; }
+.us-days { flex: 1; min-inline-size: 0; display: flex; gap: 2px; margin: 0; padding: 0; list-style: none;
+  background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 100px / 100% 1px no-repeat, linear-gradient(#c3cdd8, #c3cdd8) 0 200px / 100% 1px no-repeat; }
+.us-days li { position: relative; flex: 1 1 0; min-inline-size: 0; }
+.us-days li:hover, .us-days li:focus-visible { background: color-mix(in srgb, var(--indigo) 8%, transparent); }
+.us-col { display: flex; flex-direction: column-reverse; gap: 2px; block-size: 200px; inline-size: min(100%, 20px); margin-inline: auto; }
+.us-col i { flex: 0 1 auto; min-block-size: 2px; }
+.us-col i:last-child { border-radius: 4px 4px 0 0; }
+.us-day { display: block; padding-block-start: 6px; text-align: center; color: var(--muted); font-size: 11px; }
+.us-tip {
+  position: absolute; z-index: 5; inset-block-end: calc(100% - 60px); inset-inline-start: 50%; transform: translateX(50%); display: none; inline-size: max-content;
+  padding: 8px 12px; border-radius: 10px; background: #1b2340; color: #fff; font-size: 12px; line-height: 1.9; pointer-events: none;
+}
+.us-tip > * { display: block; }
+.us-days li:hover .us-tip, .us-days li:focus .us-tip { display: block; }
+.us-days li:nth-child(-n+5) .us-tip { inset-inline-start: 0; transform: none; }
+.us-days li:nth-last-child(-n+5) .us-tip { inset-inline: auto 0; transform: none; }
+.us-daytable { margin-block-start: 16px; }
+.us-daytable > summary { cursor: pointer; color: var(--blue); font-weight: 600; padding-block: 8px; }
+
+.us-history th[scope=row] { white-space: nowrap; text-align: start; }
+.us-history td { white-space: nowrap; }
+.us-history td small { display: block; color: var(--muted); font-size: 12px; }
+.us-history .us-meter { margin-block-start: 6px; min-inline-size: 90px; block-size: 6px; }
+.us-history tr.is-selected > * { background: var(--tint); }
+
+.us-balance { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px 0; margin: 12px 0; }
+.us-balance > div { padding-inline: 18px; border-inline-start: 1px solid var(--line); }
+.us-balance > div:first-child { padding-inline-start: 0; border: 0; }
+.us-balance dt { color: var(--muted); font-size: 14px; }
+.us-balance dd { margin: 4px 0 0; text-align: right; font-size: 20px; font-weight: 700; }
+.us-balance .is-in dd, .us-in { color: var(--ok); }
+.us-balance .is-out dd, .us-out { color: var(--err); }
+.us-listhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 14px; }
+
+@media (max-width: 760px) {
+  .us-bar > .us-tabs { display: flex; inline-size: 100%; }
+  .us-bar > .us-tabs a { flex: 1; justify-content: center; padding-inline: 8px; }
+  .us-service > summary { grid-template-columns: 42px minmax(0, 1fr) auto 12px; gap: 10px; }
+  .us-share { grid-column: 1 / -1; grid-row: 2; }
+  .us-percent { display: none; }
+  .us-day { font-size: 9px; }
+  .us-days li:nth-child(even) .us-day { visibility: hidden; }
+  .us-tabs-sm { display: flex; inline-size: 100%; }
+  .us-tabs-sm a { flex: 1; justify-content: center; padding-inline: 6px; }
+  /* Movements as cards: what and how much first, then the detail, then when and the balance. */
+  .us-moves thead { display: none; }
+  .us-moves tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px; border-block-end: 1px solid var(--line); }
+  .panel .us-moves td { padding: 0; border: 0; }
+  .us-moves td:nth-child(2) { order: 1; font-weight: 700; }
+  .us-moves td:nth-child(4) { order: 2; }
+  .us-moves td:nth-child(3) { order: 3; grid-column: 1 / -1; font-size: 13px; }
+  .us-moves td:nth-child(1) { order: 4; text-align: right; font-size: 12px; color: var(--muted); }
+  .us-moves td:nth-child(5) { order: 5; direction: rtl; font-size: 12px; color: var(--muted); }
+  .us-moves td:nth-child(5)::before { content: "موجودی: "; }
+  .us-balance { grid-template-columns: 1fr 1fr; }
+  .us-balance > div { padding: 0; border: 0; }
+}
