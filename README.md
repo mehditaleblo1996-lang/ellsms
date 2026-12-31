@@ -445,6 +445,7 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 | `.env` — web containers and deploy | `APP_PORT` (8080), `APP2_PORT` (8081), `DEPLOY_HEALTH_TIMEOUT` (180), `DEPLOY_WEB_PAUSE_SECONDS` (15) — `docs/zero-downtime-deploy.md` |
 | `.env` — service status | `HEALTH_WATCHDOG_IGNORED_SERVICES` (empty; services stopped on purpose, no alert) — `docs/system-status.md` |
 | `.env` — slow for one customer | `HEALTH_WATCHDOG_CUSTOMER_READ_SLOW_MS` (1000), `HEALTH_WATCHDOG_CUSTOMER_SEND_SLOW_MS` (3000), `HEALTH_WATCHDOG_CUSTOMER_SLOW_PERCENT` (20), `HEALTH_WATCHDOG_CUSTOMER_SLOW_MIN_REQUESTS` (5) — `docs/customer-latency-alerts.md` |
+| `.env` — error-500 summaries | `SERVER_ERRORS_SUMMARY_SECONDS` (600; least time between two Telegram summaries) — `docs/server-error-alerts.md` |
 | `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
 | Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the Telegram message for every sign-in (`login_alerts_enabled`, default `LOGIN_ALERTS`); the default low-credit limit of customers (`low_credit_default_*`) |
@@ -626,6 +627,10 @@ watchdog itself stops. Migration `db/migrations/2026_12_19_health_watchdog.sql`;
 health-watchdog-test-alert`, `make health-watchdog-check`. The clock itself is synchronized with world time on each host by
 `sudo ./ops/time-sync.sh`. Settings `HEALTH_WATCHDOG_*`. No API
 route. See [`docs/health-watchdog.md`](docs/health-watchdog.md).
+
+## Files changed outside a deploy, and error-500 summaries (هشدار تغییر فایل، خلاصه‌ی خطاهای ۵۰۰)
+
+The `health-watchdog` container also sends two reports to the same Telegram chat. **Project files**: `deploy.sh` records git's list of the deployed files (and `.env`); a file changed, deleted or added afterwards is reported within about two minutes, once per change. `make integrity-check` lists the differences, `make integrity-accept` accepts them. See [`docs/file-integrity.md`](docs/file-integrity.md). **500 errors**: grouped by cause into one message, at most one per `SERVER_ERRORS_SUMMARY_SECONDS` (600) and down to one an hour while the same error goes on. See [`docs/server-error-alerts.md`](docs/server-error-alerts.md). No migration, no API route.
 
 ## Buying credit — ZarinPal
 
@@ -974,6 +979,8 @@ updated in the same change** — see `CLAUDE.md`.
 [remote-db](docs/remote-db.md) ·
 [font-integration](docs/font-integration.md) ·
 [error-pages](docs/error-pages.md) ·
+[file-integrity](docs/file-integrity.md) ·
+[server-error-alerts](docs/server-error-alerts.md) ·
 [panel-ui-review](docs/panel-ui-review.md)
 
 **Sending & gateways**
