@@ -21,6 +21,7 @@ require_once __DIR__ . '/Support/Metrics.php';
 require_once __DIR__ . '/Support/ServiceReporter.php';
 require_once __DIR__ . '/Support/AppException.php';
 require_once __DIR__ . '/Support/ErrorPage.php';
+require_once __DIR__ . '/ServerErrors.php';
 require_once __DIR__ . '/Support/ErrorHandler.php';
 require_once __DIR__ . '/Support/HealthCheck.php';
 // Phase 8 — backend service-boundary adapters (Invariant A/B): loaded before authorization.php/
@@ -279,6 +280,9 @@ function app_version(): string {
 // shows raw errors to a visitor unless explicitly opted into via
 // APP_DEBUG=1; always logs the real exception via Logger regardless.
 ErrorHandler::register();
+if (PHP_SAPI !== 'cli') {
+    ServerErrors::register(); // requests that end in a 500: one Telegram summary (docs/server-error-alerts.md)
+}
 
 /**
  * Phase 2 (STEP 14) — baseline security headers, applied to every page

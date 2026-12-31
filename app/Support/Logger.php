@@ -120,6 +120,9 @@ final class Logger
             $detail = $context['exception']['message'] ?? $context['message'] ?? $context['reason'] ?? '';
             ServiceReporter::error($event, is_scalar($detail) ? (string)$detail : '');
         }
+        if (($level === 'error' || $level === 'critical') && class_exists('ServerErrors', false)) {
+            ServerErrors::note($event, $context);
+        }
     }
 
     /** Public accessor so ErrorHandler can show the same id a user can quote for support. */
