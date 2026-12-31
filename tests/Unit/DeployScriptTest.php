@@ -7,6 +7,7 @@ namespace Tests\Unit;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 2) . '/app/DeployNotice.php';
+require_once dirname(__DIR__, 2) . '/app/FileIntegrity.php';
 
 /**
  * deploy.sh — a deploy does only what the files changed since the last one need. Runs the real
@@ -142,6 +143,21 @@ final class DeployScriptTest extends TestCase
     {
         $this->firstDeploy();
         $this->assertSame(trim($this->sh("cd '{$this->server}' && git rev-parse HEAD")), trim((string)file_get_contents($this->server . '/.git/ellsms-deployed-rev')));
+    }
+
+    public function testADeployWritesTheListOfProjectFilesAndOnlyLaterChangesDiffer(): void
+    {
+        $this->firstDeploy();
+        $this->push(['app/Thing.php', 'public/راهنما.php']);
+        $this->deploy();
+        $this->assertSame([], \file_integrity_changes($this->server));
+
+        file_put_contents($this->server . '/app/Thing.php', 'x');
+        file_put_contents($this->server . '/.env', "X=1\n", FILE_APPEND);
+        file_put_contents($this->server . '/public/shell.php', 'x');
+        unlink($this->server . '/public/راهنما.php');
+        $this->assertSame(['.env' => 'changed', 'app/Thing.php' => 'changed', 'public/shell.php' => 'added', 'public/راهنما.php' => 'deleted'],
+            array_map(static fn(string $c): string => explode(':', $c)[0], \file_integrity_changes($this->server)));
     }
 
     public function testDocumentationAndPublicFilesNeedNothingButThePull(): void

@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = (string)($_POST['action'] ?? '');
     if ($action === 'settings') {
-        if (!is_admin()) { http_response_code(403); exit('فقط مدیر سامانه می‌تواند تنظیمات را تغییر دهد.'); }
+        if (!is_admin()) { error_page(403, 'فقط مدیر سامانه می‌تواند تنظیمات را تغییر دهد.'); }
         set_setting('aimed_bulk_enabled', !empty($_POST['aimed_bulk_enabled']) ? '1' : '0');
         set_setting('aimed_bulk_surcharge_percent', (string)max(0, min(1000, (float)from_persian_digits((string)($_POST['aimed_bulk_surcharge_percent'] ?? '0')))));
         set_setting('aimed_bulk_max_recipients', (string)max(1, (int)from_persian_digits((string)($_POST['aimed_bulk_max_recipients'] ?? '500000'))));

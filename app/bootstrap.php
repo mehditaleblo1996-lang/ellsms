@@ -20,6 +20,8 @@ require_once __DIR__ . '/Support/Logger.php';
 require_once __DIR__ . '/Support/Metrics.php';
 require_once __DIR__ . '/Support/ServiceReporter.php';
 require_once __DIR__ . '/Support/AppException.php';
+require_once __DIR__ . '/Support/ErrorPage.php';
+require_once __DIR__ . '/ServerErrors.php';
 require_once __DIR__ . '/Support/ErrorHandler.php';
 require_once __DIR__ . '/Support/HealthCheck.php';
 // Phase 8 — backend service-boundary adapters (Invariant A/B): loaded before authorization.php/
@@ -283,6 +285,9 @@ function app_version(): string {
 // shows raw errors to a visitor unless explicitly opted into via
 // APP_DEBUG=1; always logs the real exception via Logger regardless.
 ErrorHandler::register();
+if (PHP_SAPI !== 'cli') {
+    ServerErrors::register(); // requests that end in a 500: one Telegram summary (docs/server-error-alerts.md)
+}
 
 /**
  * Phase 2 (STEP 14) — baseline security headers, applied to every page
@@ -787,12 +792,10 @@ function require_admin(): array {
     // instead of a bare 403, and so the rule survives even if a target somehow held admin rights
     // (impersonation_target_refusal() forbids starting one, but this file must not depend on that).
     if (is_impersonating()) {
-        http_response_code(403);
-        exit('۴۰۳ — در حالت پشتیبانی به بخش مدیریت دسترسی ندارید. ابتدا از حالت پشتیبانی خارج شوید.');
+        error_page(403, 'در حالت پشتیبانی به بخش مدیریت دسترسی ندارید. ابتدا از حالت پشتیبانی خارج شوید.');
     }
     if ($u['role'] !== 'admin') {
-        http_response_code(403);
-        exit('۴۰۳ — این بخش فقط برای مدیران است.');
+        error_page(403, 'این بخش فقط برای مدیران است.');
     }
     return $u;
 }
@@ -825,8 +828,7 @@ function csrf_check(): void {
         $expected = (string)($_SESSION['csrf'] ?? '');
         $posted = $_POST['_csrf'] ?? '';
         if ($expected === '' || !is_string($posted) || !hash_equals($expected, $posted)) {
-            http_response_code(400);
-            exit('نشانه‌ی درخواست نامعتبر است. بازگردید و دوباره تلاش کنید.');
+            error_page(400, 'نشانه‌ی درخواست نامعتبر است. بازگردید و دوباره تلاش کنید.');
         }
     }
 }

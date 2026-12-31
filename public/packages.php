@@ -13,8 +13,7 @@ $extraStyles = ['/assets/css/reseller.css'];
 $account = customer_account($meId);
 $parentId = $account['parent_user_id'];
 if ($me['role'] === 'admin' || !reseller_panel_available() || $parentId === null || !reseller_is_reseller($parentId)) {
-    http_response_code(403);
-    exit('۴۰۳ — حساب شما زیرمجموعه‌ی نماینده نیست.');
+    error_page(403, 'حساب شما زیرمجموعه‌ی نماینده نیست.');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

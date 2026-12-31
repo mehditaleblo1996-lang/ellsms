@@ -157,12 +157,10 @@ function wa_status_banner(array $user): string {
 /** Ends a page request for a customer the service is not open to. */
 function wa_require_user(array $user): void {
     if (!wa_schema_ready()) {
-        http_response_code(503);
-        exit('سرویس واتس‌اپ هنوز نصب نشده است (مایگریشن پایگاه‌داده اعمال نشده).');
+        error_page(503, 'سرویس واتس‌اپ هنوز نصب نشده است (مایگریشن پایگاه‌داده اعمال نشده).');
     }
     if (($user['role'] ?? null) !== 'admin' && !wa_user_allowed($user)) {
-        http_response_code(403);
-        exit('سرویس ارسال با واتس‌اپ برای حساب شما فعال نیست. برای فعال‌سازی با پشتیبانی تماس بگیرید.');
+        error_page(403, 'سرویس ارسال با واتس‌اپ برای حساب شما فعال نیست. برای فعال‌سازی با پشتیبانی تماس بگیرید.');
     }
 }
 

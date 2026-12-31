@@ -81,6 +81,8 @@ final class CleanUrlRoutingTest extends TestCase
             // Telegram POSTs updates to the URL registered with setWebhook; it is not a page and is
             // never linked, so it keeps its one stable address.
             'telegram-webhook.php',
+            // Apache's ErrorDocument target (docs/error-pages.md): never linked, shown at the failing URL.
+            'error.php',
         ];
 
         $missing = [];
@@ -116,6 +118,8 @@ final class CleanUrlRoutingTest extends TestCase
             'mobile-sso.php',
             // The app's hop to the payment gateway: opened only at /mobile/pay by the app's web view.
             'mobile-pay.php',
+            // Apache's ErrorDocument target: shown at the failing URL, never linked.
+            'error.php',
         ];
 
         $missing = [];

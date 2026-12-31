@@ -843,6 +843,8 @@ services:
       HEALTH_WATCHDOG_API_SLOW_MS: ${HEALTH_WATCHDOG_API_SLOW_MS:-3000}
       HEALTH_WATCHDOG_API_ERROR_WARN_PERCENT: ${HEALTH_WATCHDOG_API_ERROR_WARN_PERCENT:-5}
       HEALTH_WATCHDOG_API_ERROR_CRITICAL_PERCENT: ${HEALTH_WATCHDOG_API_ERROR_CRITICAL_PERCENT:-20}
+      # Error-500 summaries (docs/server-error-alerts.md).
+      SERVER_ERRORS_SUMMARY_SECONDS: ${SERVER_ERRORS_SUMMARY_SECONDS:-600}
     volumes:
       - ./:/var/www/html
       # This server's own root filesystem, read-only, for its disk-space check.

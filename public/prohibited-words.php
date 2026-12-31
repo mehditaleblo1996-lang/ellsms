@@ -5,8 +5,7 @@
 require_once __DIR__ . '/../app/bootstrap.php';
 $me = require_login();
 if (!is_admin()) {
-    http_response_code(403);
-    exit('دسترسی ندارید.');
+    error_page(403, 'دسترسی ندارید.');
 }
 $pageTitle = 'کلمات ممنوع';
 $active = 'prohibited_words';

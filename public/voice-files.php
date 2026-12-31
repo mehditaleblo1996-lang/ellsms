@@ -14,13 +14,11 @@ $rbacOrg = is_admin() ? null : require_permission(Permissions::MESSAGES_SEND);
 if (isset($_GET['play'])) {
     $file = voice_file_find($me, (int)$_GET['play']);
     if ($file === null) {
-        http_response_code(404);
-        exit('فایل پیدا نشد.');
+        error_page(404, 'فایل پیدا نشد.');
     }
     $dl = zarincall_voice_download((string)$file['provider_voice_id']);
     if (!$dl['ok']) {
-        http_response_code(502);
-        exit('دریافت فایل از زرین‌کال ممکن نشد.');
+        error_page(502, 'دریافت فایل از زرین‌کال ممکن نشد.');
     }
     $bytes = (string)$dl['bytes'];
     $type = str_starts_with($bytes, 'RIFF') ? 'audio/wav' : 'audio/mpeg';

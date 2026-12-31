@@ -19,6 +19,7 @@ itself there. This page covers both. *When* an alert is raised is in
 |---|---|---|
 | Alert (`AlertManager`) | ⚠️ / ⛔ / 🚨 and a severity bar 🟨⬜⬜ هشدار، 🟧🟧⬜ بحرانی، 🟥🟥🟥 اضطراری; a repeat says «هنوز برقرار است», an escalation «شدیدتر شد», with the time since the start and the occurrence count | «🔎 دیدن و تأیید در پنل» |
 | Alert fixed | ✅ with «مدت مشکل» | the same |
+| Files changed outside a deploy, error-500 summaries | plain report, server name ([file-integrity.md](file-integrity.md), [server-error-alerts.md](server-error-alerts.md)) | — |
 | Infrastructure watchdog | the same icons and severity bar, server name | «✋ دیدم، دیگر تکرار نکن» |
 | Low delivery rate of a gateway | ⚠️ | «📡 درگاه‌ها» |
 | Ticket, reply to a ticket | 🎫 / 💬 | «💬 باز کردن و پاسخ» |

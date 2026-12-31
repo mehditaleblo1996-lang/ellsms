@@ -245,8 +245,7 @@ function menu_access_enforce(array $user, ?string $script = null): void {
         if (menu_access_allows($user, $key)) return;
     }
     Logger::info('menu_access.denied', ['user_id' => $user['id'] ?? null, 'script' => basename($script)]);
-    http_response_code(403);
-    exit('۴۰۳ — دسترسی به این بخش برای حساب شما فعال نیست.');
+    error_page(403, 'دسترسی به این بخش برای حساب شما فعال نیست.');
 }
 
 /**

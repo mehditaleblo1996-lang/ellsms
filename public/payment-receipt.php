@@ -14,13 +14,11 @@ $allowed = $manual !== null && (
     || (($ctx = reseller_context($me)) !== null && (int)$manual['collector_user_id'] === $ctx['reseller_id'] && reseller_can($ctx, 'payments.manage'))
 );
 if (!$allowed) {
-    http_response_code(404);
-    exit('فایل یافت نشد.');
+    error_page(404, 'فایل یافت نشد.');
 }
 $path = manual_payment_attachment_path($manual['attachment_file'] ?? null);
 if ($path === null) {
-    http_response_code(404);
-    exit('فایل یافت نشد.');
+    error_page(404, 'فایل یافت نشد.');
 }
 
 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));

@@ -12,8 +12,7 @@ $active = 'bale';
 $isAdmin = is_admin();
 
 if (!balegw_ready()) {
-    http_response_code(503);
-    exit('سرویس Bale هنوز نصب نشده است (مایگریشن 2027_01_10_bale_gateways.sql اعمال نشده).');
+    error_page(503, 'سرویس Bale هنوز نصب نشده است (مایگریشن 2027_01_10_bale_gateways.sql اعمال نشده).');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

@@ -31,26 +31,22 @@ if (isset($_GET['download'])) {
     // One indistinguishable response for "does not exist", "belongs to another organization" and
     // "not finished". Distinguishing them would let a caller probe which export ids exist.
     if ($export === null || ($export['status'] ?? '') !== 'ready' || empty($export['storage_key'])) {
-        http_response_code(404);
-        exit('یافت نشد');
+        error_page(404, 'یافت نشد');
     }
 
     if (!is_admin() && !report_export_customer_download_allowed($export)) {
-        http_response_code(410);
-        exit('لطفاً برای اعمال سطح دسترسی فعلی، خروجی جدید بگیرید.');
+        error_page(410, 'لطفاً برای اعمال سطح دسترسی فعلی، خروجی جدید بگیرید.');
     }
 
     try {
         $path = report_export_path((string)$export['storage_key']);
     } catch (InvalidArgumentException) {
-        http_response_code(404);
-        exit('یافت نشد');
+        error_page(404, 'یافت نشد');
     }
 
     if (!is_file($path)) {
         // Row says ready but the file is gone — most likely the retention sweep removed it.
-        http_response_code(410);
-        exit('این خروجی دیگر در دسترس نیست.');
+        error_page(410, 'این خروجی دیگر در دسترس نیست.');
     }
 
     audit((int)$me['id'], 'report_export_download', 'export_id=' . $exportId);

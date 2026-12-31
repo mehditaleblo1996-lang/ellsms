@@ -3,8 +3,8 @@ require_once __DIR__ . '/../app/backend.php';
 
 $me = require_login();
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    exit;
+    header('Allow: POST');
+    error_page(405);
 }
 
 csrf_check();

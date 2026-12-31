@@ -15,8 +15,7 @@ $active = 'integrations';
 
 $org = current_organization();
 if (!is_admin() && !($org && membership_has_permission($org, Permissions::API_KEYS_VIEW))) {
-    http_response_code(403);
-    exit('دسترسی به این صفحه فقط برای کاربرانی است که کلیدهای API سازمان را می‌بینند.');
+    error_page(403, 'دسترسی به این صفحه فقط برای کاربرانی است که کلیدهای API سازمان را می‌بینند.');
 }
 
 $orgId = $org ? (int)$org['organization_id'] : 0;
@@ -27,8 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'webengage
         redirect('/integrations.php#webengage');
     }
     if (!$canManageWebEngage) {
-        http_response_code(403);
-        exit('تغییر تنظیمات WebEngage فقط برای مدیران کلیدهای API سازمان مجاز است.');
+        error_page(403, 'تغییر تنظیمات WebEngage فقط برای مدیران کلیدهای API سازمان مجاز است.');
     }
     $saved = webengage_settings_save($orgId, (int)$me['id'], [
         'enabled' => !empty($_POST['enabled']),
@@ -44,15 +42,13 @@ $download = (string)($_GET['download'] ?? '');
 if ($download !== '') {
     $packages = integration_packages();
     if (!isset($packages[$download])) {
-        http_response_code(404);
-        exit('بسته پیدا نشد.');
+        error_page(404, 'بسته پیدا نشد.');
     }
     try {
         $path = integration_package_zip($download);
     } catch (Throwable $t) {
         Logger::error('integrations.package_failed', ['package' => $download, 'exception' => $t]);
-        http_response_code(500);
-        exit('ساخت بسته ناموفق بود.');
+        error_page(500, 'ساخت بسته ناموفق بود.');
     }
     header('Content-Type: application/zip');
     header('Content-Disposition: attachment; filename="' . $packages[$download][0] . '.zip"');

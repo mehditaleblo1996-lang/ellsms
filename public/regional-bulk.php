@@ -22,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = (string)($_POST['action'] ?? '');
     if ($action === 'settings') {
-        if (!is_admin()) { http_response_code(403); exit('فقط مدیر سامانه می‌تواند تنظیمات را تغییر دهد.'); }
+        if (!is_admin()) { error_page(403, 'فقط مدیر سامانه می‌تواند تنظیمات را تغییر دهد.'); }
         $baseUrl = trim((string)($_POST['vesal_bulk_base_url'] ?? ''));
         if ($baseUrl !== '' && preg_match(app_env() === 'production' ? '#^https://#i' : '#^https?://#i', $baseUrl) !== 1) {
             flash('error', 'آدرس سرویس Vesal نامعتبر است' . (app_env() === 'production' ? ' (باید با https:// شروع شود).' : '.'));

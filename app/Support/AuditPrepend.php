@@ -1,6 +1,7 @@
 <?php
 /** Loaded by PHP auto_prepend_file for HTTP entrypoints. */
-if (PHP_SAPI !== 'cli') {
+// public/error.php (Apache's ErrorDocument) is static on purpose: no bootstrap, session or audit record.
+if (PHP_SAPI !== 'cli' && basename((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) !== 'error.php') {
     require_once __DIR__ . '/AuditMongo.php';
     audit_request_register();
 

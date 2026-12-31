@@ -41,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $number = normalize_originator((string)($_POST['number'] ?? '')) ?? '';
 
     if ($do === 'settings') {
-        if (!$isAdmin) { http_response_code(403); exit('فقط مدیر سامانه می‌تواند تنظیمات را تغییر دهد.'); }
+        if (!$isAdmin) { error_page(403, 'فقط مدیر سامانه می‌تواند تنظیمات را تغییر دهد.'); }
         number_forward_settings_save($_POST);
         audit((int)$me['id'], 'number_forward.settings', 'enabled=' . (number_forward_enabled() ? 1 : 0));
         flash('success', 'تنظیمات سرویس ذخیره شد.');

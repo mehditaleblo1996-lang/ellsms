@@ -67,8 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 if (isset($_GET['id'])) {
     $campaign = wa_campaign_find($me, (int)$_GET['id']);
     if (!$campaign) {
-        http_response_code(404);
-        exit('ارسال پیدا نشد.');
+        error_page(404, 'ارسال پیدا نشد.');
     }
     $cid = (int)$campaign['id'];
     $statusFilter = (string)($_GET['status'] ?? '');

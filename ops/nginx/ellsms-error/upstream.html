@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>سرور الان پاسخ نمی‌دهد</title>
+<!-- Static copy of app/Support/ErrorPage.php for the external nginx (docs/error-pages.md). Self-contained:
+     the application server is down when this is shown, so nothing here may be loaded from it. -->
+<style>
+.ep{margin:0;background:#f8fafa;color:#25292b;font-family:Estedad,Vazirmatn,Tahoma,Arial,sans-serif;line-height:1.9}
+.ep *{box-sizing:border-box}
+.ep-main{min-height:100vh;min-height:100svh;max-width:1000px;margin:0 auto;padding:48px 32px;display:grid;grid-template-columns:minmax(0,1fr) 300px;align-content:center;align-items:center;gap:40px 88px}
+.ep-text{min-width:0}
+.ep-phone{height:560px;display:flex;flex-direction:column;overflow:hidden;border:9px solid #25292b;border-radius:44px;background:#fff;box-shadow:0 40px 70px -40px rgba(37,41,43,.55)}
+.ep-top{flex:none;display:flex;align-items:center;gap:10px;padding:20px 18px 14px;border-bottom:1px solid #e4eaeb}
+.ep-top em{width:34px;height:34px;border-radius:50%;background:#e7f8fa;border:1px solid #b8e8ec}
+.ep-top u{width:92px;height:9px;border-radius:5px;background:#e4eaeb}
+.ep-chat{flex:1;display:flex;flex-direction:column;gap:14px;padding:22px 16px;background:#f3f7f7}
+.ep-chat small{align-self:flex-end;color:#5d696c;font-size:12.5px;animation:ep-in .6s .9s cubic-bezier(.2,.7,.2,1) both}
+.ep-sent{align-self:flex-start}
+.ep-sent span{display:block;background:#11b8c5;border-radius:24px 6px 24px 24px;padding:14px 24px;font-size:34px;font-weight:800;line-height:1.5}
+.ep-reply{align-self:flex-end;width:74%;height:84px;border:2px dashed #a9bcbf;border-radius:6px 24px 24px 24px;display:flex;align-items:center;justify-content:center;gap:8px;animation:ep-in .6s .45s cubic-bezier(.2,.7,.2,1) both}
+.ep-reply i{width:9px;height:9px;border-radius:50%;background:#8fa3a6;animation:ep-dot 1.4s infinite}
+.ep-reply i:nth-child(2){animation-delay:.2s}.ep-reply i:nth-child(3){animation-delay:.4s}
+.ep-input{flex:none;height:38px;margin:12px 14px 16px;border:1px solid #dbe3e4;border-radius:19px;background:#fff}
+.ep h1{margin:0 0 14px;font-size:clamp(28px,5vw,52px);font-weight:800;line-height:1.4}
+.ep-msg{margin:0;max-width:30em;color:#566164;font-size:17px}
+.ep-btn{display:inline-flex;align-items:center;min-height:46px;margin-top:28px;padding:0 22px;border-radius:14px;background:#11b8c5;color:#25292b;font-weight:700;font-size:15px;text-decoration:none;transition:background-color .2s,color .2s}
+.ep-btn:hover{background:#087f8c;color:#fff}
+.ep-btn:focus-visible{outline:2px solid #087f8c;outline-offset:3px}
+@media (max-width:760px){.ep-main{grid-template-columns:minmax(0,1fr);gap:28px;padding:32px 24px}.ep-phone{order:-1;width:270px;height:310px;margin:0 auto;border-bottom:0;border-radius:40px 40px 0 0;box-shadow:none;-webkit-mask-image:linear-gradient(#000 78%,transparent);mask-image:linear-gradient(#000 78%,transparent)}.ep-input{display:none}}
+@keyframes ep-in{from{opacity:0;transform:translateY(12px)}}
+@keyframes ep-dot{0%,60%,100%{opacity:.35}30%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ep-reply,.ep-reply i,.ep-chat small{animation:none}}
+</style>
+</head>
+<body class="ep">
+<main class="ep-main">
+  <div class="ep-text">
+    <h1>سرور الان پاسخ نمی‌دهد</h1>
+    <p class="ep-msg">ارتباط با سامانه موقتاً قطع است. چند دقیقه‌ی دیگر دوباره تلاش کنید. اگر در حال ارسال یا پرداخت بودید، پیش از تکرار، گزارش‌ها را بررسی کنید.</p>
+    <a class="ep-btn" href="">تلاش دوباره</a>
+  </div>
+  <div class="ep-phone" aria-hidden="true">
+    <div class="ep-top"><em></em><u></u></div>
+    <div class="ep-chat">
+      <div class="ep-sent"><span>سلام؟</span></div>
+      <div class="ep-reply"><i></i><i></i><i></i></div>
+      <small>منتظر پاسخ…</small>
+    </div>
+    <div class="ep-input"></div>
+  </div>
+</main>
+</body>
+</html>
