@@ -53,8 +53,8 @@ bypasses routes anyway.
 organization, sender, route, **gateway**, channel, operator, encoding, parts, status, hidden →
 `message_count`, `part_count`); `ellsms_operator_report_days` records when each day was built and with
 which `layout`. The page sums built days and counts any other day live from the message tables; both
-give identical tables (tested). The status report («گزارش وضعیت‌ها», [status-report](status-report.md))
-and the customer message counts read the same summary.
+give identical tables (tested). The status report («گزارش وضعیت‌ها», [status-report](status-report.md)),
+the customer message counts and the sender report ([sender-report](sender-report.md)) read the same summary.
 
 Layouts (`OPERATOR_REPORT_SUMMARY_LAYOUT` in `app/Reports/OperatorReport.php`):
 

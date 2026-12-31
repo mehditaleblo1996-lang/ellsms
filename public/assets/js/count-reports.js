@@ -1,5 +1,8 @@
 /*
- * ELLSMS — the per-customer count reports (public/received-count-report.php, sent-count-report.php).
+ * ELLSMS — the per-customer count reports (public/received-count-report.php, sent-count-report.php)
+ * and «گزارش شماره‌های فرستنده» (public/sender-report.php).
+ *
+ * data-noun names a row («مشتری» by default), data-search-label the search box.
  *
  * The page sends every customer's row at once (a few hundred at most); this sorts them by any column
  * marked th[data-sort], filters them by the search box and shows one page of them at a time. The
@@ -28,6 +31,7 @@
     var rows = Array.from(body.rows).filter(function (row) { return !row.querySelector('.empty-cell'); });
     if (!rows.length) return;
     var wrap = table.closest('.table-wrap') || table;
+    var noun = table.getAttribute('data-noun') || 'مشتری';
     var state = { size: storedSize(), page: 0, query: '', col: -1, dir: 1 };
 
     // Toolbar: rows per page and search.
@@ -48,10 +52,12 @@
     var search = document.createElement('input');
     search.type = 'search';
     search.className = 'cc-search';
-    search.placeholder = 'جست‌وجو در نام، شرکت یا شماره…';
+    search.placeholder = table.getAttribute('data-search-label') || 'جست‌وجو در نام، شرکت یا شماره…';
     search.setAttribute('aria-label', 'جست‌وجو در ردیف‌های گزارش');
     bar.append(sizeLabel, search);
-    wrap.before(bar);
+    // Above panel.js's scroll hint, which has to stay right before the table to be found again.
+    var hint = wrap.previousElementSibling;
+    (hint && hint.classList.contains('table-scroll-hint') ? hint : wrap).before(bar);
 
     // Pager under the table.
     var pager = document.createElement('div');
@@ -118,8 +124,8 @@
       rows.forEach(function (row) { row.hidden = true; });
       shown.slice(start, end).forEach(function (row) { row.hidden = false; });
       info.textContent = shown.length
-        ? 'نمایش ' + fa(start + 1) + ' تا ' + fa(end) + ' از ' + fa(shown.length) + ' مشتری' + (q ? ' (از ' + fa(rows.length) + ')' : '')
-        : 'مشتری‌ای با این عبارت پیدا نشد.';
+        ? 'نمایش ' + fa(start + 1) + ' تا ' + fa(end) + ' از ' + fa(shown.length) + ' ' + noun + (q ? ' (از ' + fa(rows.length) + ')' : '')
+        : (noun === 'مشتری' ? 'مشتری‌ای' : 'هیچ ' + noun + 'ی') + ' با این عبارت پیدا نشد.';
       prev.disabled = state.page === 0;
       next.disabled = state.page >= pages - 1;
       links.hidden = pages <= 1;

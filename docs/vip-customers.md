@@ -38,6 +38,7 @@ VIP customers are marked «★».
 | «گزارش تعداد پیام‌های دریافتی» (`/received-count-report.php`) | the same; «خط‌های بدون مشتری» belong to no customer and are shown only with «همه» |
 | «گزارش وضعیت‌ها» (`/messages/reports/status`) | the monthly/daily table, charts and CSV cover only the chosen customers; combines with «سازمان» / «کاربر» ([status-report](status-report.md)) |
 | «گزارش اپراتورها» (all three views) | every table counts only the chosen customers |
+| «گزارش شماره‌های فرستنده» (`/messages/reports/senders`) | cards, tables, days and CSV count only the chosen customers ([sender-report](sender-report.md)) |
 | «لیست پیام‌های ارسالی» (`/messages/reports`) | the list, its summary cards and its CSV export cover only the chosen customers; a VIP customer's messages are highlighted with the badge |
 
 How it is applied: `vip_condition_sql()` turns the filter into `user IN (VIP ids)` / `NOT IN (VIP ids)`

@@ -17,7 +17,7 @@ const { chromium } = require('playwright');
       assert(all >= 23, 'All original articles must remain available');
       assert.equal(await page.locator('.guide-links a').count(), 0, 'Guests never see authenticated-only action links');
       const count = () => page.locator('.guide-item:not([hidden])').count();
-      for (const [group, expected] of [['start', 3], ['send', 8], ['advanced', 4], ['reports', 3], ['api', 1], ['support', 4]]) {
+      for (const [group, expected] of [['start', 3], ['send', 8], ['advanced', 4], ['reports', 4], ['api', 1], ['support', 4]]) {
         await page.locator('.guide-sidebar [data-guide-group="' + group + '"]').click();
         assert.equal(await count(), expected, group);
       }
