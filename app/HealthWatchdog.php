@@ -29,6 +29,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/TelegramCards.php';
 
 require_once __DIR__ . '/ServiceStatus.php';
+require_once __DIR__ . '/FileIntegrity.php';
+require_once __DIR__ . '/ServerErrors.php';
 
 const HEALTH_WATCHDOG_SEVERITIES = ['warning' => 1, 'critical' => 2, 'emergency' => 3];
 const HEALTH_WATCHDOG_OUTBOX_MAX = 30;
@@ -121,6 +123,8 @@ function health_watchdog_config(): array {
         'api_error_critical' => health_watchdog_env_int('HEALTH_WATCHDOG_API_ERROR_CRITICAL_PERCENT', 20, 1),
         // Fetch «دیدم» presses with getUpdates when the bot has no webhook (0 = never poll).
         'telegram_poll' => health_watchdog_env_int('HEALTH_WATCHDOG_TELEGRAM_POLL', 1) === 1,
+        // At least this long between two summaries of 500 errors (docs/server-error-alerts.md).
+        'server_errors_interval' => health_watchdog_env_int('SERVER_ERRORS_SUMMARY_SECONDS', 600, 60),
         'heartbeat_stale_minutes' => health_watchdog_env_int('HEALTH_WATCHDOG_HEARTBEAT_STALE_MINUTES', 10, 2),
     ];
 }
@@ -1277,8 +1281,30 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
     if ($enabled('customers')) {
         $results = array_merge($results, health_watchdog_check_slow_customers($pdo, $runtime['incidents'] ?? [], $cfg));
     }
+    // Reported once per change / as a summary, not as incidents that repeat: their messages skip
+    // health_watchdog_evaluate(). A failure in either must not cost the alerts of the checks above.
+    $reports = [];
+    $integrity = [];
+    if ($enabled('files')) {
+        try {
+            $changes = file_integrity_changes(APP_ROOT);
+            [$runtime['file_integrity'], $reports[]] = file_integrity_fold($runtime['file_integrity'] ?? [], $changes, time());
+            $integrity[] = $changes === null || $changes === []
+                ? health_watchdog_ok('files:project', 'فایل‌های پروژه', $changes === null ? 'پس از اولین دیپلوی بررسی می‌شود.' : '')
+                : health_watchdog_fail('files:project', 'critical', 'فایل‌های پروژه بیرون از دیپلوی تغییر کرده‌اند', file_integrity_list_text($changes));
+        } catch (Throwable $t) {
+            Logger::error('health_watchdog.files_failed', ['exception' => $t]);
+        }
+    }
+    if ($enabled('errors') && !$dryRun) { // reading the errors takes them out of the file
+        try {
+            [$runtime['server_errors'], $reports[]] = server_errors_fold($runtime['server_errors'] ?? [], server_errors_drain(), time(), (int)$cfg['server_errors_interval']);
+        } catch (Throwable $t) {
+            Logger::error('health_watchdog.server_errors_failed', ['exception' => $t]);
+        }
+    }
     if ($pdo !== null && !$dryRun) {
-        service_status_save_checks($pdo, $results); // for /admin/system-status
+        service_status_save_checks($pdo, array_merge($results, $integrity)); // for /admin/system-status
     }
     $pdo = null;
 
@@ -1295,6 +1321,10 @@ function health_watchdog_pass(array &$runtime, array $cfg, bool $dryRun = false)
         }
     }
     [$runtime['incidents'], $messages] = health_watchdog_evaluate($incidents, $results, time(), $cfg);
+    foreach (array_filter($reports) as $report) {
+        $messages[] = ['text' => $report . "\n\n🖥 سرور: {$cfg['server']}", 'ack' => null];
+    }
+    $results = array_merge($results, $integrity);
     if ($dryRun) {
         foreach ($messages as $m) {
             echo "---- would send ----\n{$m['text']}\n";

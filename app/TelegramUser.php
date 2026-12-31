@@ -238,13 +238,11 @@ function tg_unavailable_banner(array $user): string {
 /** Ends a page request for a customer the service is not open to. */
 function tg_require_user(array $user): void {
     if (!tg_schema_ready()) {
-        http_response_code(503);
-        exit('سرویس تلگرام هنوز نصب نشده است (مایگریشن پایگاه‌داده اعمال نشده).');
+        error_page(503, 'سرویس تلگرام هنوز نصب نشده است (مایگریشن پایگاه‌داده اعمال نشده).');
     }
     if (($user['role'] ?? null) === 'admin') return;
     if (!tg_user_allowed($user)) {
-        http_response_code(403);
-        exit('سرویس ارسال با تلگرام برای حساب شما فعال نیست. برای فعال‌سازی با پشتیبانی تماس بگیرید.');
+        error_page(403, 'سرویس ارسال با تلگرام برای حساب شما فعال نیست. برای فعال‌سازی با پشتیبانی تماس بگیرید.');
     }
 }
 

@@ -14,8 +14,7 @@ require_login();
 $path = integration_repo_root() . '/' . INTEGRATION_API_GUIDE_PDF;
 if (!is_file($path)) {
     Logger::error('api_guide.missing', ['path' => INTEGRATION_API_GUIDE_PDF]);
-    http_response_code(404);
-    exit('فایل راهنما پیدا نشد.');
+    error_page(404, 'فایل راهنما پیدا نشد.');
 }
 
 header('Content-Type: application/pdf');

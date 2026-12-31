@@ -43,8 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 if (isset($_GET['id'])) {
     $job = tg_lookup_find($me, (int)$_GET['id']);
     if (!$job) {
-        http_response_code(404);
-        exit('بررسی پیدا نشد.');
+        error_page(404, 'بررسی پیدا نشد.');
     }
     $jid = (int)$job['id'];
     $statusFilter = (string)($_GET['status'] ?? '');

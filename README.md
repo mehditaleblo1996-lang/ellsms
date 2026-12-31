@@ -445,6 +445,7 @@ Open **http://localhost:8080/bootstrap-admin.php** — this is a one-time page: 
 | `.env` — web containers and deploy | `APP_PORT` (8080), `APP2_PORT` (8081), `DEPLOY_HEALTH_TIMEOUT` (180), `DEPLOY_WEB_PAUSE_SECONDS` (15) — `docs/zero-downtime-deploy.md` |
 | `.env` — service status | `HEALTH_WATCHDOG_IGNORED_SERVICES` (empty; services stopped on purpose, no alert) — `docs/system-status.md` |
 | `.env` — slow for one customer | `HEALTH_WATCHDOG_CUSTOMER_READ_SLOW_MS` (1000), `HEALTH_WATCHDOG_CUSTOMER_SEND_SLOW_MS` (3000), `HEALTH_WATCHDOG_CUSTOMER_SLOW_PERCENT` (20), `HEALTH_WATCHDOG_CUSTOMER_SLOW_MIN_REQUESTS` (5) — `docs/customer-latency-alerts.md` |
+| `.env` — error-500 summaries | `SERVER_ERRORS_SUMMARY_SECONDS` (600; least time between two Telegram summaries) — `docs/server-error-alerts.md` |
 | `.env` — queue and clock alerts | `HEALTH_WATCHDOG_API_QUEUE_STALE_SECONDS` (120), `HEALTH_WATCHDOG_NTP_SERVERS`, `HEALTH_WATCHDOG_CLOCK_WARN_SECONDS` (2), `HEALTH_WATCHDOG_CLOCK_CRITICAL_SECONDS` (30) — `docs/health-watchdog.md` |
 | Panel → Settings (admin) | API base URL (overrides `.env`, stored in `ellsms_settings`), default sender line |
 | Panel → هشدارها (admin) | alert repeat intervals and e-mail; the daily Telegram report's on/off and chat (`daily_report_enabled`, `daily_report_telegram_chat_id`); the Telegram message for every sign-in (`login_alerts_enabled`, default `LOGIN_ALERTS`); the default low-credit limit of customers (`low_credit_default_*`) |
@@ -627,6 +628,10 @@ health-watchdog-test-alert`, `make health-watchdog-check`. The clock itself is s
 `sudo ./ops/time-sync.sh`. Settings `HEALTH_WATCHDOG_*`. No API
 route. See [`docs/health-watchdog.md`](docs/health-watchdog.md).
 
+## Files changed outside a deploy, and error-500 summaries (هشدار تغییر فایل، خلاصه‌ی خطاهای ۵۰۰)
+
+The `health-watchdog` container also sends two reports to the same Telegram chat. **Project files**: `deploy.sh` records git's list of the deployed files (and `.env`); a file changed, deleted or added afterwards is reported within about two minutes, once per change. `make integrity-check` lists the differences, `make integrity-accept` accepts them. See [`docs/file-integrity.md`](docs/file-integrity.md). **500 errors**: grouped by cause into one message, at most one per `SERVER_ERRORS_SUMMARY_SECONDS` (600) and down to one an hour while the same error goes on. See [`docs/server-error-alerts.md`](docs/server-error-alerts.md). No migration, no API route.
+
 ## Buying credit — ZarinPal
 
 Any logged-in user can buy credit from `/buy-credit.php` — enter a number of SMS (or pick a suggested one), pay through ZarinPal, and credit lands on `user_.currentcredit` automatically once the payment is confirmed. Built against ZarinPal's real v4 REST API (endpoints and request/response shapes verified against their own sample code and official docs, not reconstructed from memory) — `app/zarinpal.php` handles the request/verify calls, `public/zarinpal-callback.php` is where ZarinPal redirects the user back to.
@@ -731,6 +736,10 @@ The panel now has a real mobile navigation drawer instead of stacking the entire
 - **راهنمای استفاده** — a public FAQ/guide page (`/guide.php`, plain `<details>`/`<summary>` accordion, no JS needed) backed by admin-editable articles (`/guide-admin.php`, `ellsms_guide_articles`). Body text is plain, rendered with `nl2br()` — no markdown parser, consistent with this project having no `vendor/` directory anywhere else.
 - **درباره ما** (`/about`, `public/about.php`) — the company page: intro with an animated, layered hub of the five service areas around the brand core (radar dial, comets, curved beams with data packets, pointer parallax; the services light up in turn and each tile links to its card), «از پیامک، تا سبد کامل خدمات فناوری», the five service areas (پیامک، خدمات ابری، هوش مصنوعی، فناوری اطلاعات، تلفن و ارتباطات سازمانی), the trust of large organizations, mission and vision, and the core values, each with animated CSS/SVG icons and a sticky section bar. It is in the site nav as «درباره ما» with an icon submenu of those sections, and in both footers. Fixed HTML, no table or setting; styles in `public/assets/css/about.css`. See [`docs/about.md`](docs/about.md).
 - **تماس با ما** (`/contact.php`) — shows an address/phone block from Settings → تماس با ما (hidden entirely if never configured) plus a ticket form. Submitting the form doesn't write to a table — `app/telegram.php` relays it as a chat message to a Telegram bot via the official `sendMessage` endpoint, using a Bot Token + Chat ID configured the same `.env`-with-Settings-override pattern as ZarinPal (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`). Create the bot with `@BotFather`.
+
+## Error pages (صفحه‌های خطا)
+
+Every error (404 «اینجا هیچی نیست», 403, 500, 503 maintenance and the rest) shows one designed page: a sent message with the status code and an empty reply bubble. Apache's own errors reach it through `ErrorDocument` → `public/error.php`; pages of the app call `error_page($status, $message)`; `ErrorHandler` and maintenance mode render the same page. Scripts and API clients get plain text or JSON instead. No migration or setting; the `app` image has to be rebuilt once for the Apache part. The external nginx needs its own static page for when the panel's server is down (`ops/nginx/`, installed by hand). See [`docs/error-pages.md`](docs/error-pages.md).
 
 ## Legacy-style URL send API
 
@@ -969,6 +978,9 @@ updated in the same change** — see `CLAUDE.md`.
 [database-migrations](docs/database-migrations.md) ·
 [remote-db](docs/remote-db.md) ·
 [font-integration](docs/font-integration.md) ·
+[error-pages](docs/error-pages.md) ·
+[file-integrity](docs/file-integrity.md) ·
+[server-error-alerts](docs/server-error-alerts.md) ·
 [panel-ui-review](docs/panel-ui-review.md)
 
 **Sending & gateways**

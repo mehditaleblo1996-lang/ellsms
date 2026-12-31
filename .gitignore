@@ -53,5 +53,8 @@ storage/dr-drill-status.json
 # Infrastructure watchdog state (app/HealthWatchdog.php): holds the Telegram bot token.
 storage/health-watchdog/
 
+# Error-500 lines waiting for their Telegram summary (app/ServerErrors.php).
+storage/server-errors/
+
 # Live send counters (app/SendMeter.php).
 storage/send-meter/

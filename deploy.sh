@@ -166,6 +166,17 @@ prepare_release() {
   STEP=pull
 }
 
+# The files this version consists of, for the alert on a file changed outside a deploy
+# (app/FileIntegrity.php, docs/file-integrity.md). Written again after .env may have been completed.
+write_file_manifest() {
+  local file
+  file="$(git rev-parse --git-dir)/ellsms-files.manifest"
+  {
+    git ls-tree -r -z HEAD
+    if [ -f .env ]; then printf '100600 blob %s\t.env\0' "$(git hash-object --no-filters .env)"; fi
+  } > "$file.tmp" && mv "$file.tmp" "$file" || echo "!! The list of project files was not written." >&2
+}
+
 if [ "$MODE" != "plan" ]; then
   echo "==> Fetching latest code..."
   SELF_BEFORE="$(git rev-parse HEAD:deploy.sh 2>/dev/null || true)"
@@ -179,6 +190,7 @@ if [ "$MODE" != "plan" ]; then
   prepare_release "$NEW_REV"
   echo "==> Switching to the new code..."
   git merge --ff-only "$NEW_REV"
+  write_file_manifest
   # The pull may have brought a newer deploy.sh: run that one, not the copy bash already has open.
   if [ -z "${ELLSMS_DEPLOY_REEXEC:-}" ] && [ "$SELF_BEFORE" != "$(git rev-parse HEAD:deploy.sh 2>/dev/null || true)" ]; then
     echo "==> deploy.sh itself changed; continuing with the new one."
@@ -208,6 +220,7 @@ fi
 
 # Re-read env after first-run generation so Compose and schema commands share the same values.
 set -a; . ./.env; set +a
+write_file_manifest
 fi
 
 

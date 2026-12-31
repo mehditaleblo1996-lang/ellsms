@@ -112,14 +112,12 @@ function has_permission(int $userId, int $organizationId, string $permission): b
 function require_permission(string $permission): array {
     $org = require_organization();
     if (!membership_has_permission($org, $permission)) {
-        http_response_code(403);
         Logger::warning('rbac.permission_denied', [
             'user_id' => current_user()['id'] ?? null,
             'organization_id' => $org['organization_id'] ?? null,
             'permission' => $permission,
         ]);
-        echo 'شما اجازه‌ی انجام این عملیات را ندارید.';
-        exit;
+        error_page(403, 'شما اجازه‌ی انجام این عملیات را ندارید.');
     }
     return $org;
 }
@@ -132,14 +130,12 @@ function require_any_permission(array $permissions): array {
             return $org;
         }
     }
-    http_response_code(403);
     Logger::warning('rbac.permission_denied', [
         'user_id' => current_user()['id'] ?? null,
         'organization_id' => $org['organization_id'] ?? null,
         'permissions' => $permissions,
     ]);
-    echo 'شما اجازه‌ی انجام این عملیات را ندارید.';
-    exit;
+    error_page(403, 'شما اجازه‌ی انجام این عملیات را ندارید.');
 }
 
 /** Like require_permission(), but requires the caller's membership to have EVERY permission in $permissions. */
@@ -147,14 +143,12 @@ function require_all_permissions(array $permissions): array {
     $org = require_organization();
     foreach ($permissions as $permission) {
         if (!membership_has_permission($org, $permission)) {
-            http_response_code(403);
             Logger::warning('rbac.permission_denied', [
                 'user_id' => current_user()['id'] ?? null,
                 'organization_id' => $org['organization_id'] ?? null,
                 'permissions' => $permissions,
             ]);
-            echo 'شما اجازه‌ی انجام این عملیات را ندارید.';
-            exit;
+            error_page(403, 'شما اجازه‌ی انجام این عملیات را ندارید.');
         }
     }
     return $org;

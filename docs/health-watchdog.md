@@ -64,6 +64,8 @@ They are acknowledged in Telegram instead — see [The «دیدم» button](#the
 | `load:*` | load | pressure: CPU load, memory, MySQL's running queries, slow app or API answers, 5xx share. Limits, settings and the «busiest customers» lines: [`docs/api-traffic-and-pressure.md`](api-traffic-and-pressure.md) | warning / critical |
 | `traffic:*` | load | one customer sends more than `HEALTH_WATCHDOG_TRAFFIC_WARN_PER_MINUTE` (600) API requests in a minute; nothing is refused | warning |
 | `slow:*` | customers | one customer's message API calls are slow at nginx: [`docs/customer-latency-alerts.md`](customer-latency-alerts.md). Only with the API monitor | warning / critical |
+| `files:project` | files | a project file differs from the last deploy: [`docs/file-integrity.md`](file-integrity.md). Told once per change, without the «دیدم» button | critical |
+| — | errors | requests ended in a 500: one summary, [`docs/server-error-alerts.md`](server-error-alerts.md) | — |
 
 The `workers` checks need the database and are skipped while it is down; a skipped check keeps its
 state (it neither recovers nor re-alerts). SMS gateways themselves are watched by
@@ -71,7 +73,7 @@ state (it neither recovers nor re-alerts). SMS gateways themselves are watched b
 (`docs/scheduler.md`), so neither is repeated here.
 
 Turn a whole group off with `HEALTH_WATCHDOG_DISABLED_CHECKS` (comma-separated: `database`, `disk`,
-`network`, `workers`, `clock`, `load`, `customers`).
+`network`, `workers`, `clock`, `load`, `customers`, `files`, `errors`).
 
 ## Server clock
 
@@ -191,7 +193,7 @@ Log lines: `health_watchdog.started`, `health_watchdog.acknowledged`, `health_wa
 |---|---|---|
 | `HEALTH_WATCHDOG_INTERVAL_SECONDS` | 60 | time between passes (min 10) |
 | `HEALTH_WATCHDOG_CONFIRM_FAILURES` | 2 | failing passes before a non-emergency is announced |
-| `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers`, `clock`, `load`, `customers` |
+| `HEALTH_WATCHDOG_DISABLED_CHECKS` | — | `database`, `disk`, `network`, `workers`, `clock`, `load`, `customers`, `files`, `errors` |
 | `HEALTH_WATCHDOG_SERVER_NAME` | container hostname | the «سرور:» line of every message |
 | `HEALTH_WATCHDOG_TELEGRAM_CHAT_ID` | — | another chat for these alerts (default: the alert chat) |
 | `HEALTH_WATCHDOG_TELEGRAM_POLL` | 1 | fetch «دیدم» presses with `getUpdates` when the bot has no webhook; 0 = never |

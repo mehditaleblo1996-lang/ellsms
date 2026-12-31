@@ -13,16 +13,14 @@ if (!is_admin()) {
 
 $jobId = max(0, (int)($_GET['id'] ?? 0));
 if ($jobId <= 0) {
-    http_response_code(400);
-    exit('شناسه ارسال نامعتبر است.');
+    error_page(400, 'شناسه ارسال نامعتبر است.');
 }
 
 $jobSt = db()->prepare('SELECT * FROM ellsms_bulk_jobs WHERE id=?');
 $jobSt->execute([$jobId]);
 $job = $jobSt->fetch();
 if (!$job) {
-    http_response_code(404);
-    exit('ارسال پیدا نشد.');
+    error_page(404, 'ارسال پیدا نشد.');
 }
 
 if (!is_admin()) {
@@ -31,13 +29,11 @@ if (!is_admin()) {
         ? (int)($job['organization_id'] ?? 0) === $orgId
         : (int)$job['user_id'] === (int)$me['id'];
     if (!$allowed) {
-        http_response_code(403);
-        exit('دسترسی به این ارسال وجود ندارد.');
+        error_page(403, 'دسترسی به این ارسال وجود ندارد.');
     }
     // Removed from the customer's panel by an admin (app/HiddenMessages.php): as if it did not exist.
     if (hidden_messages_is_hidden('bulk_job', $jobId)) {
-        http_response_code(404);
-        exit('ارسال پیدا نشد.');
+        error_page(404, 'ارسال پیدا نشد.');
     }
 }
 // The menu entry this job is listed under: one-to-many sends in «گزارش ارسال», the rest on the P2P page.

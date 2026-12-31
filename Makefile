@@ -32,7 +32,7 @@
         backup backup-json backup-verify backup-prune-dry-run backup-prune backup-status \
         restore restore-test dr-drill backup-offsite backup-offsite-dry-run \
         scheduler-status scheduler-run scheduler-logs \
-        health-watchdog-check health-watchdog-test-alert health-watchdog-logs \
+        integrity-check integrity-accept health-watchdog-check health-watchdog-test-alert health-watchdog-logs \
         maintenance-on maintenance-off maintenance-status \
         release-preflight release-plan release-apply \
         api-keys-status webhooks-status webhook-retry-failed \
@@ -137,6 +137,8 @@ help:
 	@echo "  make scheduler-status     read-only: every periodic job's cadence, last run and result"
 	@echo "  make scheduler-run JOB=x  run one periodic job now (e.g. JOB=backup)"
 	@echo "  make health-watchdog-check  one watchdog pass: DB, disks, network, scheduler/queues (sends nothing)"
+	@echo "  make integrity-check      read-only: project files changed since the last deploy"
+	@echo "  make integrity-accept     MUTATION: those changes are wanted, stop alerting on them"
 	@echo "  make health-watchdog-test-alert  send a test message to the infrastructure alert chat"
 	@echo "  make restore BACKUP=<id>  restore a backup -- disposable/new-DB by default; production overwrite"
 	@echo "                            requires ALLOW_DESTRUCTIVE_RESTORE=1 + explicit target -- CLI-only,"
@@ -783,6 +785,14 @@ scheduler-logs:
 # One pass of every check, printed; nothing is sent to Telegram (it does write the heartbeat row).
 health-watchdog-check:
 	docker compose exec -T health-watchdog php cron/health-watchdog.php --dry-run
+
+# Project files compared with the last deploy (docs/file-integrity.md).
+integrity-check:
+	docker compose exec -T health-watchdog php cron/file-integrity.php
+
+# The differences are wanted: stop reporting them.
+integrity-accept:
+	docker compose exec -T health-watchdog php cron/file-integrity.php --accept
 
 health-watchdog-test-alert:
 	docker compose exec -T health-watchdog php cron/health-watchdog.php --test-alert
