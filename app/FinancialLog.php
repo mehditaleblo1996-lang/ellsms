@@ -365,6 +365,7 @@ function financial_log_reference_labels(): array {
         'telegram_campaign' => 'ارسال با تلگرام',
         'telegram_lookup'   => 'بررسی شماره در تلگرام',
         'lba_send'          => 'ارسال پیام منطقه‌ای (LBA)',
+        'bale_send'         => 'ارسال با Bale',
         'autoreply'         => 'منشی پیامک',
         'ai_secretary'      => 'منشی هوشمند',
         'ai_usage'          => 'منشی هوشمند (هوش مصنوعی)',

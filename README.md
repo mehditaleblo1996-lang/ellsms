@@ -525,7 +525,7 @@ enabled, disabled, cancelled or refunded it, when and from which IP. No API rout
 ## Usage detail (ریز مصرف)
 
 **«مالی» → «ریز مصرف»** (`/billing/usage`, `public/usage.php`): what the credit was spent on in one Jalali
-month — SMS, Telegram, buying and renewing numbers, voice, AI, Bale — with counts, charges, refunds and
+month — SMS, Telegram, WhatsApp, buying and renewing numbers, voice, AI, Bale — with counts, charges, refunds and
 a daily chart, starting from zero each month, with the past months beside it. The second tab, «گردش
 حساب», lists every increase and decrease of the balance that month. Customers see their own; admins pick
 any account. Opens with the «تاریخچه مالی» menu. Migration `2027_01_10_usage_months.sql`; no API route.

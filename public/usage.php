@@ -139,9 +139,11 @@ require __DIR__ . '/../app/views/header.php';
 <section class="card">
   <h2>به تفکیک سرویس</h2>
   <?php
-  // SMS and numbers are always listed; Telegram also for an account that has the service.
+  // SMS and numbers are always listed; Telegram and WhatsApp also for an account that has the service.
   $shown = array_filter($services, static fn(string $k): bool => isset($month['services'][$k]) || in_array($k, ['sms', 'number'], true)
-      || ($k === 'telegram' && !$isAdmin && tg_menu_visible($me)), ARRAY_FILTER_USE_KEY);
+      || ($k === 'telegram' && !$isAdmin && tg_menu_visible($me))
+      // app/WhatsApp.php is on the staging branch; the guard can go once it is on main too.
+      || ($k === 'whatsapp' && !$isAdmin && function_exists('wa_menu_visible') && wa_menu_visible($me)), ARRAY_FILTER_USE_KEY);
   $positive = max(1, array_sum(array_map(static fn(array $s): int => max(0, $s['net']), $month['services'])));
   ?>
   <div class="us-services">

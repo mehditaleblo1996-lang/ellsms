@@ -27,12 +27,12 @@ Everything is read from the wallet ledger (`ellsms_wallet_transactions`), so it 
 | خرید و تمدید شماره | `number_purchase`, `number_renewal`, less `number_refund` |
 | پیام صوتی | `voice_message` (answered calls), `voice_tts` |
 | هوش مصنوعی | `ai_debit`; the SMS that carries the answer is under پیامک |
-| پیام‌رسان بله | sends whose ledger metadata has `channel = bale`. An API send that went partly through Bale is one charge and stays under پیامک |
-| واتس‌اپ | `sms_debit` with a `whatsapp…` reference type or `channel = whatsapp`. **No WhatsApp service exists yet**, so the row stays hidden until something is charged that way |
+| پیام‌رسان بله | Bale gateway sends (`bale_send`, less their `refund`) and sends whose ledger metadata has `channel = bale`. An API send that went partly through Bale is one charge and stays under پیامک |
+| واتس‌اپ | `whatsapp_campaign` (one row per message). Hidden where the WhatsApp service is not installed or not enabled for the account |
 
 - Each service opens to its sources (group sends, direct, API, scheduled, auto-reply, …) with count,
-  charged, refunded and net. SMS and numbers are always listed, Telegram also for accounts that have the
-  service, the rest once used.
+  charged, refunded and net. SMS and numbers are always listed, Telegram and WhatsApp also for accounts that
+  have the service, the rest once used.
 - Counts are of messages that were **charged**, not of SMS parts; free messages have no ledger row. LBA
   sends show «—»: the ledger does not say how many messages a charge covered.
 - A refund counts in the month it was paid back, so an old message can lower a later month.
@@ -53,7 +53,7 @@ ledger rows are per message, `USAGE_GROUPED_SENDS`. If past months already hold 
 Opening balance, added, taken, and the closing (or current) balance, then every movement, newest first,
 filtered by «همه / اضافه‌شده‌ها / کم‌شده‌ها», with a link to the month's statement and PDF.
 
-- A group send or Telegram campaign is one row, with only this month's part of a send that ran over
+- A group send, Telegram or WhatsApp campaign is one row, with only this month's part of a send that ran over
   midnight of the 1st, so the rows add up to the month's totals.
 - Returned reservations are not listed: a send first holds its worst-case cost and the unspent part
   comes back, which is not income. The row's «موجودی پس از آن» is the balance after that return. Money

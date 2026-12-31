@@ -20,7 +20,7 @@ require_once __DIR__ . '/Statement.php';
 /**
  * Service key => [label, icon, unit, colour]. The order is the display and stacking order; the colours
  * are a colour-blind-checked sequence for that order, so keep a service's colour when adding another.
- * A service nobody used is not shown (WhatsApp is listed for when it exists; nothing sends through it yet).
+ * A service the account neither has nor used in the month is not shown (public/usage.php).
  */
 function usage_services(): array {
     return [
@@ -80,13 +80,13 @@ function usage_sources(): array {
 function usage_source(string $type, string $referenceType, string $channel = ''): ?string {
     switch ($type) {
         case 'sms_debit':
-            if ($channel === 'bale') return 'bale';
-            if ($channel === 'whatsapp' || str_starts_with($referenceType, 'whatsapp')) return 'whatsapp';
+            if ($channel === 'bale' || $referenceType === 'bale_send') return 'bale';
+            if ($referenceType === 'whatsapp_campaign') return 'whatsapp';
             return isset(usage_sources()[$referenceType]) ? $referenceType : 'sms_other';
         case 'delivery_refund':
             return $referenceType === 'bulk_item' ? 'bulk_job' : 'sms_refund';
         case 'refund':
-            return $referenceType === 'api_dispatch' ? 'api_dispatch' : null;
+            return ['api_dispatch' => 'api_dispatch', 'bale_send' => 'bale'][$referenceType] ?? null;
         case 'ai_debit':
             return 'ai_usage';
         case 'number_purchase':
@@ -113,11 +113,12 @@ function usage_month(int $userId, int $jy, int $jm): array {
     $offset = (new DateTimeImmutable($range['from'] . ' +14 days', new DateTimeZone('Asia/Tehran')))->getOffset();
     $firstDay = (new DateTimeImmutable($range['from']))->getTimestamp();
     // The per-message rows of bulk and Telegram sends say nothing in metadata, and are most of the ledger.
-    $plain = "reference_type IN ('bulk_job','telegram_campaign','telegram_lookup','line_optout') OR metadata IS NULL OR metadata = '[]' OR NOT JSON_VALID(metadata)";
+    $plain = "reference_type IN ('bulk_job','telegram_campaign','telegram_lookup','whatsapp_campaign','line_optout') OR metadata IS NULL OR metadata = '[]' OR NOT JSON_VALID(metadata)";
     $st = db()->prepare("SELECT DATE(created_at + INTERVAL ? SECOND) d, type, reference_type,
                CASE WHEN {$plain} THEN '' ELSE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.channel')), '') END channel,
                SUM(CASE WHEN amount >= 0 THEN 0 WHEN {$plain} THEN 1
-                        ELSE CAST(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.sent')), JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.answered')), '1') AS SIGNED) END) n,
+                        ELSE CAST(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.sent')), JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.answered')),
+                                      JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.messages')), '1') AS SIGNED) END) n,
                SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END) amount_out,
                SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) amount_in
         FROM ellsms_wallet_transactions
@@ -258,7 +259,7 @@ function usage_movements_where(int $userId, array $range, string $direction): ar
  * Sends charged with one ledger row per message, shown as one row each: ledger reference_type => what
  * the messages are called. (Refunds of single messages are not here: each is its own movement.)
  */
-const USAGE_GROUPED_SENDS = ['bulk_job' => 'پیامک', 'telegram_campaign' => 'پیام تلگرام', 'telegram_lookup' => 'شماره‌ی بررسی‌شده'];
+const USAGE_GROUPED_SENDS = ['bulk_job' => 'پیامک', 'telegram_campaign' => 'پیام تلگرام', 'telegram_lookup' => 'شماره‌ی بررسی‌شده', 'whatsapp_campaign' => 'پیام واتس‌اپ'];
 
 /** SQL: whether ledger row t belongs to one of USAGE_GROUPED_SENDS. */
 function usage_grouped_sql(): string {

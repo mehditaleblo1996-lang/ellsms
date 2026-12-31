@@ -48,7 +48,7 @@ final class UsageReportTest extends IntegrationTestCase
         $this->tx('sms_debit', -800, 1482900, '2001-02-22 10:00:00', 'telegram_campaign', '9', []);
         $this->tx('sms_debit', -800, 1482900, '2001-02-22 10:00:00', 'telegram_campaign', '9', []);
         $this->tx('sms_debit', -100, 1482900, '2001-02-22 10:05:00', 'telegram_lookup', '3', []);
-        $this->tx('sms_debit', -600, 1482300, '2001-02-23 10:00:00', 'direct_send', 'b1', ['sent' => 2, 'channel' => 'bale']);
+        $this->tx('sms_debit', -600, 1482300, '2001-02-23 10:00:00', 'bale_send', 'b1', ['messages' => 2, 'channel' => 'bale']);
         $this->tx('sms_debit', -9000, 1473300, '2001-02-24 10:00:00', 'voice_message', '4', ['answered' => 3]);
         $this->tx('ai_debit', -400, 1472900, '2001-02-24 11:00:00', 'ai_usage', 'job:1', ['tokens' => 10]);
         $this->tx('number_purchase', -200000, 1272900, '2001-03-20 23:59:00', 'number_order', '8');         // the last day
@@ -88,6 +88,8 @@ final class UsageReportTest extends IntegrationTestCase
         $this->assertNull(usage_source('refund', 'invoice'));
         $this->assertSame('sms_other', usage_source('sms_debit', 'something_new'));
         $this->assertSame('whatsapp', usage_source('sms_debit', 'whatsapp_campaign'));
+        $this->assertSame('bale', usage_source('sms_debit', 'bale_send'));
+        $this->assertSame('bale', usage_source('refund', 'bale_send'));
         foreach (usage_sources() as $key => [$service]) $this->assertArrayHasKey($service, usage_services(), $key);
     }
 
