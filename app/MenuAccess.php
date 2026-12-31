@@ -45,8 +45,8 @@ function menu_catalog(): array {
         // Lines of one's own and the number shop (app/NumberShop.php).
         'my_numbers'    => ['شماره‌ها',             '📞', '/my-numbers.php',    ['my-numbers.php']],
         'invoices'      => ['فاکتورها',             '🧾', '/invoices.php',      ['invoices.php']],
-        // «صورت‌حساب ماهانه» (public/statement.php) is the same ledger by month, so it opens with this menu.
-        'financial_log' => ['تاریخچه مالی',         '📒', '/financial-log.php', ['financial-log.php', 'statement.php']],
+        // «صورت‌حساب ماهانه» (public/statement.php) and «ریز مصرف» (public/usage.php) are the same ledger by month, so they open with this menu.
+        'financial_log' => ['تاریخچه مالی',         '📒', '/financial-log.php', ['financial-log.php', 'statement.php', 'usage.php']],
         // Bale gateways (app/BaleGateways.php): closing it also closes the option on the send pages and the API.
         'bale'          => ['ارسال و گزارش Bale',   '💬', '/bale-report.php',  ['bale-report.php']],
         // Telegram user-account service (app/TelegramUser.php).
@@ -91,7 +91,7 @@ function menu_groups(): array {
         'whatsapp'     => ['واتس‌اپ',           ['whatsapp', 'whatsapp_send']],
         'reports'      => ['گزارش و دریافت',    ['reports', 'reports_bulk', 'status_report', 'sender_report', 'operator_reports', 'operator_reports_number', 'operator_reports_route', 'sent_count_report', 'inbox', 'received_count_report']],
         'contacts'     => ['مخاطبین',           ['contacts', 'blacklist', 'line_optouts']],
-        'finance'      => ['مالی',              ['my_tariff', 'buy_credit', 'my_numbers', 'reseller_packages', 'invoices', 'financial_log', 'statement', 'billing']],
+        'finance'      => ['مالی',              ['my_tariff', 'buy_credit', 'usage', 'my_numbers', 'reseller_packages', 'invoices', 'financial_log', 'statement', 'billing']],
         'integrations' => ['یکپارچه‌سازی',       ['api_keys', 'otp_templates', 'integrations', 'remote_db', 'webhooks', 'number_forwards']],
         'account'      => ['حساب و پشتیبانی',   ['reseller_panel', 'subaccounts', 'tickets']],
     ];

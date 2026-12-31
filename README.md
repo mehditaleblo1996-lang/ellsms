@@ -542,6 +542,15 @@ enabled, disabled, cancelled or refunded it, when and from which IP. No API rout
 
 **«مالی» → «تاریخچه مالی»** (`/financial-log.php`) lists every increase and decrease of the balance with the balance before and after, from the wallet ledger; admins see every account, and can charge or debit one with **«مدیریت اعتبار»** (opened from the «شارژ اعتبار» icon on each row of مدیریت → کاربران). A **bulk send is one row** («هزینه‌ی ارسال گروهی» — the sum of its per-message charges, with the balance before and after the send); the per-message charges stay in the ledger. Every charged bulk send is checked when it finishes or is cancelled (sent = charged = frozen prices, reservation released); a mismatch is flagged on its row and job page (admins), sent to the admins as a panel notification and to the support Telegram group. No API route. Migration `db/migrations/2026_11_17_bulk_billing_issues.sql`. See [`docs/financial-log.md`](docs/financial-log.md).
 
+## Usage detail (ریز مصرف)
+
+**«مالی» → «ریز مصرف»** (`/billing/usage`, `public/usage.php`): what the credit was spent on in one Jalali
+month — SMS, Telegram, WhatsApp, buying and renewing numbers, voice, AI, Bale — with counts, charges, refunds and
+a daily chart, starting from zero each month, with the past months beside it. The second tab, «گردش
+حساب», lists every increase and decrease of the balance that month. Customers see their own; admins pick
+any account. Opens with the «تاریخچه مالی» menu. Migration `2027_01_10_usage_months.sql`; no API route.
+See [`docs/usage.md`](docs/usage.md).
+
 ## Monthly statement (صورت‌حساب ماهانه)
 
 **«مالی» → «صورت‌حساب ماهانه»** (`/billing/statement`, `public/statement.php`): one Jalali month of an
@@ -1061,6 +1070,7 @@ updated in the same change** — see `CLAUDE.md`.
 [wallet-architecture](docs/wallet-architecture.md) ·
 [financial-log](docs/financial-log.md) ·
 [statement](docs/statement.md) ·
+[usage](docs/usage.md) ·
 [message-cost](docs/message-cost.md) ·
 [delivery-based-billing](docs/delivery-based-billing.md) ·
 [delivery-states](docs/delivery-states.md) ·
