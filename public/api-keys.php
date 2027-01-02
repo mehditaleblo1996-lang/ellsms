@@ -122,10 +122,10 @@ $impersonationNoticeAction = 'apikey.create';
 require __DIR__ . '/../app/views/impersonation_notice.php';
 ?>
 <?php if ($revealedSecret): ?>
-<div class="card" style="border:2px solid #c0392b">
+<div class="card" style="border:2px solid var(--err)">
   <h2>کلید API ساخته شد — <?= e($revealedSecret['label']) ?></h2>
-  <p style="color:#c0392b;font-weight:bold">این مقدار فقط همین یک‌بار نمایش داده می‌شود. آن را همین حالا در جای امنی ذخیره کنید — پس از ترک این صفحه دیگر قابل بازیابی نیست.</p>
-  <p class="api-key" style="background:#f6f7f9;padding:12px;border-radius:8px">
+  <p style="color:var(--err);font-weight:bold">این مقدار فقط همین یک‌بار نمایش داده می‌شود. آن را همین حالا در جای امنی ذخیره کنید — پس از ترک این صفحه دیگر قابل بازیابی نیست.</p>
+  <p class="api-key" style="background:var(--surface-2);padding:12px;border-radius:8px">
     <?= e($revealedSecret['raw_key']) ?>
   </p>
 </div>

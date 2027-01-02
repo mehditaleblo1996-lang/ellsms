@@ -18,12 +18,22 @@
      white, 5.3:1 on --tint); --blue is links and focus rings (4.9:1 on white). */
   --indigo: #076f7a;
   --blue:   #0a7d89;
+  /* The brand colour as a fill under white text. In the light theme it equals --indigo; the dark theme
+     (panel-dark.css) lightens --indigo for text and keeps this one for solid buttons. */
+  --brand-solid: #076f7a;
+  --solid: var(--brand-solid);
+  --solid-hover: color-mix(in srgb, var(--brand-solid) 82%, #000);
   --ink:    #0b1023;
   --muted:  #5c657d; /* ≥4.5:1 on --card, --canvas, --tint and --line (was #666f87: 4.46 on --tint) */
   --line:   #e1ebec;
   --canvas: #f4f8f9;
   --tint:   #e8f6f7;
   --card:   #ffffff;
+  --surface-2: #f3f7f8;  /* quiet fill inside a card: table heads, tracks, tab bars */
+  --ink-2:  #37464d;     /* secondary text and menu items */
+  --ink-3:  #66757c;     /* icons and placeholders */
+  --field-line: #d3dde0; /* borders of form controls */
+  --skel:   #e9eff1;
   --ok:     #157347;  --ok-bg:   #e7f8ef;
   --warn:   #b45309;  --warn-bg: #fdf3e3;
   --err:    #c0223a;  --err-bg:  #fdeaee;

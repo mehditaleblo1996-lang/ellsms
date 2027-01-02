@@ -15,7 +15,7 @@
 .snd-views { display: inline-flex; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); max-inline-size: 100%; }
 .panel .snd-views a { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 10px; color: var(--muted); font-size: var(--fs-base); font-weight: 600; }
 .panel .snd-views a:hover { background: var(--tint); color: var(--ink); }
-.panel .snd-views a.is-on { background: var(--indigo); color: #fff; }
+.panel .snd-views a.is-on { background: var(--solid); color: #fff; }
 
 .snd-ranges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-inline-start: auto; }
 .panel .snd-ranges a { padding: 6px 12px; border-radius: 999px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
@@ -46,7 +46,7 @@
 .snd-names { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 
 /* Icon tiles */
-.snd-mark { display: inline-grid; place-items: center; flex: none; padding: 7px; min-inline-size: 44px; min-block-size: 44px; box-sizing: border-box; border-radius: 12px; background: #fff; color: var(--op, var(--gw)); box-shadow: 0 0 0 1px var(--line); }
+.snd-mark { display: inline-grid; place-items: center; flex: none; padding: 7px; min-inline-size: 44px; min-block-size: 44px; box-sizing: border-box; border-radius: 12px; background: var(--card); color: var(--op, var(--gw)); box-shadow: 0 0 0 1px var(--line); }
 .snd-mark .op-logo { max-inline-size: 34px; object-fit: contain; }
 .snd-gw-0 { --gw: #076f7a; } .snd-gw-1 { --gw: #4a32e8; } .snd-gw-2 { --gw: #b45309; } .snd-gw-3 { --gw: #9d174d; } .snd-gw-none { --gw: var(--muted); }
 .snd-gw-card .snd-mark { background: color-mix(in srgb, var(--gw, #fff) 10%, #fff); box-shadow: none; }
@@ -63,7 +63,7 @@
 .snd-statuses dd { margin: 0; font-family: var(--font-num); font-weight: 600; }
 .snd-gw-ops { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 12px; margin: auto 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); font-size: var(--fs-xs); font-weight: 600; }
 .snd-gw-ops li { display: inline-flex; align-items: center; gap: 5px; }
-.snd-gw-ops .snd-mark, .snd-th-op .snd-mark { padding: 3px; min-inline-size: 24px; min-block-size: 24px; border-radius: 7px; background: #fff; box-shadow: none; }
+.snd-gw-ops .snd-mark, .snd-th-op .snd-mark { padding: 3px; min-inline-size: 24px; min-block-size: 24px; border-radius: 7px; background: var(--card); box-shadow: none; }
 .snd-gw-ops .op-logo, .snd-th-op .op-logo { max-inline-size: 22px; }
 
 /* Tables */

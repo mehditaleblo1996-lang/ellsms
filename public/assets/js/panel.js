@@ -44,7 +44,21 @@
       if (restoreFocus) toggle.focus({ preventScroll: true });
     }
   }
-  toggle.addEventListener('click', function () { setOpen(!sidebar.classList.contains('is-open'), true); });
+  // Phones and tablets: the button opens the drawer. Desktop: it folds the sidebar away, and the choice
+  // is kept (app/views/panel_theme.php applies it before the page is painted).
+  var root = document.documentElement;
+  function syncToggle() {
+    if (!mobile.matches) toggle.setAttribute('aria-expanded', String(!root.classList.contains('nav-collapsed')));
+  }
+  toggle.addEventListener('click', function () {
+    if (mobile.matches) { setOpen(!sidebar.classList.contains('is-open'), true); return; }
+    var collapsed = root.classList.toggle('nav-collapsed');
+    try { localStorage.setItem('ellsms.navCollapsed', collapsed ? '1' : '0'); } catch (_) {}
+    syncToggle();
+  });
+  document.querySelectorAll('[data-open-menu]').forEach(function (button) {
+    button.addEventListener('click', function () { setOpen(true, true); });
+  });
   closeButton.addEventListener('click', function () { setOpen(false, true); });
   backdrop.addEventListener('click', function () { setOpen(false, true); });
   sidebar.querySelectorAll('a').forEach(function (link) {
@@ -64,8 +78,10 @@
   mobile.addEventListener('change', function () {
     var focusWasInside = sidebar.contains(document.activeElement);
     setOpen(false, mobile.matches && focusWasInside);
+    syncToggle();
   });
   setOpen(false, false);
+  syncToggle();
 
   // Persian/Arabic forms of ی and ک, and optional spaces, should find the same menu.
   function normalize(value) {

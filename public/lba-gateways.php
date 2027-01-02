@@ -92,7 +92,7 @@ require __DIR__ . '/../app/views/header.php';
   <p class="hint">
     پیش‌نیاز پیشگام رایان: آی‌پی عمومی این سرور باید در پنل پیشگام رایان (کاربران ← آی‌پی‌های امن، با تیک «استفاده برای ساخت توکن») ثبت و
     تأیید شود، سپس توکن با دسترسی «ارسال پیام» ساخته و تأیید شود. آی‌پی خارج از ایران و آی‌پی خصوصی پذیرفته نمی‌شود.
-    <?php if (lba_secret_key() === null): ?><br><b style="color:var(--danger,#b00)">SMS_GATEWAY_MASTER_KEY تنظیم نشده است؛ تا تنظیم نشود توکن ذخیره نمی‌شود.</b><?php endif; ?>
+    <?php if (lba_secret_key() === null): ?><br><b style="color:var(--err)">SMS_GATEWAY_MASTER_KEY تنظیم نشده است؛ تا تنظیم نشود توکن ذخیره نمی‌شود.</b><?php endif; ?>
   </p>
   <div class="table-wrap">
   <table>
@@ -103,7 +103,7 @@ require __DIR__ . '/../app/views/header.php';
         <td><?= e($g['name']) ?></td>
         <td><?php if ($reason === null): ?><span class="badge badge-ok">آماده</span><?php else: ?><span class="badge badge-off"><?= e($g['status'] === 'archived' ? 'بایگانی' : ((int)$g['enabled'] ? 'ناقص' : 'غیرفعال')) ?></span> <span class="muted"><?= e($reason) ?></span><?php endif; ?></td>
         <td class="num"><?= $g['price_fa_part'] !== null ? to_persian_digits(number_format((int)$g['price_fa_part'])) : '—' ?> / <?= $g['price_en_part'] !== null ? to_persian_digits(number_format((int)$g['price_en_part'])) : '—' ?> ریال</td>
-        <td><?= $s['token'] ? 'ذخیره شده' : '<span style="color:var(--danger,#b00)">ندارد</span>' ?></td>
+        <td><?= $s['token'] ? 'ذخیره شده' : '<span style="color:var(--err)">ندارد</span>' ?></td>
         <td class="num"><?= to_persian_digits((string)($numbersPerGateway[(int)$g['id']] ?? 0)) ?></td>
         <td><?php if ($g['last_test_at']): ?><?= (int)$g['last_test_ok'] ? '✓' : '✗' ?> <span class="muted"><?= jdate_from_utc((string)$g['last_test_at']) ?> — <?= e((string)$g['last_test_message']) ?></span><?php else: ?>—<?php endif; ?></td>
         <td style="white-space:nowrap">
@@ -184,7 +184,7 @@ require __DIR__ . '/../app/views/header.php';
             </select>
             <noscript><button class="btn btn-sm">اعمال</button></noscript>
           </form>
-          <?php if ($pinned > 0 && ($reason = lba_gateway_unusable_reason($gatewaysById[$pinned] ?? null)) !== null): ?><div class="muted" style="color:var(--danger,#b00)">⚠ <?= e($reason) ?></div><?php endif; ?>
+          <?php if ($pinned > 0 && ($reason = lba_gateway_unusable_reason($gatewaysById[$pinned] ?? null)) !== null): ?><div class="muted" style="color:var(--err)">⚠ <?= e($reason) ?></div><?php endif; ?>
         </td>
       </tr>
     <?php endforeach; ?>

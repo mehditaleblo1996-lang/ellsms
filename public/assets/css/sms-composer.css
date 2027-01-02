@@ -18,7 +18,7 @@
 
 .composer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 14px; }
 .composer-tools label.check { margin: 0; font-weight: 500; }
-.composer-emoji { padding: 8px 10px 10px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.composer-emoji { padding: 8px 10px 10px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .composer-emoji-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .composer-emoji-tab { border: 0; background: none; font-size: 20px; line-height: 1; padding: 6px 8px; border-radius: 8px; cursor: pointer; opacity: .55; }
 .composer-emoji-tab:hover { opacity: 1; background: rgba(0,0,0,.05); }
@@ -39,7 +39,7 @@
 
 /* Segment meter */
 .composer-meter { margin: -4px 0 14px; }
-.meter-track { block-size: 6px; border-radius: 999px; background: #eceef6; overflow: hidden; }
+.meter-track { block-size: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .meter-fill { display: block; block-size: 100%; inline-size: 0; border-radius: inherit; background: var(--indigo); transition: inline-size 180ms var(--panel-ease, ease); }
 .composer-meter.is-multi .meter-fill { background: var(--blue); }
 .composer-meter.is-full .meter-fill { background: var(--warn); }
@@ -58,19 +58,19 @@
 .composer-chip.is-err { background: var(--err-bg); color: var(--err); }
 .composer-chip.is-warn { background: var(--warn-bg); color: var(--warn); }
 .composer-chip.is-extra { background: var(--tint); color: var(--indigo); }
-.composer-chip.is-idle { background: #eef0f5; color: var(--muted); font-weight: 500; }
+.composer-chip.is-idle { background: var(--surface-2); color: var(--muted); font-weight: 500; }
 .composer-dest-actions { display: flex; gap: 6px; }
 .composer-invalid { margin: -4px 0 14px; font-size: 13px; }
 .composer-invalid summary { cursor: pointer; color: var(--err); font-weight: 600; min-block-size: 32px; }
 .composer-invalid ul { margin: 6px 0 0; padding: 8px 12px; list-style: none; max-block-size: 160px; overflow: auto; border-radius: 10px; background: var(--err-bg); direction: ltr; text-align: left; font-family: var(--font-mono); font-size: 13px; }
 
-.composer-tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 12px; background: #eef0f5; }
+.composer-tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 12px; background: var(--surface-2); }
 .panel .composer-tabs .btn { background: transparent; border: 0; box-shadow: none; color: var(--muted); }
-.panel .composer-tabs .btn[aria-pressed="true"] { background: #fff; color: var(--indigo); box-shadow: 0 1px 4px rgb(24 35 69 / 10%); }
+.panel .composer-tabs .btn[aria-pressed="true"] { background: var(--card); color: var(--indigo); box-shadow: 0 1px 4px rgb(24 35 69 / 10%); }
 
 /* Send-mode cards */
 .composer-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
-.panel .composer-mode { position: relative; display: block; margin: 0; padding: 14px 14px 12px; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; cursor: pointer; transition: border-color 160ms, background-color 160ms; }
+.panel .composer-mode { position: relative; display: block; margin: 0; padding: 14px 14px 12px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--card); cursor: pointer; transition: border-color 160ms, background-color 160ms; }
 .composer-mode input { position: absolute; inset-block-start: 14px; inset-inline-end: 14px; inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--indigo); }
 .composer-mode strong { display: block; padding-inline-end: 26px; font-size: 15px; }
 .composer-mode span { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.7; }
@@ -100,13 +100,13 @@
 .phone-day { align-self: center; margin-bottom: 8px; padding: 1px 10px; border-radius: 999px; background: #e4e6f0; color: #5d6680; font-size: 11px; }
 .phone-bubble {
   max-inline-size: 88%; padding: 9px 13px; border-radius: 18px; border-end-start-radius: 6px;
-  background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgb(20 24 51 / 8%);
+  background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgb(20 24 51 / 8%);
   font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start;
 }
 .phone-bubble.is-empty { color: #8a92a8; font-style: italic; background: transparent; box-shadow: none; border: 1.5px dashed #cfd3e2; }
 .phone-link { color: var(--blue); text-decoration: underline; }
 .phone-meta { padding-inline-start: 6px; color: #8a92a8; font-size: 11px; }
-.phone-bar { flex: none; margin: 0 10px 10px; padding: 8px 14px; border-radius: 999px; background: #fff; color: #a0a7ba; font-size: 12px; }
+.phone-bar { flex: none; margin: 0 10px 10px; padding: 8px 14px; border-radius: 999px; background: var(--card); color: #a0a7ba; font-size: 12px; }
 
 /* Live summary */
 .composer-summary h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

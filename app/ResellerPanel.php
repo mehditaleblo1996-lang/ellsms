@@ -626,7 +626,7 @@ function brand_color_style(array $brand): string {
     if (!preg_match('/^#[0-9a-f]{6}$/', $color)) return '';
     // --login-brand (+ its text and hover colours) recolours the sign-in pages
     // (public/assets/css/login.css, .login-body), which otherwise use the platform's turquoise.
-    return '<style>:root{--indigo:' . $color . ';--blue:' . $color . ';--lp-accent:' . $color
+    return '<style>:root{--indigo:' . $color . ';--blue:' . $color . ';--brand-solid:' . $color . ';--lp-accent:' . $color
         . ';--login-brand:' . $color . ';--login-on-brand:#fff;--login-brand-hover:color-mix(in srgb,' . $color . ' 82%,#000)}</style>';
 }
 

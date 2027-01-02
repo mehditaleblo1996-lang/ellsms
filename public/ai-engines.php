@@ -308,8 +308,8 @@ $sourceLabels = ['custom' => 'مدل‌های اختصاصی همین حساب',
                  'platform' => 'مدل پیش‌فرض سامانه', 'none' => 'هیچ مدلی'];
 $statusBadge = static function (string $status): string {
     return match ($status) {
-        'healthy'   => '<strong style="color:#15803d">سالم</strong>',
-        'unhealthy' => '<strong style="color:#b91c1c">ناموفق</strong>',
+        'healthy'   => '<strong style="color:var(--ok)">سالم</strong>',
+        'unhealthy' => '<strong style="color:var(--err)">ناموفق</strong>',
         default     => '<span class="muted">تست نشده</span>',
     };
 };
@@ -541,7 +541,7 @@ require __DIR__ . '/../app/views/header.php';
       <tr>
         <td>
           <span class="mono"><?= e($m['external_model_id']) ?></span>
-          <br><?= $m['status'] === 'active' ? '<strong style="color:#15803d">فعال</strong>' : '<span class="muted">غیرفعال</span>' ?>
+          <br><?= $m['status'] === 'active' ? '<strong style="color:var(--ok)">فعال</strong>' : '<span class="muted">غیرفعال</span>' ?>
           <?php if ($m['missing_since']): ?><br><span class="badge" title="<?= e((string)$m['missing_since']) ?>">دیگر فهرست نمی‌شود</span><?php endif; ?>
           <?php if ($m['source'] === 'manual'): ?><span class="muted"> · دستی</span><?php endif; ?>
           <form method="post" id="<?= $f ?>">
@@ -562,7 +562,7 @@ require __DIR__ . '/../app/views/header.php';
         <td><button form="<?= $f ?>" class="btn">ذخیره</button></td>
         <td>
           <?php if ($m['last_tested_at']): ?>
-            <?= $m['last_test_ok'] ? '<strong style="color:#15803d">موفق</strong>' : '<strong style="color:#b91c1c">ناموفق</strong>' ?>
+            <?= $m['last_test_ok'] ? '<strong style="color:var(--ok)">موفق</strong>' : '<strong style="color:var(--err)">ناموفق</strong>' ?>
             <?php if ($m['last_latency_ms'] !== null): ?><span class="muted ltr"><?= (int)$m['last_latency_ms'] ?> ms</span><?php endif; ?>
             <?php if (!$m['last_test_ok'] && $m['last_error_code']): ?><br><span class="muted"><?= e(ai_error_label((string)$m['last_error_code'])) ?></span><?php endif; ?>
           <?php else: ?><span class="muted">—</span><?php endif; ?>
@@ -609,7 +609,7 @@ $num = static fn($v): string => $v === null ? '' : rtrim(rtrim((string)$v, '0'),
 <div class="card">
   <h2>موجودی حساب ارائه‌دهنده</h2>
   <?php if ($bal['exhausted_at'] !== null): ?>
-    <p><strong style="color:#7f1d1d">ارائه‌دهنده از <?= jdate((string)$bal['exhausted_at']) ?> درخواست‌ها را به دلیل نبود اعتبار رد می‌کند.</strong>
+    <p><strong style="color:var(--err)">ارائه‌دهنده از <?= jdate((string)$bal['exhausted_at']) ?> درخواست‌ها را به دلیل نبود اعتبار رد می‌کند.</strong>
       <?php if ($bal['exhausted_message']): ?><br><span class="muted"><?= e((string)$bal['exhausted_message']) ?></span><?php endif; ?>
       <br><span class="muted">بعد از شارژ، آن را در فرم زیر ثبت کنید، یا «تست» یک مدل را بزنید و بعد «بررسی الان» تا وضعیت پاک شود.</span></p>
   <?php endif; ?>
@@ -704,7 +704,7 @@ $num = static fn($v): string => $v === null ? '' : rtrim(rtrim((string)$v, '0'),
         <td><?= jdate((string)$r['created_at']) ?></td>
         <td><?= ['connection' => 'تست اتصال', 'discovery' => 'تشخیص مدل‌ها', 'model' => 'تست مدل', 'playground' => 'چت آزمایشی'][$r['kind']] ?? e($r['kind']) ?></td>
         <td class="mono"><?= e((string)($r['external_model_id'] ?? '—')) ?></td>
-        <td><?= $r['ok'] ? '<strong style="color:#15803d">موفق</strong>' : '<strong style="color:#b91c1c">ناموفق</strong>' ?></td>
+        <td><?= $r['ok'] ? '<strong style="color:var(--ok)">موفق</strong>' : '<strong style="color:var(--err)">ناموفق</strong>' ?></td>
         <td class="ltr"><?= $r['latency_ms'] !== null ? (int)$r['latency_ms'] . ' ms' : '—' ?></td>
         <td class="ltr"><?= $r['input_tokens'] !== null || $r['output_tokens'] !== null ? (int)$r['input_tokens'] . ' / ' . (int)$r['output_tokens'] : '—' ?></td>
         <td><?= $r['ok'] ? ($r['discovered_count'] !== null ? (int)$r['discovered_count'] . ' مدل' : '') : e((string)$r['error_message']) ?></td>
@@ -932,7 +932,7 @@ $num = static fn($v): string => $v === null ? '' : rtrim(rtrim((string)$v, '0'),
         <td class="mono"><?= number_format($u['answers']) ?></td>
         <td class="mono"><?= number_format($u['tokens']) ?></td>
         <td class="mono"><?= number_format($u['revenue']) ?></td>
-        <td class="mono"><?= $u['unpaid'] > 0 ? '<strong style="color:#b91c1c">' . number_format($u['unpaid']) . '</strong>' : '۰' ?></td>
+        <td class="mono"><?= $u['unpaid'] > 0 ? '<strong style="color:var(--err)">' . number_format($u['unpaid']) . '</strong>' : '۰' ?></td>
         <td class="mono"><?= e(number_format($u['purchase_cost'], 4) . ' ' . ($u['currency'] ?? '')) ?><?= $buyRial !== null ? '<br>≈ ' . number_format($buyRial) . ' ریال' : '' ?></td>
         <td class="mono"><?= $buyRial !== null ? number_format($u['revenue'] - $buyRial) : '—' ?></td>
       </tr>
@@ -984,11 +984,11 @@ $num = static fn($v): string => $v === null ? '' : rtrim(rtrim((string)$v, '0'),
   <?php if ($playgroundResult['note']): ?><p class="muted"><?= e($playgroundResult['note']) ?></p><?php endif; ?>
   <?php if ($playgroundResult['ok']): ?>
     <?php if (!empty($playgroundResult['truncated'])): ?>
-      <p style="color:#b45309"><strong>پاسخ ناقص است:</strong> مدل به سقف «حداکثر توکن خروجی» رسید و پاسخ نیمه‌کاره قطع شد.
+      <p style="color:var(--warn)"><strong>پاسخ ناقص است:</strong> مدل به سقف «حداکثر توکن خروجی» رسید و پاسخ نیمه‌کاره قطع شد.
         مدل‌های استدلالی (مثل نسخه‌های <span class="ltr">thinking</span>) بیشتر این بودجه را پیش از نوشتن پاسخ صرف استدلال پنهان می‌کنند؛
         حداکثر توکن خروجی را بیشتر کنید (مثلاً ۱۵۰۰ یا بیشتر).</p>
     <?php endif; ?>
-    <div style="white-space:pre-wrap;border:1px solid var(--border, #ddd);border-radius:8px;padding:12px"><?= e($playgroundResult['text']) ?></div>
+    <div style="white-space:pre-wrap;border:1px solid var(--line);border-radius:8px;padding:12px"><?= e($playgroundResult['text']) ?></div>
     <p class="muted">
       زمان پاسخ: <span class="ltr"><?= (int)$playgroundResult['latency_ms'] ?> ms</span> ·
       توکن ورودی/خروجی: <span class="ltr"><?= $playgroundResult['input_tokens'] ?? '—' ?> / <?= $playgroundResult['output_tokens'] ?? '—' ?></span>
@@ -999,7 +999,7 @@ $num = static fn($v): string => $v === null ? '' : rtrim(rtrim((string)$v, '0'),
       (≈ <?= sms_parts($playgroundResult['text']) ?> پارت پیامک)
     </p>
   <?php else: ?>
-    <p><strong style="color:#b91c1c">ناموفق:</strong> <?= e($playgroundResult['message']) ?></p>
+    <p><strong style="color:var(--err)">ناموفق:</strong> <?= e($playgroundResult['message']) ?></p>
   <?php endif; ?>
 </div>
 <?php endif; ?>

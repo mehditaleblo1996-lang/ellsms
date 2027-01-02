@@ -1,0 +1,143 @@
+/* Dark theme of the authenticated panel (app/views/panel_theme.php puts data-theme="dark" on <html>).
+   It redefines the tokens of style.css / panel.css; the rules after them cover only what is not built
+   from tokens. Loaded last, for screens only: a printed page is always light.
+   --indigo becomes a light tint of the brand for text, icons and borders; --solid stays the brand
+   colour itself for fills under white text, so a reseller's own colour works here too. */
+html[data-theme=dark], html[data-theme=dark] .panel {
+  color-scheme: dark;
+  --indigo: color-mix(in oklab, var(--brand-solid) 42%, #c9f7fa);
+  --blue: var(--indigo);
+  --solid: color-mix(in oklab, var(--brand-solid) 94%, #fff);
+  --solid-hover: color-mix(in oklab, var(--brand-solid) 82%, #fff);
+  --accent-hover: color-mix(in srgb, var(--indigo) 80%, #fff);
+  --grad: linear-gradient(120deg, var(--brand-solid), var(--solid));
+  --ink: #e9f0f1; --ink-2: #c5d1d4; --ink-3: #8fa1a6; --muted: #9dafb4;
+  --canvas: #0e1517; --card: #151e21; --surface-2: #1d282b; --line: #273438; --field-line: #3a4a4f; --skel: #223034;
+  --tint: color-mix(in srgb, var(--brand-solid) 30%, var(--card));
+  --accent-50: color-mix(in srgb, var(--brand-solid) 14%, var(--card));
+  --accent-100: color-mix(in srgb, var(--brand-solid) 30%, var(--card));
+  --accent-200: color-mix(in srgb, var(--brand-solid) 48%, var(--card));
+  --accent-300: color-mix(in srgb, var(--brand-solid) 70%, var(--card));
+  --ok: #6ad7a0; --ok-bg: #14322a; --warn: #f0b762; --warn-bg: #37290f; --err: #ff95a3; --err-bg: #3d1c25;
+  --panel-shadow: none;
+  --panel-shadow-lift: 0 12px 30px rgb(0 0 0 / 38%);
+  --chart-ok: color-mix(in oklab, var(--brand-solid) 76%, #c9f7fa); --chart-wait: #3f6a71; --chart-bad: #e0596f;
+}
+html[data-theme=dark] { background: #0e1517; }
+html[data-theme=dark] body.panel { color: var(--ink); }
+
+/* Fields */
+[data-theme=dark] .panel :where(input:not([type=checkbox], [type=radio], [type=hidden], [type=file], [type=range], [type=color]), select, textarea) { background-color: #111a1c; border-color: var(--field-line); color: var(--ink); }
+[data-theme=dark] .panel :is(input, select, textarea):disabled, [data-theme=dark] .panel input[readonly] { background-color: var(--surface-2); color: var(--muted); }
+[data-theme=dark] .panel :is(select option, select optgroup) { background-color: var(--card); color: var(--ink); }
+[data-theme=dark] .panel :is(.nav-search, .palette-head, .csel-search) input { background-color: transparent; }
+[data-theme=dark] .panel :is(.jdate, .jtime) select { background-color: transparent; }
+[data-theme=dark] .panel .btn { background-color: var(--surface-2); border-color: var(--field-line); color: var(--ink); }
+[data-theme=dark] .panel .btn-primary { background: var(--solid); color: #fff; }
+[data-theme=dark] .panel .btn-primary:hover { background: var(--solid-hover); }
+[data-theme=dark] .panel .btn-danger { background: var(--err-bg); color: var(--err); }
+[data-theme=dark] .panel .btn:hover { filter: none; }
+
+[data-theme=dark] .panel .segmented input[type=radio]:checked + label { background: var(--solid); color: #fff; }
+
+/* White text on a status colour needs the deep shade, not the light one used for text. */
+[data-theme=dark] .panel :is(.topbar-logout, .notification-button strong, .ns-count) { background: #b32c43; }
+[data-theme=dark] .panel .topbar-logout:hover { background: #c93a52; }
+[data-theme=dark] .panel :is(.badge-admin, .ticket-msg.is-admin, .snd-tip, .sr-tip) { background: #33454a; color: #fff; }
+[data-theme=dark] .panel :is(.dash-tip, .us-tip) { background: #2b3a3f; }
+[data-theme=dark] .panel .tabs-nav button[aria-selected=true] { background: var(--solid); color: #fff; }
+[data-theme=dark] .panel .dash-progress-bad { background: #e0596f; }
+[data-theme=dark] .panel .dash-stats .is-sent { --tone: #7db6ef; }
+[data-theme=dark] .panel .dash-stats .is-ok { --tone: #5fd09a; }
+[data-theme=dark] .panel .dash-stats .is-bad { --tone: #f58496; }
+[data-theme=dark] .panel .dash-stats .is-queue { --tone: #eeb45c; }
+
+[data-theme=dark] .panel .menu-toggle { background: var(--card); border-color: var(--line); }
+[data-theme=dark] .panel .menu-toggle span { background: var(--ink); }
+
+/* Credit box, toasts, file zones */
+[data-theme=dark] .panel .topbar-credit.is-low { border-color: #6b2f3c; }
+[data-theme=dark] .panel .topbar-credit.is-low .topbar-credit-icon { background: #5a2733; }
+[data-theme=dark] .panel .topbar-credit.is-warn { border-color: #66501f; }
+[data-theme=dark] .panel .topbar-credit.is-warn .topbar-credit-icon { background: #554118; }
+[data-theme=dark] .panel .toast-stack .flash { border-color: #28604a; }
+[data-theme=dark] .panel .flash-close:hover { background: rgb(255 255 255 / 10%); }
+[data-theme=dark] .panel .fdrop.has-file { border-color: #28604a; background: #142823; }
+[data-theme=dark] .panel .fdrop-clear { border-color: #6b2f3c; color: var(--err); }
+[data-theme=dark] .panel .fdrop-clear:hover { background: var(--err-bg); }
+
+/* A logo drawn for white paper keeps a light plate. */
+[data-theme=dark] .panel .brand img { padding: 8px 12px; border-radius: 12px; background: #eef4f5; box-sizing: border-box; }
+[data-theme=dark] .panel :is(.snd-mark, .panel-footer img, .panel-footer svg) { background: #eef4f5; border-radius: 8px; }
+
+/* Customer and order marks */
+[data-theme=dark] .panel :is(.badge-vip, .ns-badge-star, .ns-featured) { background: #3f3212; color: #f3cf6b; border-color: #7a611f; }
+[data-theme=dark] .panel tr.row-vip > :is(td, th) { background: #262312; }
+[data-theme=dark] .panel tr.row-vip:hover > :is(td, th) { background: #322d15; }
+[data-theme=dark] .panel .badge-not-delivered { background: var(--warn-bg); color: var(--warn); }
+[data-theme=dark] .panel :is(.ns-row-pending, .ns-line.is-soon, .uh-setting-vip.is-on) { background: #262312; }
+[data-theme=dark] .panel .ns-line.is-expired { background: #2b1a1f; }
+[data-theme=dark] .panel .ns-card.is-featured { border-color: #7a611f; background: linear-gradient(180deg, #2c2714 0, var(--card) 120px); }
+[data-theme=dark] .panel .ns-stat.is-alert { border-color: #66501f; }
+
+/* Reports */
+[data-theme=dark] .panel .req-type-onetomany { background: #282a4a; color: #b9bcff; }
+[data-theme=dark] .panel .req-type-schedule { background: #33274a; color: #d3b8ff; }
+[data-theme=dark] .panel .req-chip-delivered { background: #17314a; color: #9fd0fb; }
+[data-theme=dark] .panel .detail-timeline li::before { box-shadow: 0 0 0 3px var(--card); }
+[data-theme=dark] .panel .snd-op-mci { --op: #27b0d1; --op-bg: #12323c; --op-ink: #8adcf0; }
+[data-theme=dark] .panel .snd-op-mtn { --op: #e0aa1e; --op-bg: #37290f; --op-ink: #f3cf6b; }
+[data-theme=dark] .panel .snd-op-rightel { --op: #d655b4; --op-bg: #3a1a33; --op-ink: #f3a5de; }
+[data-theme=dark] .panel .snd-op-other { --op: #8592ec; --op-bg: #24294a; --op-ink: #bcc4ff; }
+[data-theme=dark] .panel .snd-sharebar { background: color-mix(in srgb, var(--op) 22%, var(--card)); }
+[data-theme=dark] .panel .snd-gw-0 { --gw: #4fc3cf; }
+[data-theme=dark] .panel .snd-gw-1 { --gw: #a79bff; }
+[data-theme=dark] .panel .snd-gw-2 { --gw: #f0b762; }
+[data-theme=dark] .panel .snd-gw-3 { --gw: #f39ac0; }
+[data-theme=dark] .panel .sr-c-delivered      { --sr-tint: #14261f; --sr-tint-2: #1a3a2c; --sr-ink: #7be0aa; }
+[data-theme=dark] .panel .sr-c-telecom        { --sr-tint: #152233; --sr-tint-2: #1b3253; --sr-ink: #9cc4ff; }
+[data-theme=dark] .panel .sr-c-not_delivered  { --sr-tint: #2a181b; --sr-tint-2: #472228; --sr-ink: #ffa0a0; }
+[data-theme=dark] .panel .sr-c-blacklist      { --sr-tint: #1c2428; --sr-tint-2: #2b363c; --sr-ink: #c3ced6; }
+[data-theme=dark] .panel .sr-c-not_telecom    { --sr-tint: #1d1e36; --sr-tint-2: #2c2d55; --sr-ink: #b9bbff; }
+[data-theme=dark] .panel .sr-c-invalid_sender { --sr-tint: #2a2212; --sr-tint-2: #443515; --sr-ink: #f7c566; }
+[data-theme=dark] .panel .sr-c-queued         { --sr-tint: #1b2427; --sr-tint-2: #29353a; --sr-ink: #b6c4cc; }
+[data-theme=dark] .panel .sr-c-total          { --sr-solid: #33454a; --sr-tint: #1a2427; --sr-tint-2: #26343a; }
+[data-theme=dark] .panel .op-table tr.op-total td.op-key { background: #4a3914; }
+[data-theme=dark] .panel .op-table th.op-key { background: #8a5a12; }
+[data-theme=dark] .panel .cc-table tfoot tr.cc-vip-total td { background: #37301a; }
+[data-theme=dark] .panel .us-tabs { background: var(--surface-2); }
+[data-theme=dark] .panel .us-icon { background: color-mix(in srgb, var(--us-colour) 26%, var(--card)); }
+
+/* Things that stay light: the phone in the composer is a picture of a phone, and the account statement
+   is the printed sheet itself. */
+[data-theme=dark] .panel :is(.composer-phone, .statement) { color-scheme: light; --ok: #157347; --err: #c0223a; --line: #e1ebec; --canvas: #f4f8f9; --indigo: var(--brand-solid); --card: #fff; --ink: #0b1023; --muted: #5c657d; --blue: #0a7d89; color: var(--ink); }
+
+[data-theme=dark] .panel .statement-card { background: #fff; }
+
+/* Regional sending and the API monitor */
+[data-theme=dark] .panel .lba-submit { background: rgb(21 30 33 / 95%); }
+[data-theme=dark] .panel .lba-map-info.is-ready { border-color: #28604a; }
+[data-theme=dark] .panel .am { --am-bg: #1d282b; --am-ink: #e9f0f1; --am-soft: #9dafb4; --am-brand: #62c9c2; --am-line: #273438; }
+[data-theme=dark] .panel :is(.am-filters, .am-card, .am-kpi) { background: var(--card); }
+[data-theme=dark] .panel .am-table :is(th, td) { border-bottom-color: var(--line); }
+[data-theme=dark] .panel .am-table thead th { background: var(--surface-2); color: var(--ink-2); }
+[data-theme=dark] .panel .sr-card { border-color: #33454a; }
+[data-theme=dark] .panel .sr-legend { background: #33454a; }
+[data-theme=dark] .panel .num-chip { background: var(--surface-2); }
+[data-theme=dark] .panel .num-chip.num-st-active { background: #173a36; }
+[data-theme=dark] .panel .num-chip.num-st-blocked { background: #3f3212; }
+[data-theme=dark] .panel .num-chip.num-st-deleted { background: #4a212b; }
+[data-theme=dark] .panel .num-chip.num-st-transferred { background: #472b16; }
+[data-theme=dark] .panel .num-chip.num-st-reserved { background: #2c2a4d; }
+[data-theme=dark] .panel .num-chip.num-st-expired { background: #452323; }
+
+/* Guide */
+[data-theme=dark] .panel .guide-shell { --guide-ink: var(--ink); --guide-muted: var(--muted); --guide-line: var(--line); --guide-surface: var(--card); --guide-tint: var(--surface-2); --guide-teal: var(--indigo); }
+[data-theme=dark] .panel :is(.guide-sidebar, .guide-sidebar a, .guide-overview, .guide-articles, .guide-item, .guide-journey-step, .guide-topic, .guide-topic-heading, .guide-faq, .guide-faq-body > div, .guide-search-form, .guide-body, .guide-empty, .guide-support) { border-color: var(--line); }
+[data-theme=dark] .panel .guide-sidebar a:not([aria-current=true]) { color: var(--ink-2); }
+[data-theme=dark] .panel .guide-sidebar a:not([aria-current]):hover, [data-theme=dark] .panel .guide-item summary:hover { background: var(--surface-2); color: var(--ink); }
+[data-theme=dark] .panel :is(.guide-faq, .guide-empty, .guide-search-clear, .guide-support) { background: var(--surface-2); color: var(--ink-2); }
+[data-theme=dark] .panel .guide-step-num { background: var(--accent-100); color: var(--indigo); }
+[data-theme=dark] .panel .guide-search-submit { background: var(--solid); }
+[data-theme=dark] .panel .guide-body { color: var(--ink-2); }
+[data-theme=dark] .panel .stat.stat-accent { background: linear-gradient(140deg, var(--brand-solid), color-mix(in srgb, var(--brand-solid) 70%, #03161b)); }

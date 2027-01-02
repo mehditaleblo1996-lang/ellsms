@@ -22,6 +22,7 @@
 
 /* Filters */
 .sr-filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; align-items: start; }
+@media (min-width: 601px) { .sr-filter-grid > .sr-date-field { grid-column: span 2; } }
 .sr-filter-grid > label, .sr-filter-grid > .sr-field { margin-bottom: 12px; }
 .panel .sr-filter-grid label > input, .panel .sr-filter-grid label > select { display: block; inline-size: 100%; margin-top: 4px; }
 .sr-wide { grid-column: 1 / -1; }
@@ -70,7 +71,7 @@
 .sr-table .sr-period { text-align: right; font-weight: 600; background: var(--canvas); position: sticky; inset-inline-start: 0; z-index: 1; }
 .sr-table td.sr-parts { color: var(--muted); }
 .sr-table tbody tr:hover td, .sr-table tbody tr:hover th { filter: brightness(.97); }
-.sr-table tbody tr.sr-empty-row td { color: #a3a9bd; }
+.sr-table tbody tr.sr-empty-row td { color: var(--ink-3); }
 .sr-table tfoot td, .sr-table tfoot th { font-weight: 800; color: var(--ink); border-block-start: 2px solid var(--ink); }
 .sr-table tfoot td.sr-parts { color: var(--ink); }
 

@@ -146,6 +146,69 @@ function dashboard_with_totals(array $c): array {
     return $c;
 }
 
+/**
+ * Messages tried per Tehran hour (accepted by the provider + refused at send time — the same messages
+ * as dashboard_today_counts()'s total), for the dashboard's curve: today up to the current hour and
+ * the whole of yesterday.
+ * @return array{today:array<int,int>, yesterday:array<int,int>} hour (0–23) => count
+ */
+function dashboard_hourly_counts(?array $userIds): array {
+    $tz = new DateTimeZone('Asia/Tehran');
+    $now = new DateTimeImmutable('now', $tz);
+    $today = $now->format('Y-m-d');
+    $out = ['today' => array_fill(0, (int)$now->format('G') + 1, 0), 'yesterday' => array_fill(0, 24, 0)];
+    [$from, $to] = dashboard_today_range();
+    $from = (new DateTimeImmutable($from, new DateTimeZone('UTC')))->modify('-1 day')->format('Y-m-d H:i:s');
+    $offset = $tz->getOffset($now); // seconds east of UTC; Iran has no DST
+
+    [$scope, $params] = dashboard_bulk_scope($userIds);
+    $st = db()->prepare(
+        "SELECT DATE_FORMAT(DATE_ADD(i.claimed_at, INTERVAL {$offset} SECOND), '%Y-%m-%d %H') h, COUNT(*) n
+         FROM ellsms_bulk_items i
+         WHERE i.claimed_at >= ? AND i.claimed_at < ? AND i.status IN ('sent', 'failed'){$scope}
+         GROUP BY h"
+    );
+    $st->execute(array_merge([$from, $to], $params));
+    $rows = $st->fetchAll();
+
+    [$scope, $params] = dashboard_attempt_scope($userIds);
+    $types = "'" . implode("','", DASHBOARD_DIRECT_TYPES) . "'";
+    $st = db()->prepare(
+        "SELECT DATE_FORMAT(DATE_ADD(a.attempted_at, INTERVAL {$offset} SECOND), '%Y-%m-%d %H') h, COUNT(*) n
+         FROM ellsms_message_attempts a
+         WHERE a.status IN ('accepted', 'failed', 'unknown') AND a.attempted_at >= ? AND a.attempted_at < ?
+           AND a.reference_type IN ({$types}){$scope}
+         GROUP BY h"
+    );
+    $st->execute(array_merge([$from, $to], $params));
+    foreach (array_merge($rows, $st->fetchAll()) as $r) {
+        [$day, $hour] = explode(' ', (string)$r['h']);
+        $key = $day === $today ? 'today' : 'yesterday';
+        if (isset($out[$key][(int)$hour])) $out[$key][(int)$hour] += (int)$r['n'];
+    }
+    return $out;
+}
+
+/**
+ * Pure: an SVG path through $values, one point in the middle of each of $slots columns of a
+ * $width × $height box, the first one at the right (the panel reads right to left). The line is
+ * straight between points, so it never shows a value that was not there.
+ */
+function dashboard_line_path(array $values, int $max, int $slots, int $width, int $height): string {
+    $max = max(1, $max);
+    $d = '';
+    foreach (array_values($values) as $i => $v) {
+        $x = $width - ($i + 0.5) * $width / $slots;
+        $d .= ($d === '' ? 'M' : 'L') . round($x, 1) . ' ' . round($height - min($v, $max) / $max * $height, 1);
+    }
+    return $d;
+}
+
+/** Pure: the chart's length in days from the ?days= parameter: 30, else the default 7. */
+function dashboard_chart_days(mixed $value): int {
+    return $value === '30' ? 30 : 7;
+}
+
 /** Pure: percent change from $before to $now, or null when there is nothing to compare with. */
 function dashboard_change_percent(int $now, int $before): ?int {
     if ($before <= 0) return null;

@@ -99,7 +99,7 @@ $active_incidents = AlertManager::activeIncidents();
 $resolved = AlertManager::recentResolvedIncidents(30);
 
 $severityFa = ['warning' => 'هشدار', 'critical' => 'بحرانی', 'emergency' => 'اضطراری'];
-$severityColor = ['warning' => '#b7791f', 'critical' => '#c0392b', 'emergency' => '#8e0000'];
+$severityColor = ['warning' => 'var(--warn)', 'critical' => 'var(--err)', 'emergency' => 'var(--err)'];
 $statusFa = ['open' => 'باز', 'acknowledged' => 'تأییدشده', 'resolved' => 'برطرف‌شده'];
 $currentRepeat = [
     'warning' => AlertManager::repeatIntervalSeconds(AlertManager::SEVERITY_WARNING),
@@ -130,7 +130,7 @@ require __DIR__ . '/../app/views/header.php';
     <tr><th>سطح</th><th>عنوان</th><th>وضعیت</th><th>اولین بار</th><th>آخرین بار</th><th>تعداد تکرار</th><th></th></tr>
     <?php foreach ($active_incidents as $incident): ?>
     <tr>
-      <td><strong style="color:<?= e($severityColor[$incident['severity']] ?? '#333') ?>"><?= e($severityFa[$incident['severity']] ?? $incident['severity']) ?></strong></td>
+      <td><strong style="color:<?= e($severityColor[$incident['severity']] ?? 'inherit') ?>"><?= e($severityFa[$incident['severity']] ?? $incident['severity']) ?></strong></td>
       <td><?= e($incident['title']) ?><div class="muted" style="font-size:.85em"><?= e($incident['message']) ?></div></td>
       <td><?= e($statusFa[$incident['status']] ?? $incident['status']) ?></td>
       <td class="ltr"><?= jdate($incident['first_fired_at']) ?></td>

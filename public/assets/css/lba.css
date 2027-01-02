@@ -58,7 +58,7 @@
 /* ---------- forms ---------- */
 .lba-form { display: flex; flex-direction: column; gap: var(--sp-4); counter-reset: lba-sec; }
 .lba-form > label, .lba-form .lba-field { margin: 0; }
-.lba-section { min-width: 0; margin: 0; padding: var(--sp-3) var(--sp-5) var(--sp-5); border: 1px solid var(--line); border-radius: 12px; background: #fff;
+.lba-section { min-width: 0; margin: 0; padding: var(--sp-3) var(--sp-5) var(--sp-5); border: 1px solid var(--line); border-radius: 12px; background: var(--card);
   display: flex; flex-direction: column; gap: var(--sp-4); }
 .lba-section > legend { counter-increment: lba-sec; display: flex; align-items: center; gap: 10px; padding: 0 var(--sp-2); margin-inline-start: calc(-1 * var(--sp-2));
   font-weight: 700; font-size: var(--fs-md); color: var(--ink); }
@@ -85,7 +85,7 @@ select[multiple].lba-multi option { padding: 4px 8px; border-radius: 6px; }
 /* Toggle chips (operators, gender). */
 .lba-checks { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .lba-checks label { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px;
-  background: #fff; cursor: pointer; font-weight: 600; transition: border-color .15s ease, background .15s ease, color .15s ease; }
+  background: var(--card); cursor: pointer; font-weight: 600; transition: border-color .15s ease, background .15s ease, color .15s ease; }
 .lba-checks label:hover { border-color: var(--accent-300); }
 .lba-checks label:has(input:checked) { background: var(--tint); border-color: var(--indigo); color: var(--indigo); }
 .lba-checks label:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -115,7 +115,7 @@ select[multiple].lba-multi option { padding: 4px 8px; border-radius: 6px; }
 .lba-page .table-wrap { border: 1px solid var(--line); border-radius: 12px; }
 .lba-page .table-wrap th { background: var(--canvas); }
 .lba-page .table-wrap tr:last-child td { border-bottom: 0; }
-.lba-page .table-wrap tr:hover td { background: #fbfbfe; }
+.lba-page .table-wrap tr:hover td { background: var(--surface-2); }
 .lba-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-8) var(--sp-4); border: 1px dashed var(--line);
   border-radius: 12px; color: var(--muted); text-align: center; }
 .lba-empty .lba-ico { width: 48px; height: 48px; border-radius: 14px; }
@@ -124,7 +124,7 @@ select[multiple].lba-multi option { padding: 4px 8px; border-radius: 6px; }
 /* ---------- map ---------- */
 .lba-map { display: flex; flex-direction: column; gap: var(--sp-2); }
 .lba-map-view { position: relative; height: 460px; overflow: hidden; border-radius: 12px; border: 1px solid var(--line);
-  background: #eceef6; cursor: crosshair; touch-action: none; user-select: none; direction: ltr; }
+  background: var(--surface-2); cursor: crosshair; touch-action: none; user-select: none; direction: ltr; }
 .lba-map[data-readonly] .lba-map-view { cursor: grab; height: 320px; }
 .lba-map-tiles img { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
 .lba-map-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -138,7 +138,7 @@ select[multiple].lba-multi option { padding: 4px 8px; border-radius: 6px; }
 .lba-map-credit { position: absolute; bottom: 0; right: 0; padding: 1px 6px; background: rgb(255 255 255 / 85%); font-size: 11px; color: #333; }
 .lba-map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border-radius: 12px; background: var(--canvas); }
 .lba-map-bar:empty { display: none; }
-.lba-map-info { margin-inline-start: auto; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; }
+.lba-map-info { margin-inline-start: auto; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); }
 .lba-map-info.is-ready { border-color: #bfe6cf; background: var(--ok-bg); color: var(--ok); }
 
 /* Coverage check. */
@@ -149,7 +149,7 @@ select[multiple].lba-multi option { padding: 4px 8px; border-radius: 6px; }
 .lba-check-result .lba-log { flex-basis: 100%; }
 
 /* ---------- «جزئیات فنی» (admins) ---------- */
-.lba-log { margin-bottom: var(--sp-2); border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.lba-log { margin-bottom: var(--sp-2); border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .lba-log > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--sp-3); padding: 10px 14px; cursor: pointer; font-size: var(--fs-sm); }
 .lba-log[open] > summary { border-bottom: 1px solid var(--line); }
 .lba-log-error { color: var(--ink); }

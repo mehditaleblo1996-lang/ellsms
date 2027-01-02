@@ -476,7 +476,7 @@ require __DIR__ . '/../app/views/header.php';
     همان قالب فاکتور تنظیم‌شده در <a href="/price-quote.php">فاکتور / لیست قیمت</a> به‌صورت PDF ساخته و همان‌جا ارسال می‌شود.
     برای سفارشی‌سازی یک‌بارهٔ ردیف‌ها یا تاریخ، هر خط را به شکل <code class="kbd">برچسب: مقدار</code> زیر دستور اضافه کنید — مثال:
   </p>
-  <pre style="background:#f6f8ff;border:1px solid #e5e8f5;border-radius:10px;padding:10px 14px;font-size:12px;direction:ltr;text-align:left;white-space:pre-wrap">/invoice
+  <pre style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:12px;direction:ltr;text-align:left;white-space:pre-wrap">/invoice
 شماره: ELL-1405-002
 تاریخ: 1405/07/05
 ردیف: پیامک تبلیغاتی | ارسال عمومی | هر پیامک | 120

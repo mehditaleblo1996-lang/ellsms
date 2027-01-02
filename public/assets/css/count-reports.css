@@ -12,7 +12,7 @@
 .cc-table th, .cc-table td.num { text-align: center; }
 .cc-table th:nth-child(2), .cc-table th:nth-child(3), .cc-table td:nth-child(2), .cc-table td:nth-child(3) { text-align: right; }
 .cc-table td { vertical-align: middle; }
-.cc-table thead th { background: var(--indigo); color: #fff; white-space: normal; line-height: 1.6; }
+.cc-table thead th { background: var(--solid); color: #fff; white-space: normal; line-height: 1.6; }
 .cc-table thead th:first-child { border-start-start-radius: 10px; }
 .cc-table thead th:last-child { border-start-end-radius: 10px; }
 .cc-table td.cc-count { font-weight: 700; color: var(--ink); }

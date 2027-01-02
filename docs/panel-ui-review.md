@@ -1,14 +1,16 @@
 # Panel UI refresh — staging review
 
-The customer panel and administration panel use a light **teal glass** interface (see [Colours and glass theme](#colours-and-glass-theme)) with self-hosted Vazirmatn. The sign-in pages and the public marketing pages use the white + graphite + turquoise identity with Estedad instead ([landing.md](landing.md#colours-public-site-and-sign-in-pages)).
+The customer panel and administration panel use a clean, flat teal interface in a light and a dark theme (see [Colours and themes](#colours-and-themes)) with self-hosted Vazirmatn. The sign-in pages and the public marketing pages use the white + graphite + turquoise identity with Estedad instead ([landing.md](landing.md#colours-public-site-and-sign-in-pages)).
 
-## Colours and glass theme
+## Colours and themes
 
 The panel's accent is the DATIS brand teal (it used to be indigo `#4a32e8` / blue `#2e63f6`):
 
 | Token (`public/assets/css/style.css`, `:root`) | Value | Use |
 |---|---|---|
-| `--indigo` | `#076f7a` | accent text, active menu item / tab, solid buttons, chart «تحویل‌شده» (5.9:1 on white, 5.3:1 on `--tint`) |
+| `--indigo` | `#076f7a` | accent text, active menu item / tab (5.9:1 on white, 5.3:1 on `--tint`); a lighter tint in the dark theme |
+| `--brand-solid`, `--solid`, `--solid-hover` | `#076f7a` and shades | fills under white text: main buttons, the dashboard band, chart «تحویل‌شده» |
+| `--card`, `--canvas`, `--surface-2`, `--line`, `--field-line`, `--ink`, `--ink-2`, `--ink-3`, `--muted` | | surfaces, edges and text. Panel CSS uses these, never a literal white or grey, or the dark theme breaks |
 | `--blue` | `#0a7d89` | links, focus rings, light end of gradients (4.9:1 on white) |
 | `--tint` | `#e8f6f7` | badge and info backgrounds |
 | `--accent-50` … `--accent-300`, `--accent-hover` | `color-mix()` of `--indigo` with white / black | hover, selected and border tints |
@@ -18,22 +20,35 @@ a reseller's own brand colour (`brand_color_style()` in `app/ResellerPanel.php`)
 `:root`. Because the tints are `color-mix()`es of `--indigo`, a reseller host recolours them too. The
 reseller colour picker («رنگ اصلی», `/reseller-settings.php`) now defaults to `#076f7a`.
 
-**Glass theme** (`public/assets/css/panel.css`, «Glass theme», the «light aurora» look):
-- **Background:** large soft teal / cyan / mint colour fields (`.panel::before`, fixed) drift very slowly
-  behind the whole panel.
-- **Floating islands (desktop, above 1100px):** the sidebar and the sticky topbar stand off the screen edges
-  as rounded glass panels with a 14px gap (`--float-gap`); content scrolling up through the gap above the
-  topbar is frosted (`.main::before`).
-- **Frosted panes:** sidebar, topbar, open-page tabs, cards, stat tiles, table frames, tab bars and dropdowns
-  are translucent white with `backdrop-filter: blur(22px) saturate(180%)`, a bright hairline edge, an inner
-  top light and a teal-tinted shadow. Text always sits on near-white, so contrast is unchanged. The
-  «کل پیامک‌های امروز» tile is deep teal glass with a glossy highlight and glow.
-- **Subtle motion:** the aurora drifts, stat tiles lift on hover, a light sweeps across the headline tile on
-  hover, stat numbers fade in and the 7-day chart bars grow in. All of it stops under
-  `prefers-reduced-motion: reduce`.
-- **Fallbacks:** without `backdrop-filter` support the panes are almost opaque white; with
-  `prefers-reduced-transparency: reduce` the aurora is removed and the panes are opaque; the mobile drawer
-  is kept 90% opaque.
+**Clean theme** (`public/assets/css/panel.css`, «Clean theme»; it replaced the earlier frosted-glass look): one
+flat canvas, solid cards with a hairline edge, a full-height white sidebar with an icon per group, and the
+brand colour kept for the active item, the main button and the dashboard band. Motion is limited to the
+curve drawing in and the bars growing; both stop under `prefers-reduced-motion: reduce`.
+
+**Dark theme** (`public/assets/css/panel-dark.css`): redefines the tokens under `html[data-theme=dark]` and then
+covers the few components with colours of their own. It is loaded last and for `media="screen"` only, so a
+printed page is always light; the composer's phone and the account statement stay light on screen too. A
+reseller's brand colour works in both themes (`brand_color_style()` also sets `--brand-solid`).
+
+## Panel tools
+
+`app/views/panel_theme.php` (markup and the early `<head>` script) and `public/assets/js/panel-tools.js`, in the
+main panel and the reseller panel:
+
+- **Theme:** the moon / sun button in the topbar (hidden on phones) and «روشن / تیره / خودکار» in the account
+  menu. Light is the default; «خودکار» follows the device. Kept in `localStorage` (`ellsms.theme`) and
+  applied before the first paint, so pages do not flash.
+- **Quick search (command palette):** the topbar box, Ctrl+K (⌘K) or `/`. It lists this page's own menu links —
+  so never a page the account may not open — plus bookmarks and two actions (theme, sidebar). A phone number
+  (5–15 digits) offers `/reports.php?dest=…` and a text of 3+ letters `/reports.php?q=…`, when the
+  «گزارش ارسال» menu is open. Arrow keys, Enter, Ctrl+Enter (new tab), Escape.
+- **Folding sidebar (desktop):** the topbar's menu button hides and shows it (`ellsms.navCollapsed`). At 1100px and
+  below the same button opens the drawer.
+- **Bottom bar (600px and below, main panel):** داشبورد، گزارش، ارسال، مخاطبین (each only when its menu is open)
+  and «منو». It steps aside while a text field has focus.
+
+Inside the Android app's web view none of these are loaded and the page stays light. No setting, migration,
+API route or periodic job.
 
 The operator report charts (`app/Reports/OperatorReport.php`) use the same teal as their first series
 colour. No migration is needed.

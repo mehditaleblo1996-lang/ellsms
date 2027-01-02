@@ -36,7 +36,7 @@ $rialFigure = static fn(int $millis): string => to_persian_digits(rtrim(rtrim(nu
 ?>
 <div class="modal-overlay is-open" id="sendConfirmOverlay" role="dialog" aria-modal="true" aria-labelledby="sendConfirmTitle">
 <div class="modal-dialog">
-<div class="card" style="border:2px solid <?= $canSend ? '#2d7a4f' : '#c0392b' ?>">
+<div class="card" style="border:2px solid <?= $canSend ? 'var(--ok)' : 'var(--err)' ?>">
   <h2 id="sendConfirmTitle">خلاصه‌ی ارسال — پیش از تأیید</h2>
 
   <?php
@@ -140,7 +140,7 @@ $rialFigure = static fn(int $millis): string => to_persian_digits(rtrim(rtrim(nu
       <tr><th><strong>هزینه‌ی تقریبی</strong></th><td class="num"><strong><?= to_persian_digits(number_format($estimatedCost)) ?> ریال</strong></td></tr>
     <?php endif; ?>
     <tr><th>اعتبار فعلی</th><td><span class="num"><?= to_persian_digits(number_format((int)$cp['wallet']['balance'])) ?></span> ریال</td></tr>
-    <tr><th>اعتبار پس از ارسال</th><td class="num" style="color:<?= $walletOk ? 'inherit' : '#c0392b' ?>">
+    <tr><th>اعتبار پس از ارسال</th><td class="num" style="color:<?= $walletOk ? 'inherit' : 'var(--err)' ?>">
       <?= to_persian_digits(number_format((int)$cp['wallet']['estimated_remaining'])) ?> ریال
     </td></tr>
   </table>

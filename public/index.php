@@ -38,46 +38,67 @@ if (lazy_part_begin('today')) {
         return '<span class="stat-delta ' . ($good ? 'is-good' : 'is-bad') . '" title="' . e($title) . '">'
             . ($pct > 0 ? '↑' : '↓') . ' ' . to_persian_digits((string)abs($pct)) . '٪ <span class="stat-delta-note">نسبت به دیروز</span></span>';
     };
-    // Today's cards: «کل پیامک‌های امروز» and what became of them. «ارسال‌شده» is everything the provider
-    // accepted — with delivery reports, minus what was reported delivered (so a message reported
-    // undelivered stays here); «ناموفق» is what was refused at send time. So ارسال‌شده + تحویل‌شده + ناموفق
-    // = کل (ارسال‌شده + ناموفق without delivery reports). «در صف ارسال» is not tried yet, so not in کل.
+    // «کل پیامک‌های امروز» (the band, with the day's curve) and what became of them (the cards).
+    // «ارسال‌شده» is everything the provider accepted — with delivery reports, minus what was reported
+    // delivered (so a message reported undelivered stays here); «ناموفق» is what was refused at send
+    // time. So ارسال‌شده + تحویل‌شده + ناموفق = کل (ارسال‌شده + ناموفق without delivery reports).
+    // «در صف ارسال» is not tried yet, so not in کل.
     $sentKey = $showDelivery ? 'not_delivered' : 'sent';
+    $fa = static fn(int $n): string => to_persian_digits(number_format($n));
+    $hours = dashboard_hourly_counts($scopeUserIds);
+    $hourMax = max(1, ...$hours['today'], ...$hours['yesterday']);
+    $peak = array_search(max($hours['today']), $hours['today'], true);
+    $peakText = $hours['today'][$peak] > 0
+        ? 'شلوغ‌ترین ساعت: ' . to_persian_digits($peak . ' تا ' . ($peak + 1)) . ' با ' . $fa($hours['today'][$peak]) . ' پیام'
+        : 'امروز هنوز پیامکی ارسال نشده است';
+    $todayPath = dashboard_line_path($hours['today'], $hourMax, 24, 960, 140);
+    $lastX = round(960 - (count($hours['today']) - 0.5) * 40, 1);
+    $cards = [
+        ['sent', 'is-sent', 'ارسال‌شده امروز', 'send', $sentKey, $showDelivery ? '' : $delta($today['sent'], $yesterday['sent'])],
+        $showDelivery ? ['delivered', 'is-ok', 'تحویل‌شده امروز', 'check', 'delivered', $delta($today['delivered'], $yesterday['delivered'])] : null,
+        ['failed', 'is-bad', 'ناموفق امروز', 'ban', 'send_failed', $delta($today['send_failed'], $yesterday['send_failed'], true)],
+    ];
     ?>
-<div class="grid dash-stats<?= $showDelivery ? ' has-5' : '' ?>">
-  <div class="stat stat-accent">
+<section class="dash-hero" aria-label="پیامک‌های امروز">
+  <div class="dash-hero-main">
     <div class="stat-label">کل پیامک‌های امروز</div>
-    <div class="stat-value"><span class="stat-unit">پارت</span> <?= to_persian_digits(number_format($today['total_parts'])) ?></div>
-    <div class="stat-foot"><span class="stat-rate stat-parts"><?= to_persian_digits(number_format($today['total'])) ?> پیام</span><?= $delta($today['total'], $yesterday['total']) ?></div>
+    <div class="stat-value"><span class="stat-unit">پارت</span> <?= $fa($today['total_parts']) ?></div>
+    <div class="stat-foot"><span class="stat-parts"><?= $fa($today['total']) ?> پیام</span><?= $delta($today['total'], $yesterday['total']) ?></div>
   </div>
-  <div class="stat"<?= $showDelivery ? ' title="اپراتور پذیرفته و گزارش «تحویل‌شده» برای آن نرسیده است"' : '' ?>>
-    <div class="stat-label">ارسال‌شده امروز</div>
-    <div class="stat-value"><span class="stat-unit">پارت</span> <?= to_persian_digits(number_format($today[$sentKey . '_parts'])) ?></div>
-    <div class="stat-foot">
-      <span class="stat-rate stat-parts"><?= to_persian_digits(number_format($today[$sentKey])) ?> پیام</span>
-      <?php if (!$showDelivery): ?><?= $delta($today['sent'], $yesterday['sent']) ?><?php endif; ?>
+  <div class="dash-hours" role="img" aria-label="پیام‌های امروز به تفکیک ساعت؛ <?= e($peakText) ?>">
+    <div class="dash-hours-head"><span><?= e($peakText) ?></span><span class="dash-hours-key"><span><i></i>امروز</span><span class="is-before"><i></i>دیروز</span></span></div>
+    <div class="dash-hours-plot">
+      <svg viewBox="0 0 960 140" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="dashHours" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ff0dc" stop-opacity=".34"/><stop offset="1" stop-color="#7ff0dc" stop-opacity="0"/></linearGradient></defs>
+        <path class="dash-hours-base" d="M0 140H960"/>
+        <path class="dash-hours-before" d="<?= dashboard_line_path($hours['yesterday'], $hourMax, 24, 960, 140) ?>"/>
+        <path class="dash-hours-area" d="<?= $todayPath ?>L<?= $lastX ?> 140L940 140Z"/>
+        <path class="dash-hours-now" pathLength="1" d="<?= $todayPath ?>"/>
+      </svg>
+      <ol class="dash-hours-cols" aria-hidden="true">
+        <?php for ($h = 0; $h < 24; $h++): ?><li><div class="dash-tip"><strong>ساعت <?= to_persian_digits($h . ' تا ' . ($h + 1)) ?></strong><?php if (isset($hours['today'][$h])): ?><span class="dash-tip-row"><span>امروز</span><b><?= $fa($hours['today'][$h]) ?></b></span><?php endif; ?><span class="dash-tip-row"><span>دیروز</span><b><?= $fa($hours['yesterday'][$h]) ?></b></span></div></li><?php endfor; ?>
+      </ol>
     </div>
+    <div class="dash-hours-x" aria-hidden="true"><?php foreach ([0, 6, 12, 18, 24] as $h): ?><span><?= to_persian_digits((string)$h) ?></span><?php endforeach; ?></div>
   </div>
-  <?php if ($showDelivery): ?>
-  <div class="stat">
-    <div class="stat-label">تحویل‌شده امروز</div>
-    <div class="stat-value"><span class="stat-unit">پارت</span> <?= to_persian_digits(number_format($today['delivered_parts'])) ?></div>
+</section>
+<div class="grid dash-stats<?= $showDelivery ? ' has-4' : '' ?>">
+  <?php foreach (array_filter($cards) as [$key, $tone, $label, $icon, $field, $change]): ?>
+  <div class="stat <?= $tone ?>"<?= $key === 'sent' && $showDelivery ? ' title="اپراتور پذیرفته و گزارش «تحویل‌شده» برای آن نرسیده است"' : '' ?>>
+    <div class="stat-head"><span class="stat-icon"><?= panel_icon($icon) ?></span><div class="stat-label"><?= $label ?></div></div>
+    <div class="stat-value"><span class="stat-unit">پارت</span> <?= $fa($today[$field . '_parts']) ?></div>
     <div class="stat-foot">
-      <span class="stat-rate stat-parts"><?= to_persian_digits(number_format($today['delivered'])) ?> پیام</span>
-      <?php if ($deliveryRate !== null): ?><span class="stat-rate">نرخ تحویل <strong><?= to_persian_digits((string)$deliveryRate) ?>٪</strong></span><?php endif; ?>
-      <?= $delta($today['delivered'], $yesterday['delivered']) ?>
+      <span class="stat-rate stat-parts"><?= $fa($today[$field]) ?> پیام</span>
+      <?php if ($key === 'delivered' && $deliveryRate !== null): ?><span class="stat-rate">نرخ تحویل <strong><?= to_persian_digits((string)$deliveryRate) ?>٪</strong></span><?php endif; ?>
+      <?= $change ?>
     </div>
+    <div class="stat-share" title="<?= to_persian_digits((string)round($today[$field] / max(1, $today['total']) * 100)) ?>٪ از پیام‌های امروز"><span style="width:<?= round($today[$field] / max(1, $today['total']) * 100, 1) ?>%"></span></div>
   </div>
-  <?php endif; ?>
-  <div class="stat">
-    <div class="stat-label">ناموفق امروز</div>
-    <div class="stat-value"><span class="stat-unit">پارت</span> <?= to_persian_digits(number_format($today['send_failed_parts'])) ?></div>
-    <div class="stat-foot"><span class="stat-rate stat-parts"><?= to_persian_digits(number_format($today['send_failed'])) ?> پیام</span><?= $delta($today['send_failed'], $yesterday['send_failed'], true) ?></div>
-  </div>
-  <div class="stat">
-    <div class="stat-label">در صف ارسال</div>
-    <div class="stat-value"><?= to_persian_digits(number_format($queued)) ?></div>
-    <div class="stat-foot"><?php if ($pendingSch > 0): ?><span class="stat-rate"><?= to_persian_digits((string)$pendingSch) ?> زمان‌بندی فعال</span><?php endif; ?></div>
+  <?php endforeach; ?>
+  <div class="stat is-queue">
+    <div class="stat-head"><span class="stat-icon"><?= panel_icon('clock') ?></span><div class="stat-label">در صف ارسال</div></div>
+    <div class="stat-value"><?= $fa($queued) ?></div>
+    <div class="stat-foot"><span class="stat-rate"><?= $pendingSch > 0 ? to_persian_digits((string)$pendingSch) . ' زمان‌بندی فعال' : 'زمان‌بندی فعالی نیست' ?></span></div>
   </div>
 </div>
 
@@ -86,7 +107,8 @@ if (lazy_part_begin('today')) {
 }
 
 if (lazy_part_begin('chart')) {
-    $days = dashboard_daily_breakdown($scopeUserIds, 7);
+    $range = dashboard_chart_days($_GET['days'] ?? '');
+    $days = dashboard_daily_breakdown($scopeUserIds, $range);
     if (!$showDelivery) {
         // Without delivery states a bar is what the provider took (ارسال‌شده) and what it refused.
         $days = array_map(static fn(array $d): array => ['sent' => $d['sent'], 'delivered' => $d['sent'], 'pending' => 0, 'failed' => $d['send_failed']], $days);
@@ -95,30 +117,38 @@ if (lazy_part_begin('chart')) {
     $weekdayShort = ['شنبه'=>'ش','یک‌شنبه'=>'ی','دوشنبه'=>'د','سه‌شنبه'=>'س','چهارشنبه'=>'چ','پنج‌شنبه'=>'پ','جمعه'=>'ج'];
     $todayKey = array_key_last($days);
     $percent = static fn(int $v): string => rtrim(rtrim(number_format($v / $scale['top'] * 100, 2, '.', ''), '0'), '.') . '%';
+    $fa = static fn(int $n): string => to_persian_digits(number_format($n));
     $parts = $showDelivery
         ? ['delivered' => 'تحویل‌شده', 'pending' => 'در انتظار گزارش', 'failed' => 'ناموفق']
         : ['delivered' => 'ارسال‌شده', 'failed' => 'ناموفق'];
+    $sums = array_map(static fn(string $key): int => array_sum(array_column($days, $key)), array_combine(array_keys($parts), array_keys($parts)));
+    $sumAll = array_sum($sums);
+    $share = static fn(int $v): float => $sumAll > 0 ? round($v / $sumAll * 100, 2) : 0.0;
     ?>
-<div class="card dash-chart-card" style="margin-top:22px">
+<div class="dash-insight" id="dashInsight" data-dash-insight>
+<div class="card dash-chart-card">
   <div class="dash-chart-head">
-    <h2>پیامک‌های ۷ روز اخیر</h2>
-    <ul class="dash-legend">
-      <?php foreach ($parts as $key => $label): ?><li><span class="dash-swatch is-<?= $key ?>" aria-hidden="true"></span><?= $label ?></li><?php endforeach; ?>
-    </ul>
+    <h2>پیامک‌های <?= to_persian_digits((string)$range) ?> روز اخیر</h2>
+    <nav class="dash-range" aria-label="بازه‌ی نمودار">
+      <?php foreach ([7, 30] as $n): ?><a href="/index.php?days=<?= $n ?>#dashInsight" data-dash-days="<?= $n ?>"<?= $n === $range ? ' aria-current="true"' : '' ?>><?= to_persian_digits((string)$n) ?> روز</a><?php endforeach; ?>
+    </nav>
   </div>
   <div class="dash-chart">
     <div class="dash-grid" aria-hidden="true">
       <?php foreach ($scale['ticks'] as $tick): ?>
-        <div class="dash-gridline" style="--y:<?= $percent($tick) ?>"><span><?= to_persian_digits(number_format($tick)) ?></span></div>
+        <div class="dash-gridline" style="--y:<?= $percent($tick) ?>"><span><?= $fa($tick) ?></span></div>
       <?php endforeach; ?>
     </div>
-    <ol class="dash-bars">
-      <?php foreach ($days as $d => $c):
+    <ol class="dash-bars<?= $range > 7 ? ' is-dense' : '' ?>">
+      <?php $i = 0; foreach ($days as $d => $c):
+          $i++;
           $wd = (int)date('w', strtotime($d)); // 0=Sun..6=Sat (PHP)
           $faWeekday = JALALI_WEEKDAYS[($wd + 1) % 7];
           $dayLabel = $faWeekday . ' ' . jdate_long($d) . ($d === $todayKey ? ' (امروز)' : '');
-          $summary = $dayLabel . ($showDelivery ? '؛ ارسال‌شده ' . to_persian_digits(number_format($c['sent'])) : '');
-          foreach ($parts as $key => $label) $summary .= ($showDelivery ? '، ' : '؛ ') . $label . ' ' . to_persian_digits(number_format($c[$key]));
+          $summary = $dayLabel . ($showDelivery ? '؛ ارسال‌شده ' . $fa($c['sent']) : '');
+          foreach ($parts as $key => $label) $summary .= ($showDelivery ? '، ' : '؛ ') . $label . ' ' . $fa($c[$key]);
+          // Over a month only every fifth day is named, by its day of the month, counting back from today.
+          $tickLabel = $range === 7 ? ($weekdayShort[$faWeekday] ?? '') : (($range - $i) % 5 === 0 ? to_persian_digits((string)gregorian_to_jalali(...array_map('intval', explode('-', $d)))[2]) : '');
       ?>
         <li class="dash-bar<?= $d === $todayKey ? ' is-today' : '' ?>" tabindex="0" aria-label="<?= e($summary) ?>">
           <div class="dash-bar-track">
@@ -127,17 +157,31 @@ if (lazy_part_begin('chart')) {
             </div>
             <div class="dash-tip" aria-hidden="true">
               <strong><?= e($dayLabel) ?></strong>
-              <?php if ($showDelivery): ?><span class="dash-tip-row"><span>ارسال‌شده</span><b><?= to_persian_digits(number_format($c['sent'])) ?></b></span><?php endif; ?>
+              <?php if ($showDelivery): ?><span class="dash-tip-row"><span>ارسال‌شده</span><b><?= $fa($c['sent']) ?></b></span><?php endif; ?>
               <?php foreach ($parts as $key => $label): ?>
-                <span class="dash-tip-row"><span><span class="dash-swatch is-<?= $key ?>"></span><?= $label ?></span><b><?= to_persian_digits(number_format($c[$key])) ?></b></span>
+                <span class="dash-tip-row"><span><span class="dash-swatch is-<?= $key ?>"></span><?= $label ?></span><b><?= $fa($c[$key]) ?></b></span>
               <?php endforeach; ?>
             </div>
           </div>
-          <span class="dash-bar-x" aria-hidden="true"><?= e($weekdayShort[$faWeekday] ?? '') ?></span>
+          <span class="dash-bar-x" aria-hidden="true"><?= e($tickLabel) ?></span>
         </li>
       <?php endforeach; ?>
     </ol>
   </div>
+</div>
+<div class="card dash-ring-card">
+  <h2>سرنوشت پیام‌ها</h2>
+  <div class="dash-ring">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="52"/>
+      <?php $at = 0.0; foreach ($sums as $key => $n): if ($n > 0): ?><circle class="is-<?= $key ?>" cx="60" cy="60" r="52" pathLength="100" stroke-dasharray="<?= $share($n) ?> 100" stroke-dashoffset="<?= -$at ?>"/><?php $at += $share($n); endif; endforeach; ?>
+    </svg>
+    <div class="dash-ring-text"><strong><?= $sumAll > 0 ? to_persian_digits((string)round($share($sums['delivered']))) . '٪' : '—' ?></strong><?= $parts['delivered'] ?></div>
+  </div>
+  <ul class="dash-ring-list">
+    <?php foreach ($parts as $key => $label): ?><li><span class="dash-swatch is-<?= $key ?>" aria-hidden="true"></span><?= $label ?><b><?= $fa($sums[$key]) ?></b></li><?php endforeach; ?>
+  </ul>
+</div>
 </div>
 
 <?php
@@ -224,16 +268,16 @@ $resellerAnnouncements = $me['role'] !== 'admin' ? reseller_announcements_for_cu
 require __DIR__ . '/../app/views/header.php';
 // Shortcuts to the everyday jobs, each only when its menu is open for this account ($nav: header.php).
 $quickActions = array_filter([
-    isset($nav['new_send'])   ? ['/new-send.php', 'ارسال سریع', 'send', true] : null,
-    isset($nav['contacts'])   ? ['/contacts.php#add', 'افزودن مخاطب', 'users', false] : null,
-    isset($nav['buy_credit']) ? ['/buy-credit.php', 'خرید اعتبار', 'wallet', false] : null,
-    isset($nav['reports'])    ? ['/reports.php', 'گزارش ارسال', 'chart', false] : null,
+    isset($nav['new_send'])   ? ['/new-send.php', 'ارسال سریع', 'یک متن برای چند شماره', 'send', true] : null,
+    isset($nav['contacts'])   ? ['/contacts.php#add', 'افزودن مخاطب', 'ذخیره در دفترچه', 'users', false] : null,
+    isset($nav['buy_credit']) ? ['/buy-credit.php', 'خرید اعتبار', 'شارژ کیف پول', 'wallet', false] : null,
+    isset($nav['reports'])    ? ['/reports.php', 'گزارش ارسال', 'وضعیت هر پیام', 'chart', false] : null,
 ]);
 ?>
 <?php if ($quickActions): ?>
 <nav class="dash-actions" aria-label="میانبرها">
-  <?php foreach ($quickActions as [$href, $label, $icon, $primary]): ?>
-    <a class="btn <?= $primary ? 'btn-primary' : 'btn-ghost' ?>" href="<?= $href ?>"><?= panel_icon($icon) ?><span><?= $label ?></span></a>
+  <?php foreach ($quickActions as [$href, $label, $hint, $icon, $primary]): ?>
+    <a class="dash-action<?= $primary ? ' is-primary' : '' ?>" href="<?= $href ?>"><span class="dash-action-icon"><?= panel_icon($icon) ?></span><span><strong><?= $label ?></strong><small><?= $hint ?></small></span></a>
   <?php endforeach; ?>
 </nav>
 <?php endif; ?>
@@ -249,23 +293,19 @@ $quickActions = array_filter([
 </div>
 <?php endif; ?>
 <?php if ($onboarding && !$onboarding['complete']): ?>
-<div class="card" style="border:1px solid #dfe3ff;background:linear-gradient(135deg,#fff,#f7f8ff)">
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap">
-    <div style="flex:1;min-width:250px">
-      <div class="hint">شروع کار با داتیس رایان گستر ایرانیان</div>
-      <h2 style="margin:5px 0 8px">تکمیل حساب: <?= to_persian_digits((string)$onboarding['progress']) ?>٪</h2>
-      <div style="height:8px;background:#eceefa;border-radius:999px;overflow:hidden;max-width:520px">
-        <div style="height:100%;width:<?= (int)$onboarding['progress'] ?>%;background:linear-gradient(90deg,#5b36f2,#315cff)"></div>
-      </div>
-      <p class="hint" style="margin:10px 0 0">مشخصات، احراز هویت، اعتبار و اولین ارسال را مرحله‌به‌مرحله کامل کنید.</p>
-    </div>
-    <a class="btn btn-primary" href="/onboarding.php">ادامه راه‌اندازی حساب</a>
+<div class="card dash-welcome">
+  <div>
+    <div class="hint">شروع کار با داتیس رایان گستر ایرانیان</div>
+    <h2>تکمیل حساب: <?= to_persian_digits((string)$onboarding['progress']) ?>٪</h2>
+    <div class="stat-share"><span style="width:<?= (int)$onboarding['progress'] ?>%"></span></div>
+    <p class="hint" style="margin:10px 0 0">مشخصات، احراز هویت، اعتبار و اولین ارسال را مرحله‌به‌مرحله کامل کنید.</p>
   </div>
+  <a class="btn btn-primary" href="/onboarding.php">ادامه راه‌اندازی حساب</a>
 </div>
 <?php endif; ?>
 
-<?= lazy_part_placeholder('today', $showDelivery ? 280 : 110, shape: 'stats') /* five cards take two rows */ ?>
-<?= lazy_part_placeholder('chart', 200, shape: 'chart') ?>
+<?= lazy_part_placeholder('today', 400, shape: 'hero') ?>
+<?= lazy_part_placeholder('chart', 370, shape: 'chart') ?>
 
 <?php
 /*

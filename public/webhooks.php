@@ -83,10 +83,10 @@ $impersonationNoticeAction = 'webhook.write';
 require __DIR__ . '/../app/views/impersonation_notice.php';
 ?>
 <?php if ($revealedSecret): ?>
-<div class="card" style="border:2px solid #c0392b">
+<div class="card" style="border:2px solid var(--err)">
   <h2>رمز امضای وب‌هوک — <?= e($revealedSecret['label']) ?></h2>
-  <p style="color:#c0392b;font-weight:bold">این مقدار فقط همین یک‌بار نمایش داده می‌شود؛ برای تأیید امضای درخواست‌های دریافتی در سرور خود ذخیره‌اش کنید.</p>
-  <p class="api-key" style="background:#f6f7f9;padding:12px;border-radius:8px">
+  <p style="color:var(--err);font-weight:bold">این مقدار فقط همین یک‌بار نمایش داده می‌شود؛ برای تأیید امضای درخواست‌های دریافتی در سرور خود ذخیره‌اش کنید.</p>
+  <p class="api-key" style="background:var(--surface-2);padding:12px;border-radius:8px">
     <?= e($revealedSecret['secret']) ?>
   </p>
 </div>

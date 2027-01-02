@@ -5,7 +5,7 @@
 .us-tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 255 255 / 60%); }
 .us-tabs a { display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 8px 20px; border-radius: 10px; color: var(--muted); font-weight: 700; white-space: nowrap; text-decoration: none; }
 .us-tabs a:hover { color: var(--ink); }
-.us-tabs a[aria-current] { background: #fff; color: var(--indigo); box-shadow: 0 2px 6px rgb(24 35 69 / 9%); }
+.us-tabs a[aria-current] { background: var(--card); color: var(--indigo); box-shadow: 0 2px 6px rgb(24 35 69 / 9%); }
 .us-tabs .ui-icon { inline-size: 18px; block-size: 18px; }
 .us-tabs-sm a { padding-inline: 14px; font-size: 14px; }
 .us-month, .us-month form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }

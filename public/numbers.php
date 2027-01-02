@@ -795,13 +795,13 @@ if ($editId > 0) {
           <noscript><button class="btn btn-sm">اعمال</button></noscript>
         </form>
         <?php if ($pinned > 0 && ($pinnedRow === null || !(int)$pinnedRow['send_enabled'])): ?>
-          <div class="muted" style="color:var(--danger,#b00)">⚠ این درگاه اکنون قادر به ارسال نیست؛ پیام‌های این شماره تا رفع مشکل ارسال نمی‌شوند.</div>
+          <div class="muted" style="color:var(--err)">⚠ این درگاه اکنون قادر به ارسال نیست؛ پیام‌های این شماره تا رفع مشکل ارسال نمی‌شوند.</div>
         <?php endif; ?>
         <p class="hint">
           هر پیامی که از این شماره ارسال شود فقط از درگاه انتخاب‌شده می‌رود (پیامک ورودی تغییری نمی‌کند).
           قیمت پیام همان قیمت مسیر فعلی است و تغییر نمی‌کند. اگر درگاه انتخاب‌شده در دسترس نباشد، پیام از درگاه دیگری فرستاده نمی‌شود:
           ارسال گروهی بعداً دوباره تلاش می‌کند و ارسال مستقیم خطا می‌دهد. تغییر حداکثر ظرف چند ثانیه روی workerها اعمال می‌شود.
-          <?php if (!gateway_transport_enabled()): ?><br><b style="color:var(--danger,#b00)">توجه: ارسال از طریق درگاه‌ها (SMS_GATEWAY_TRANSPORT) خاموش است؛ این انتخاب تا روشن شدن آن اثری ندارد.</b><?php endif; ?>
+          <?php if (!gateway_transport_enabled()): ?><br><b style="color:var(--err)">توجه: ارسال از طریق درگاه‌ها (SMS_GATEWAY_TRANSPORT) خاموش است؛ این انتخاب تا روشن شدن آن اثری ندارد.</b><?php endif; ?>
         </p>
       </td>
     </tr>
@@ -825,7 +825,7 @@ if ($editId > 0) {
               <?php if ($chosenGw > 0):
                   $inUse = false;
                   foreach ($lineKeys as $k) if (($usableOperatorGateways[$k][$og['operator_id']] ?? 0) === $chosenGw) $inUse = true; ?>
-                <?php if (!$inUse): ?><span class="hint" style="color:var(--danger,#b00)">هنوز استفاده نمی‌شود (درگاه غیرفعال، ارسال خاموش یا رمز SMPP وارد نشده)</span><?php endif; ?>
+                <?php if (!$inUse): ?><span class="hint" style="color:var(--err)">هنوز استفاده نمی‌شود (درگاه غیرفعال، ارسال خاموش یا رمز SMPP وارد نشده)</span><?php endif; ?>
               <?php elseif ((int)($og['gateway_id'] ?? 0) > 0): ?>
                 <span class="hint">برای همه‌ی خطوط: <?= e($gatewaysById[(int)$og['gateway_id']]['name'] ?? ('#' . (int)$og['gateway_id'])) ?></span>
               <?php endif; ?>
@@ -856,7 +856,7 @@ if ($editId > 0) {
           <noscript><button class="btn btn-sm">اعمال</button></noscript>
         </form>
         <?php if ($lbaPinned > 0 && ($lbaReason = lba_gateway_unusable_reason($lbaGatewaysById[$lbaPinned] ?? null)) !== null): ?>
-          <div class="muted" style="color:var(--danger,#b00)">⚠ <?= e($lbaReason) ?></div>
+          <div class="muted" style="color:var(--err)">⚠ <?= e($lbaReason) ?></div>
         <?php endif; ?>
         <?php else: ?>—<?php endif; ?>
         <p class="hint">
@@ -881,7 +881,7 @@ if ($editId > 0) {
           <span class="badge <?= (int)$fw['dlr_enabled'] ? 'badge-ok' : 'badge-off' ?>"><?= (int)$fw['dlr_enabled'] ? 'روشن' : 'خاموش' ?></span>
           <code class="ltr"><?= e($fw['dlr_url']) ?></code>
         <?php else: ?><span class="muted">تنظیم نشده</span><?php endif; ?>
-        <?php if ($fw && (int)$fw['consecutive_failures'] >= NUMBER_FORWARD_WARN_FAILURES): ?><div style="color:var(--danger,#b00)">⚠ ارسال به این آدرس‌ها پشت سر هم خطا داده است.</div><?php endif; ?>
+        <?php if ($fw && (int)$fw['consecutive_failures'] >= NUMBER_FORWARD_WARN_FAILURES): ?><div style="color:var(--err)">⚠ ارسال به این آدرس‌ها پشت سر هم خطا داده است.</div><?php endif; ?>
         <div style="margin-top:6px"><a class="btn btn-sm" href="/number-forwards.php?edit=<?= e(rawurlencode((string)$n['number'])) ?>#lines">تنظیم ارسال به URL</a></div>
         <p class="hint">
           پیامک‌های دریافتی روی این خط و گزارش تحویل پیامک‌های ارسالی از آن را به آدرس http/https مشتری
@@ -1304,7 +1304,7 @@ document.querySelectorAll('.num-add').forEach(function (form) {
         <td><?= ($c = $shareCounts[(int)$n['id']] ?? 0) ? to_persian_digits((string)$c) . ' کاربر' : '<span class="muted">—</span>' ?></td>
         <td>
           <?php if ($pinned === 0): ?><span class="muted">طبق مسیر</span>
-          <?php else: ?><?= $pinnedRow ? e($pinnedRow['name']) : '#' . $pinned ?><?php if ($pinnedRow === null || !(int)$pinnedRow['send_enabled']): ?> <span style="color:var(--danger,#b00)" title="این درگاه اکنون قادر به ارسال نیست">⚠</span><?php endif; ?><?php endif; ?>
+          <?php else: ?><?= $pinnedRow ? e($pinnedRow['name']) : '#' . $pinned ?><?php if ($pinnedRow === null || !(int)$pinnedRow['send_enabled']): ?> <span style="color:var(--err)" title="این درگاه اکنون قادر به ارسال نیست">⚠</span><?php endif; ?><?php endif; ?>
           <?php foreach ($perOperator as $lr): ?><br><span class="muted"><?= e($lr['operator_name']) ?>: <?= e($lr['gateway_name']) ?></span><?php endforeach; ?>
         </td>
         <td><?= (int)($n['bypass_blacklist'] ?? 0) === 1 ? '<span class="badge badge-ok">بله</span>' : '<span class="muted">خیر</span>' ?></td>

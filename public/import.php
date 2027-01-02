@@ -144,7 +144,7 @@ $canCancelCurrent = in_array((string)$job['status'], $cancellableStatuses, true)
   </div>
 
   <div class="progress-bar" style="margin:16px 0;background:var(--tint);border-radius:6px;overflow:hidden">
-    <div id="progressFill" style="width:<?= $percent ?>%;background:var(--primary);color:#fff;text-align:center;padding:6px 0;transition:width .3s"><?= to_persian_digits((string)$percent) ?>٪</div>
+    <div id="progressFill" style="width:<?= $percent ?>%;background:var(--solid);color:#fff;text-align:center;padding:6px 0;transition:width .3s"><?= to_persian_digits((string)$percent) ?>٪</div>
   </div>
 
   <div class="grid grid-3">

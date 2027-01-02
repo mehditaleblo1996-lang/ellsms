@@ -17,8 +17,8 @@ user can do in the panel is reachable from the app:
 - **Layout**: a floating glass bottom bar — «خانه», «پیام‌ها», a raised «ارسال» button, «مالی» (balance,
   the user's finance pages as tiles, latest transactions; for platform admins also the platform's
   finance pages) and «منو» (a searchable tile grid of the user's whole panel menu). «ارسال» is a hub of
-  every send type the user's menu has, with the native quick send on top. The look follows the panel's
-  «light aurora» glass theme (`public/assets/css/panel.css`).
+  every send type the user's menu has, with the native quick send on top. The app keeps its own
+  «light aurora» glass look (the web panel's earlier theme).
 - **Native screens** for what people use most: dashboard (balance, today's counts, the 7- or 30-day chart,
   latest messages and bulk sends), sending an SMS (line, numbers / phone contacts / a contact group,
   live part count, cost preview, scheduled and repeating sends), sent messages (filters, status
@@ -68,7 +68,7 @@ user can do in the panel is reachable from the app:
 | Web hand-off page, `/mobile/sso?code=…` | `public/mobile-sso.php` |
 | Credit purchase and operator report | `app/MobilePurchase.php`; payment hand-off page `/mobile/pay` (`public/mobile-pay.php`, rewrite in `docker/apache-clean-urls.conf`); the online purchase itself is `payment_start_online_credit_purchase()` in `app/Payment/PaymentGateway.php`, shared with `public/buy-credit.php` |
 | The panel menu (shared with the sidebar) | `app/PanelNav.php` — `panel_nav()`, used by `app/views/header.php` and the app's `GET /menu` |
-| In-app look of panel pages | `app/views/header.php` — a request whose User-Agent contains `EllsmsApp/` gets `body.in-app` (sidebar, top bar and page title hidden) |
+| In-app look of panel pages | `app/views/header.php` — a request whose User-Agent contains `EllsmsApp/` gets `body.in-app` (sidebar, top bar, bottom bar and page title hidden; no dark theme or quick search) |
 | Schema | `db/migrations/2026_12_01_mobile_app.sql`, `db/migrations/2026_12_02_mobile_uploads.sql` |
 | Tests | `tests/Integration/MobileApiHttpTest.php`, `tests/Integration/MobileTargetedSendTest.php` (real HTTP against `php -S` with `tests/fixtures/mobile_router.php`) |
 

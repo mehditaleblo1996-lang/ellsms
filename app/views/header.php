@@ -2,6 +2,7 @@
 /** expects: $pageTitle (string), $active (string nav key), $me (user array) */
 $me = $me ?? require_login();
 require_once __DIR__ . '/panel-icons.php';
+require_once __DIR__ . '/panel_theme.php';
 require_once __DIR__ . '/../NotificationCenter.php';
 require_once __DIR__ . '/../PanelNav.php';
 require_once __DIR__ . '/../MobileApp.php';
@@ -35,6 +36,7 @@ $userLabel = $me['full_name'] ?: $me['username'];
 <?= brand_color_style($brand) ?>
 <?php /* Inside the Android app's web view the app has its own menu and top bar (docs/mobile-app.md). */
 $inMobileApp = mobile_app_request(); ?>
+<?= panel_theme_head($inMobileApp) ?>
 <?php if ($inMobileApp): ?>
 <style>
   .panel.in-app .sidebar, .panel.in-app .sidebar-backdrop, .panel.in-app .topbar, .panel.in-app .skip-link, .panel.in-app .page-title { display: none !important; }
@@ -46,6 +48,21 @@ $inMobileApp = mobile_app_request(); ?>
 </head>
 <body class="panel<?= $inMobileApp ? ' in-app' : '' ?>">
 <a class="skip-link" href="#main">پرش به محتوای اصلی</a>
+<?php /* Phones only: the everyday pages that are open for this account, and the full menu. */
+$bottomNav = array_filter([
+    'dashboard' => ['/index.php', 'داشبورد'],
+    'reports'   => isset($nav['reports']) ? [$nav['reports'][0], 'گزارش'] : null,
+    'new_send'  => isset($nav['new_send']) ? [$nav['new_send'][0], 'ارسال'] : null,
+    'contacts'  => isset($nav['contacts']) ? [$nav['contacts'][0], 'مخاطبین'] : null,
+]); ?>
+<?php if (!$inMobileApp): ?>
+<nav class="bottom-nav" aria-label="دسترسی سریع">
+  <?php foreach ($bottomNav as $key => [$href, $label]): ?>
+  <a href="<?= e($href) ?>"<?= $key === 'new_send' ? ' class="is-main"' : '' ?><?= ($active ?? '') === $key ? ' aria-current="page"' : '' ?>><?= panel_icon($key === 'new_send' ? 'send' : $key) ?><span><?= $label ?></span></a>
+  <?php endforeach; ?>
+  <button type="button" data-open-menu aria-controls="sidebar"><?= panel_icon('menu') ?><span>منو</span></button>
+</nav>
+<?php endif; ?>
 <div class="shell">
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
   <aside class="sidebar" id="sidebar" aria-label="منوی پنل">
@@ -65,7 +82,7 @@ $inMobileApp = mobile_app_request(); ?>
       <?php foreach ($sidebarGroups as $groupId => [$groupLabel, $groupItems]): ?>
         <?php $groupActive = array_key_exists($active ?? '', $groupItems); ?>
         <details class="nav-group<?= $groupActive ? ' has-active' : '' ?>" data-group="<?= e($groupId) ?>"<?= $groupActive ? ' open' : '' ?>>
-          <summary class="nav-label"><span><?= e($groupLabel) ?></span><span class="nav-group-count" aria-hidden="true"><?= to_persian_digits((string)count($groupItems)) ?></span><span class="nav-chevron" aria-hidden="true"></span></summary>
+          <summary class="nav-label"><span class="nav-group-icon" aria-hidden="true"><?= panel_icon('group_' . $groupId) ?></span><span><?= e($groupLabel) ?></span><span class="nav-group-count" aria-hidden="true"><?= to_persian_digits((string)count($groupItems)) ?></span><span class="nav-chevron" aria-hidden="true"></span></summary>
           <div class="nav-group-items">
           <?php foreach ($groupItems as $key => [$href, $label, $icon]): ?>
             <a href="<?= $href ?>" class="nav-item<?= ($active ?? '') === $key ? ' is-active' : '' ?>"<?= ($active ?? '') === $key ? ' aria-current="page"' : '' ?>>
@@ -84,7 +101,7 @@ $inMobileApp = mobile_app_request(); ?>
   <div class="main">
     <header class="topbar" data-scope="<?= (int)$me['id'] ?>">
       <div class="topbar-row">
-        <button class="menu-toggle" type="button" id="menuToggle" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">
+        <button class="menu-toggle" type="button" id="menuToggle" aria-label="باز و بسته کردن منو" title="باز و بسته کردن منو" aria-controls="sidebar" aria-expanded="false">
           <span></span><span></span><span></span>
         </button>
         <div class="topbar-status">
@@ -107,7 +124,11 @@ $inMobileApp = mobile_app_request(); ?>
           </div>
         </div>
 
+        <?= panel_search_button() ?>
+
         <div class="topbar-actions">
+          <?= panel_theme_button() ?>
+
           <details class="topbar-menu" id="bookmarksMenu" hidden>
             <summary class="icon-button" title="نشانک‌ها" aria-label="نشانک‌ها"><?= panel_icon('bookmark') ?></summary>
             <div class="topbar-pop">
@@ -121,7 +142,7 @@ $inMobileApp = mobile_app_request(); ?>
           </details>
 
           <?php if ($supportHref !== null): ?>
-            <a class="icon-button" href="<?= e($supportHref) ?>" title="پشتیبانی" aria-label="پشتیبانی"><?= panel_icon('headset') ?></a>
+            <a class="icon-button topbar-support" href="<?= e($supportHref) ?>" title="پشتیبانی" aria-label="پشتیبانی"><?= panel_icon('headset') ?></a>
           <?php endif; ?>
 
           <details class="topbar-menu" id="notificationsMenu">
@@ -174,6 +195,8 @@ $inMobileApp = mobile_app_request(); ?>
               <?php if ($navOrg): ?>
                 <a class="topbar-pop-item" href="/profile.php#alerts"><?= panel_icon('bell') ?><span>هشدار اعتبار کم</span></a>
               <?php endif; ?>
+              <?= panel_theme_switch() ?>
+
               <form method="post" action="/logout.php">
                 <?= csrf_field() ?>
                 <button type="submit" class="topbar-logout"><?= panel_icon('logout') ?><span>خروج از حساب</span></button>

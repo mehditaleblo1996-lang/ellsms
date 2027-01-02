@@ -5,6 +5,7 @@
  * Closed with app/views/footer.php like every panel page.
  */
 require_once __DIR__ . '/panel-icons.php';
+require_once __DIR__ . '/panel_theme.php';
 require_once __DIR__ . '/../NotificationCenter.php';
 
 $resellerNav = [
@@ -55,6 +56,7 @@ $userLabel = $me['full_name'] ?: $me['username'];
 <link rel="stylesheet" href="<?= e(asset_url('/assets/css/reseller.css')) ?>">
 <script src="<?= e(asset_url('/assets/js/panel.js')) ?>" defer></script>
 <?= brand_color_style($brand) ?>
+<?= panel_theme_head() ?>
 </head>
 <body class="panel panel-reseller">
 <a class="skip-link" href="#main">پرش به محتوای اصلی</a>
@@ -75,7 +77,7 @@ $userLabel = $me['full_name'] ?: $me['username'];
       <?php foreach ($resellerGroups as $groupId => [$groupLabel, $groupItems]): ?>
         <?php $groupActive = array_key_exists($active ?? '', $groupItems); ?>
         <details class="nav-group<?= $groupActive ? ' has-active' : '' ?>" data-group="<?= e($groupId) ?>" open>
-          <summary class="nav-label"><span><?= e($groupLabel) ?></span><span class="nav-group-count" aria-hidden="true"><?= to_persian_digits((string)count($groupItems)) ?></span><span class="nav-chevron" aria-hidden="true"></span></summary>
+          <summary class="nav-label"><span class="nav-group-icon" aria-hidden="true"><?= panel_icon('group_' . $groupId) ?></span><span><?= e($groupLabel) ?></span><span class="nav-group-count" aria-hidden="true"><?= to_persian_digits((string)count($groupItems)) ?></span><span class="nav-chevron" aria-hidden="true"></span></summary>
           <div class="nav-group-items">
           <?php foreach ($groupItems as $key => [$href, $label]): ?>
             <a href="<?= $href ?>" class="nav-item<?= ($active ?? '') === $key ? ' is-active' : '' ?>"<?= ($active ?? '') === $key ? ' aria-current="page"' : '' ?>>
@@ -93,7 +95,7 @@ $userLabel = $me['full_name'] ?: $me['username'];
   <div class="main">
     <header class="topbar">
       <div class="topbar-row">
-        <button class="menu-toggle" type="button" id="menuToggle" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">
+        <button class="menu-toggle" type="button" id="menuToggle" aria-label="باز و بسته کردن منو" title="باز و بسته کردن منو" aria-controls="sidebar" aria-expanded="false">
           <span></span><span></span><span></span>
         </button>
         <div class="topbar-status">
@@ -110,7 +112,11 @@ $userLabel = $me['full_name'] ?: $me['username'];
             <time class="topbar-time" id="topbarTime"><?= to_persian_digits($nowTehran->format('H:i:s')) ?></time>
           </div>
         </div>
+        <?= panel_search_button() ?>
+
         <div class="topbar-actions">
+          <?= panel_theme_button() ?>
+
           <a class="icon-button notification-button" href="/notifications.php" title="اعلان‌ها" aria-label="اعلان‌ها<?= $notificationUnread > 0 ? '، ' . to_persian_digits((string)$notificationUnread) . ' خوانده‌نشده' : '' ?>">
             <?= panel_icon('bell') ?><?php if ($notificationUnread > 0): ?><strong><?= to_persian_digits((string)min(99, $notificationUnread)) ?></strong><?php endif; ?>
           </a>
@@ -126,6 +132,8 @@ $userLabel = $me['full_name'] ?: $me['username'];
               <a class="topbar-pop-item" href="/profile.php"><?= panel_icon('user') ?><span>پروفایل کاربری</span></a>
               <a class="topbar-pop-item" href="/profile.php#security"><?= panel_icon('lock') ?><span>تغییر کلمه‌ی عبور</span></a>
               <a class="topbar-pop-item" href="/account/security/"><?= panel_icon('shield') ?><span>امنیت حساب و MFA</span></a>
+              <?= panel_theme_switch() ?>
+
               <form method="post" action="/logout.php">
                 <?= csrf_field() ?>
                 <button type="submit" class="topbar-logout"><?= panel_icon('logout') ?><span>خروج از حساب</span></button>

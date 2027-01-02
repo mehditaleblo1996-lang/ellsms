@@ -191,7 +191,7 @@ require __DIR__ . '/../app/views/header.php';
     هزینه‌ی هر پاسخ دو بخش دارد: پیامکِ پاسخ (مانند پیامک عادی) و هزینه‌ی هوش مصنوعی؛ هر دو از اعتبار حساب کسر می‌شوند.
   </p>
   <?php if (!ai_secretary_enabled()): ?>
-    <p><strong style="color:#b91c1c">این سرویس در حال حاضر از طرف مدیریت سامانه متوقف است؛ پیام‌ها پاسخ داده نمی‌شوند.</strong></p>
+    <p><strong style="color:var(--err)">این سرویس در حال حاضر از طرف مدیریت سامانه متوقف است؛ پیام‌ها پاسخ داده نمی‌شوند.</strong></p>
   <?php endif; ?>
   <?php if (!$hasAccess): ?>
     <p><strong>هیچ مدل هوش مصنوعی برای حساب شما فعال نیست.</strong> برای فعال‌سازی با پشتیبانی تماس بگیرید.</p>
@@ -212,7 +212,7 @@ require __DIR__ . '/../app/views/header.php';
     <?php foreach ($lineRows as $line): $a = $assistants[$line] ?? null; ?>
       <tr<?= $line === $selectedLine ? ' style="background:var(--surface-2, #f5f5ff)"' : '' ?>>
         <td class="mono"><?= e($lineLabel($line)) ?></td>
-        <td><?= $a === null ? '<span class="muted">تنظیم نشده</span>' : ((int)$a['enabled'] ? '<strong style="color:#15803d">روشن</strong>' : '<span class="muted">خاموش</span>') ?></td>
+        <td><?= $a === null ? '<span class="muted">تنظیم نشده</span>' : ((int)$a['enabled'] ? '<strong style="color:var(--ok)">روشن</strong>' : '<span class="muted">خاموش</span>') ?></td>
         <td><?= $a === null ? '—' : ($a['mode'] === 'general' ? 'دستیار عمومی' : 'منشی کسب‌وکار') ?></td>
         <td><?= e((string)($a['business_name'] ?? '')) ?></td>
         <td style="white-space:nowrap">
@@ -248,7 +248,7 @@ require __DIR__ . '/../app/views/header.php';
     <p class="muted">مالک: <span class="mono"><?= e((string)(backend_usernames_by_ids([$editingOwner])[$editingOwner] ?? '#' . $editingOwner)) ?></span></p>
   <?php endif; ?>
   <?php if ($editingOwner !== null && $ownerModels['models'] === []): ?>
-    <p><strong style="color:#b91c1c">هیچ مدل هوش مصنوعی برای حساب مالک این خط فعال نیست؛ منشی پاسخی نمی‌دهد.</strong></p>
+    <p><strong style="color:var(--err)">هیچ مدل هوش مصنوعی برای حساب مالک این خط فعال نیست؛ منشی پاسخی نمی‌دهد.</strong></p>
   <?php endif; ?>
   <?php if ($priceInfo !== null): ?>
     <p class="muted">
@@ -317,7 +317,7 @@ require __DIR__ . '/../app/views/header.php';
     <?php if (ai_data_available()):
         $ownerTables = $editingOwner !== null ? ai_datasets_for($editingOwner) : [];
         $linkedTables = isset($assistants[$selectedLine]) ? array_column(ai_assistant_datasets((int)$assistants[$selectedLine]['id']), 'id') : []; ?>
-      <fieldset style="border:1px solid var(--border, #ddd);border-radius:8px;padding:8px 12px;margin:8px 0">
+      <fieldset style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0">
         <legend>جدول‌های داده (جست‌وجوی سفارش، محصول، نوبت ...)</legend>
         <?php foreach ($ownerTables as $t): ?>
           <label style="display:inline-block;margin-inline-end:16px"><input type="checkbox" name="dataset_ids[]" value="<?= $t['id'] ?>"<?= in_array($t['id'], $linkedTables, true) ? ' checked' : '' ?>>
@@ -402,7 +402,7 @@ require __DIR__ . '/../app/views/header.php';
     <h3>پیش‌نمایش (از <?= to_persian_digits(number_format($outreachPreview['total'])) ?> شماره)</h3>
     <?php foreach ($outreachPreview['messages'] as $m): ?>
       <p><span class="mono"><?= e($m['phone']) ?></span>:
-        <?= isset($m['text']) ? '<span style="white-space:pre-wrap">' . e($m['text']) . '</span>' : '<strong style="color:#b91c1c">' . e($m['error']) . '</strong>' ?></p>
+        <?= isset($m['text']) ? '<span style="white-space:pre-wrap">' . e($m['text']) . '</span>' : '<strong style="color:var(--err)">' . e($m['error']) . '</strong>' ?></p>
     <?php endforeach; ?>
     <p class="muted"><?= $isAdmin ? '' : 'هزینه‌ی هوش مصنوعیِ پیش‌نمایش کسر شد؛ پیامکی ارسال نشد.' ?></p>
   <?php endif; ?>
@@ -451,7 +451,7 @@ require __DIR__ . '/../app/views/header.php';
   </form>
   <?php if ($simulation !== null): ?>
     <?php if ($simulation['ok']): ?>
-      <div style="white-space:pre-wrap;border:1px solid var(--border, #ddd);border-radius:8px;padding:12px;margin-top:12px"><?= e($simulation['text']) ?></div>
+      <div style="white-space:pre-wrap;border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:12px"><?= e($simulation['text']) ?></div>
       <p class="muted">
         مدل: <?= e($simulation['model']['display_name']) ?> ·
         <?= to_persian_digits((string)sms_parts($simulation['text'], ai_secretary_part_limits(['line' => $selectedLine]))) ?> پارت (<?= to_persian_digits((string)mb_strlen($simulation['text'])) ?> نویسه) ·
@@ -461,7 +461,7 @@ require __DIR__ . '/../app/views/header.php';
         <?php if (($simulation['charge'] ?? null) !== null): ?> · هزینه: <?= $simulation['charge']['amount'] > 0 ? to_persian_digits(number_format($simulation['charge']['amount'])) . ' ریال' : 'رایگان' ?><?php endif; ?>
       </p>
     <?php else: ?>
-      <p style="margin-top:12px"><strong style="color:#b91c1c">ناموفق:</strong> <?= e($simulation['message']) ?></p>
+      <p style="margin-top:12px"><strong style="color:var(--err)">ناموفق:</strong> <?= e($simulation['message']) ?></p>
     <?php endif; ?>
   <?php endif; ?>
 </div>
@@ -479,9 +479,9 @@ require __DIR__ . '/../app/views/header.php';
   <?php foreach ($handoffs as $h):
       $recent = db()->prepare('SELECT kind, content, reply_text, created_at FROM ellsms_ai_jobs WHERE line = ? AND sender = ? ORDER BY id DESC LIMIT 6');
       $recent->execute([$h['line'], $h['sender']]); ?>
-    <div style="border:1px solid var(--border, #ddd);border-radius:8px;padding:10px;margin-bottom:10px">
+    <div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
       <p><span class="mono"><?= e($h['sender']) ?></span> روی خط <span class="mono"><?= e($h['line']) ?></span> —
-        <?= (int)$h['is_paused'] ? '<strong style="color:#b91c1c">منشی متوقف است</strong>' : '<span class="muted">' . ($h['resolved_at'] ? 'به منشی برگشت' : 'منشی فعال') . '</span>' ?>
+        <?= (int)$h['is_paused'] ? '<strong style="color:var(--err)">منشی متوقف است</strong>' : '<span class="muted">' . ($h['resolved_at'] ? 'به منشی برگشت' : 'منشی فعال') . '</span>' ?>
         · <?= jdate((string)$h['handoff_at']) ?></p>
       <ul style="margin:0 0 8px">
         <?php foreach (array_reverse($recent->fetchAll()) as $m): ?>

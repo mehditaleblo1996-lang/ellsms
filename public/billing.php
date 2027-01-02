@@ -185,7 +185,7 @@ require __DIR__ . '/../app/views/impersonation_notice.php';
   </table>
   </div>
   <?php if ($report['over_limit']): ?>
-    <p class="hint" style="color:#c0392b">
+    <p class="hint" style="color:var(--err)">
       برخی موارد از سقف پلن فعلی بیشتر است. داده‌های موجود شما حذف نمی‌شود؛ فقط تا زمان ارتقای پلن نمی‌توانید مورد جدیدی اضافه کنید.
     </p>
   <?php endif; ?>

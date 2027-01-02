@@ -72,7 +72,7 @@ require __DIR__ . '/../app/views/header.php';
 <div class="card">
   <h2>دانلود</h2>
   <p class="hint">آدرس پنل برای افزونه و SDKها: <code class="ltr"><?= e($apiBase) ?></code>
-    <?php if (!$apiEnabled): ?><br><b style="color:var(--danger,#b00)">توجه: API این پنل خاموش است (API_ENABLED)؛ تا روشن نشود هیچ‌کدام کار نمی‌کنند.</b><?php endif; ?>
+    <?php if (!$apiEnabled): ?><br><b style="color:var(--err)">توجه: API این پنل خاموش است (API_ENABLED)؛ تا روشن نشود هیچ‌کدام کار نمی‌کنند.</b><?php endif; ?>
   </p>
   <div class="toolbar">
     <?php foreach (integration_packages() as $name => [$folder, $label]): ?>
@@ -93,7 +93,7 @@ require __DIR__ . '/../app/views/header.php';
       <code class="ltr"><?= e($apiBase . WEBENGAGE_API_PATH) ?></code></li>
     <li>توکنی که WebEngage برای گزارش وضعیت تحویل (DSN) می‌دهد را در فرم زیر وارد کنید و دیتاسنتر حساب WebEngage را انتخاب کنید.</li>
   </ol>
-  <?php if (!$apiEnabled): ?><p><b style="color:var(--danger,#b00)">API این پنل خاموش است (API_ENABLED)؛ تا روشن نشود WebEngage نمی‌تواند پیامک بفرستد.</b></p><?php endif; ?>
+  <?php if (!$apiEnabled): ?><p><b style="color:var(--err)">API این پنل خاموش است (API_ENABLED)؛ تا روشن نشود WebEngage نمی‌تواند پیامک بفرستد.</b></p><?php endif; ?>
   <?php if ($canManageWebEngage): ?>
   <form method="post" action="/integrations.php#webengage" class="toolbar" style="margin-top:12px;align-items:flex-end;flex-wrap:wrap">
     <?= csrf_field() ?>

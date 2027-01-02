@@ -21,7 +21,7 @@ $pcDeltaClass = static fn(int $d): string => $d > 0 ? 'badge-delivered' : ($d < 
 ?>
 
 <?php if ($pcDraft !== null): $impact = $pcDraft['impact']; ?>
-<div class="card price-change-preview" id="price-change-preview" style="margin-top:22px;border:2px solid var(--primary, #3055f7)">
+<div class="card price-change-preview" id="price-change-preview" style="margin-top:22px;border:2px solid var(--indigo)">
   <h2>پیش‌نمایش اثر تغییر تعرفه <span class="badge">هنوز ذخیره نشده</span></h2>
   <p class="hint">
     بر اساس ارسال‌های واقعی <?= $impact['from'] ? e(jdate($impact['from'], false)) . ' تا ' . e(jdate((new DateTimeImmutable((string)$impact['to']))->modify('-1 day')->format('Y-m-d'), false)) : '۳۰ روز گذشته' ?>

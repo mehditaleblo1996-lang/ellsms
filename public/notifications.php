@@ -45,7 +45,7 @@ require __DIR__ . '/../app/views/header.php';
   <?php else: ?>
     <div style="display:flex;flex-direction:column;gap:10px">
       <?php foreach ($rows as $row): ?>
-        <div style="border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:14px;<?= $row['read_at'] ? '' : 'box-shadow:inset 3px 0 0 currentColor;' ?>">
+        <div style="border:1px solid var(--line);border-radius:12px;padding:14px;<?= $row['read_at'] ? '' : 'box-shadow:inset 3px 0 0 currentColor;' ?>">
           <div class="toolbar" style="justify-content:space-between;align-items:flex-start;margin:0">
             <div style="min-width:0">
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">

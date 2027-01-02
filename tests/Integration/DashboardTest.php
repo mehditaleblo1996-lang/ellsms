@@ -73,6 +73,32 @@ final class DashboardTest extends IntegrationTestCase
         );
     }
 
+    public function testHourlyCountsSplitTodayAndYesterdayAndAddUpToTodaysTotal(): void
+    {
+        $owner = $this->makeUser();
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $tehran = $now->setTimezone(new \DateTimeZone('Asia/Tehran'));
+        $hour = (int)$tehran->format('G');
+        $job = $this->makeJob($owner, 'done', 4);
+        $at = $now->format('Y-m-d H:i:s');
+        $this->item($job, 'sent', 'delivered', $at);
+        $this->item($job, 'failed', null, $at);
+        $this->item($job, 'sent', null, $now->modify('-1 day')->format('Y-m-d H:i:s'));
+        $this->item($job, 'sent', null, $now->modify('-2 day')->format('Y-m-d H:i:s')); // neither day
+        db()->prepare(
+            "INSERT INTO ellsms_message_attempts (user_id, reference_type, reference_id, status, error_code, destination, attempted_at)
+             VALUES (?, 'direct_send', 'h1', 'accepted', '', '989121234567', ?)"
+        )->execute([$owner, $at]);
+
+        $hours = dashboard_hourly_counts([$owner]);
+        self::assertCount($hour + 1, $hours['today'], 'hours still to come are not drawn');
+        self::assertCount(24, $hours['yesterday']);
+        self::assertSame(3, $hours['today'][$hour]);
+        self::assertSame(1, $hours['yesterday'][$hour]);
+        self::assertSame(dashboard_today_counts([$owner])['total'], array_sum($hours['today']));
+        self::assertSame(1, array_sum($hours['yesterday']));
+    }
+
     public function testDailyBreakdownCountsEveryPartOfALongMessage(): void
     {
         $owner = $this->makeUser();

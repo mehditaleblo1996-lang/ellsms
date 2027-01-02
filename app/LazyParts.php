@@ -59,13 +59,14 @@ function lazy_part_placeholder(string $name, int $minHeight = 120, string $label
 }
 
 function lazy_part_shape(string $shape): string {
-    return in_array($shape, ['stats', 'chart', 'table', 'list', 'block'], true) ? $shape : 'block';
+    return in_array($shape, ['hero', 'stats', 'chart', 'table', 'list', 'block'], true) ? $shape : 'block';
 }
 
 /** Pure: the skeleton markup for lazy_part_placeholder() — decorative, with a screen-reader label. */
 function lazy_part_skeleton(string $shape, string $label = 'در حال بارگذاری…'): string {
     $bar = static fn(string $class = ''): string => '<span class="skel' . ($class !== '' ? ' ' . $class : '') . '"></span>';
     $inner = match (lazy_part_shape($shape)) {
+        'hero'  => $bar('skel-hero') . str_repeat('<span class="skel-card">' . $bar('skel-line is-short') . $bar('skel-line is-big') . '</span>', 4),
         'stats' => str_repeat('<span class="skel-card">' . $bar('skel-line is-short') . $bar('skel-line is-big') . '</span>', 4),
         'chart' => $bar('skel-line is-title') . '<span class="skel-bars">'
             . implode('', array_map(static fn(int $h): string => '<span class="skel" style="height:' . $h . '%"></span>', [45, 70, 55, 90, 35, 65, 50]))

@@ -30,7 +30,7 @@ require __DIR__ . '/../app/views/header.php';
     <?= csrf_field() ?>
     <div style="display:grid;gap:12px">
       <?php foreach (KYC_FEATURE_GATES as $gate => $label): ?>
-        <label style="display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--border,#e5e7eb);border-radius:12px">
+        <label style="display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:12px">
           <input type="checkbox" name="gate[<?= e($gate) ?>]" value="1" <?= kyc_gate_required($gate) ? 'checked' : '' ?> style="width:auto;margin-top:3px">
           <span>
             <strong><?= e($label) ?></strong>

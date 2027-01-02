@@ -61,9 +61,19 @@ function panel_icon(string $name): string {
         'filter' => '<path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/>',
         'id-card' => '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M14 10h4M14 14h3"/>',
         'login' => '<path d="M15 4h5v16h-5M3 12h12m-4-4 4 4-4 4"/>',
+        'sun' => '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+        'moon' => '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>',
+        'monitor' => '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+        'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
         'eye-off' => '<path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3 3.6M6.6 6.6C3.8 8.4 2 12 2 12s3.6 6 10 6a9.6 9.6 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     ];
     $names = [
+        // Sidebar groups (menu_groups(), panel_nav(), reseller_header.php).
+        'group_general'=>'home', 'group_send'=>'send', 'group_voice'=>'speaker', 'group_telegram'=>'message', 'group_reports'=>'chart',
+        'group_contacts'=>'users', 'group_finance'=>'wallet', 'group_integrations'=>'link', 'group_account'=>'headset',
+        'group_admin_users'=>'user', 'group_admin_kyc'=>'id-card', 'group_admin_numbers'=>'phone', 'group_admin_ai'=>'spark', 'group_admin_finance'=>'receipt',
+        'group_admin_sending'=>'shield', 'group_admin_monitor'=>'pie', 'group_admin_content'=>'settings',
+        'group_r_general'=>'home', 'group_r_customers'=>'users', 'group_r_sales'=>'wallet', 'group_r_settings'=>'settings',
         'dashboard'=>'grid', 'notifications'=>'bell', 'guide'=>'book', 'onboarding'=>'check',
         'new_send'=>'spark', 'send'=>'send', 'p2p'=>'users', 'smart'=>'spark', 'schedules'=>'clock',
         'autoreply'=>'message', 'ai_secretary'=>'spark', 'reports'=>'chart', 'reports_bulk'=>'chart', 'sender_report'=>'phone', 'operator_reports'=>'chart', 'operator_reports_number'=>'chart', 'operator_reports_route'=>'chart', 'sent_count_report'=>'chart', 'status_report'=>'chart', 'received_count_report'=>'inbox', 'inbox'=>'inbox',

@@ -28,8 +28,8 @@ require __DIR__ . '/../app/views/header.php';
     </div>
     <div style="min-width:180px;text-align:center">
       <div style="font-size:2rem;font-weight:800" class="ltr"><?= to_persian_digits((string)$status['progress']) ?>%</div>
-      <div style="height:9px;background:#eef0f8;border-radius:999px;overflow:hidden;margin-top:8px">
-        <div style="height:100%;width:<?= (int)$status['progress'] ?>%;background:linear-gradient(90deg,#5b36f2,#315cff)"></div>
+      <div style="height:9px;background:var(--surface-2);border-radius:999px;overflow:hidden;margin-top:8px">
+        <div style="height:100%;width:<?= (int)$status['progress'] ?>%;background:var(--solid)"></div>
       </div>
     </div>
   </div>
@@ -48,8 +48,8 @@ require __DIR__ . '/../app/views/header.php';
   <div style="display:grid;gap:12px">
     <?php foreach ($status['steps'] as $index => $step): ?>
       <?php $done = !empty($step['done']); ?>
-      <div style="display:flex;align-items:center;gap:14px;padding:16px;border:1px solid #e7e9f2;border-radius:14px;<?= $done ? 'opacity:.78' : '' ?>">
-        <div style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:<?= $done ? '#e7f8ef' : '#eef0ff' ?>;color:<?= $done ? '#16784a' : '#3d46d9' ?>">
+      <div style="display:flex;align-items:center;gap:14px;padding:16px;border:1px solid var(--line);border-radius:14px;<?= $done ? 'opacity:.78' : '' ?>">
+        <div style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:<?= $done ? 'var(--ok-bg)' : 'var(--tint)' ?>;color:<?= $done ? 'var(--ok)' : 'var(--indigo)' ?>">
           <?= $done ? '✓' : to_persian_digits((string)($index + 1)) ?>
         </div>
         <div style="flex:1;min-width:0">
